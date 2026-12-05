@@ -1,0 +1,3070 @@
+// iOS 26 Liquid Glass Token Cost Dashboard
+// Shared by Antigravity MCP App + Antigravity IDE Webview
+
+const ICONS = {
+  coins: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></svg>',
+  folder: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+  refresh: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>',
+  info: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+  lock: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  search: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  x: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+  arrowUpRight: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>',
+  gauge: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+  copy: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
+  sliders: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>',
+  check: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  database: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+  calendar: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>',
+  zap: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  trendingUp: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>',
+  chevronDown: '<svg class="icon gselect-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  palette: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>',
+  image: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
+  trash: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+  send: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>'
+};
+
+const ACCENT_PRESETS = [
+  { id: 'blue', name: 'Apple Blue', hex: '#1877F2' },
+  { id: 'violet', name: 'Iris Violet', hex: '#7C3AED' },
+  { id: 'rose', name: 'Rose Pink', hex: '#E11D74' },
+  { id: 'coral', name: 'Sunset Coral', hex: '#F97316' },
+  { id: 'emerald', name: 'Emerald', hex: '#10B981' },
+  { id: 'cyan', name: 'Cyan Sky', hex: '#06B6D4' },
+  { id: 'amber', name: 'Amber Gold', hex: '#D97706' },
+  { id: 'slate', name: 'Graphite', hex: '#334155' }
+];
+
+function deriveAccentPalette(hexRaw) {
+  const hex = /^#[0-9a-fA-F]{6}$/.test(hexRaw || '') ? hexRaw.toUpperCase() : '#1877F2';
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  const toHex = (rr, gg, bb) =>
+    '#' + [rr, gg, bb].map((v) => clamp(v).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const hi = toHex(r + (255 - r) * 0.30, g + (255 - g) * 0.30, b + (255 - b) * 0.30);
+  const lo = toHex(r * 0.84, g * 0.84, b * 0.84);
+  const lin = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const fg = lum > 0.45 ? '#090F1E' : '#FFFFFF';
+  return { hex, hi, lo, rgb: `${r}, ${g}, ${b}`, fg };
+}
+
+const BG_PRESETS = {
+  'liquid-blue': {
+    id: 'liquid-blue',
+    nameVi: 'Liquid Blue',
+    nameEn: 'Liquid Blue',
+    dark: false,
+    preview: 'linear-gradient(135deg, #D9E7FA 0%, #9BC4FF 55%, #C6C1FA 100%)',
+    base: 'linear-gradient(145deg, #D9E7FA 0%, #EBF2FC 42%, #E5E8FA 74%, #D7E5F8 100%)',
+    vars: {
+      '--scene-bloom-1': '#94C0FF', '--scene-bloom-2': '#7AA7F8', '--scene-bloom-3': '#B5A9F6', '--scene-bloom-4': '#8AC8FF',
+      '--ribbon-a': '#6CA4F8', '--ribbon-b': '#A8CCF9', '--ribbon-c': '#5C8CE8', '--ribbon-d': '#A392F2', '--ribbon-e': '#D4CEFB'
+    }
+  },
+  'aurora-mint': {
+    id: 'aurora-mint',
+    nameVi: 'Aurora Mint',
+    nameEn: 'Aurora Mint',
+    dark: false,
+    preview: 'linear-gradient(135deg, #D5F5EE 0%, #92E0DC 55%, #B8DBFA 100%)',
+    base: 'linear-gradient(145deg, #DDF6F2 0%, #ECF9F7 45%, #E3F0FA 78%, #D4F1EC 100%)',
+    vars: {
+      '--scene-bloom-1': '#7CE0D3', '--scene-bloom-2': '#89C8F7', '--scene-bloom-3': '#A7E8D8', '--scene-bloom-4': '#7BD0F0',
+      '--ribbon-a': '#4FC6BE', '--ribbon-b': '#9EE6DF', '--ribbon-c': '#4AA4DF', '--ribbon-d': '#6CCBB8', '--ribbon-e': '#C4F0E8'
+    }
+  },
+  'warm-quartz': {
+    id: 'warm-quartz',
+    nameVi: 'Warm Quartz',
+    nameEn: 'Warm Quartz',
+    dark: false,
+    preview: 'linear-gradient(135deg, #FCE7DB 0%, #F7C2B6 52%, #E8C7F5 100%)',
+    base: 'linear-gradient(145deg, #FAF0EA 0%, #FDF4EE 45%, #F6ECF9 78%, #F8E8DF 100%)',
+    vars: {
+      '--scene-bloom-1': '#F9C4AE', '--scene-bloom-2': '#F5B5C8', '--scene-bloom-3': '#DFC0F6', '--scene-bloom-4': '#FAD3AE',
+      '--ribbon-a': '#F29F8A', '--ribbon-b': '#FAD1C2', '--ribbon-c': '#E58FA9', '--ribbon-d': '#CE9CEB', '--ribbon-e': '#EDD5FA'
+    }
+  },
+  'pure-frost': {
+    id: 'pure-frost',
+    nameVi: 'Pure Frost',
+    nameEn: 'Pure Frost',
+    dark: false,
+    preview: 'linear-gradient(135deg, #ECEFF5 0%, #D9DFE9 55%, #F4F6FA 100%)',
+    base: 'linear-gradient(145deg, #E8EDF4 0%, #F4F6FA 48%, #EAEEF5 100%)',
+    vars: {
+      '--scene-bloom-1': '#CBD5E1', '--scene-bloom-2': '#DBE3EE', '--scene-bloom-3': '#CBD5E1', '--scene-bloom-4': '#E2E8F0',
+      '--ribbon-a': '#94A3B8', '--ribbon-b': '#CBD5E1', '--ribbon-c': '#64748B', '--ribbon-d': '#94A3B8', '--ribbon-e': '#E2E8F0'
+    }
+  },
+  'obsidian-cobalt': {
+    id: 'obsidian-cobalt',
+    nameVi: 'Obsidian Dark',
+    nameEn: 'Obsidian Dark',
+    dark: true,
+    preview: 'linear-gradient(135deg, #091026 0%, #1D4ED8 55%, #5B21B6 100%)',
+    base: 'linear-gradient(145deg, #060B18 0%, #0B1328 48%, #10132C 78%, #070C1A 100%)',
+    vars: {
+      '--scene-bloom-1': '#1E40AF', '--scene-bloom-2': '#1D4ED8', '--scene-bloom-3': '#4C1D95', '--scene-bloom-4': '#0369A1',
+      '--ribbon-a': '#2563EB', '--ribbon-b': '#38BDF8', '--ribbon-c': '#1D4ED8', '--ribbon-d': '#7C3AED', '--ribbon-e': '#6366F1'
+    }
+  }
+};
+
+function fmtMinutes(mins, lang) {
+  if (mins == null || !Number.isFinite(mins)) return '—';
+  const m = Math.max(0, Math.round(mins));
+  if (m < 60) return lang === 'vi' ? `${m} phút` : `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  if (lang === 'vi') return rem > 0 ? `${h}g ${rem}p` : `${h} giờ`;
+  return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
+}
+
+const PROMPT_SAMPLES = [
+  {
+    id: 'broad',
+    vi: 'Sửa lỗi toàn dự án',
+    en: 'Fix all project bugs',
+    textVi: 'Xin chào bạn ơi giúp mình kiểm tra và refactor toàn bộ dự án, fix hết lỗi bảo mật và tối ưu lại tất cả các file giúp mình với nhé.',
+    textEn: 'Please check and refactor the entire codebase, fix all bugs, and optimize every file in the project.'
+  },
+  {
+    id: 'ui',
+    vi: 'Chỉnh UI nhỏ',
+    en: 'Small UI tweak',
+    textVi: 'Sửa lại padding của nút Lưu và đổi màu viền card trong ui/styles.css cho gọn hơn.',
+    textEn: 'Adjust button padding and tighten card borders in ui/styles.css.'
+  },
+  {
+    id: 'browser',
+    vi: 'Kiểm tra nhiều trang',
+    en: 'Multi-page QA',
+    textVi: 'Mở trình duyệt kiểm tra từng trang một trên localhost:3000 (home, pricing, login, settings) và kiểm tra lỗi console từng trang riêng lẻ.',
+    textEn: 'Run browser on each page separately on localhost:3000 (home, pricing, login, settings) and audit every page.'
+  }
+];
+
+function fmtUsd(v) {
+  const n = Number(v) || 0;
+  if (n === 0) return '$0.00';
+  if (n < 0.001) return '<$0.001';
+  if (n < 0.1) return '$' + n.toFixed(3);
+  if (n < 10) return '$' + n.toFixed(2);
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtVnd(v) {
+  return Math.round(Number(v) || 0).toLocaleString('en-US') + '₫';
+}
+
+function fmtTok(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+  return String(Math.round(v));
+}
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function timeAgo(iso, lang) {
+  if (!iso) return '';
+  const diff = Math.max(0, Date.now() - Date.parse(iso));
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return lang === 'vi' ? 'vừa xong' : 'just now';
+  if (m < 60) return lang === 'vi' ? `${m} phút trước` : `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return lang === 'vi' ? `${h} giờ trước` : `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return lang === 'vi' ? `${d} ngày trước` : `${d}d ago`;
+}
+
+function estTokensClient(text) {
+  if (!text) return 0;
+  let ascii = 0, ext = 0, cjk = 0, sym = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c <= 0x7f) {
+      if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 32) ascii++;
+      else sym++;
+    } else if (c >= 0x3000 && c <= 0x9fff) cjk++;
+    else ext++;
+  }
+  return Math.max(1, Math.ceil(ascii / 3.8 + sym / 2.2 + ext / 2.2 + cjk / 1.4));
+}
+
+const SCENARIOS = [
+  { id: 'ask', vi: 'Hỏi đáp nhanh', en: 'Quick query', meta: '4K in · 0.9K out', inTok: 4000, cacheTok: 8000, outTok: 900 },
+  { id: 'bug', vi: 'Sửa lỗi nhỏ', en: 'Small bugfix', meta: '18K in · 65K cache', inTok: 18000, cacheTok: 65000, outTok: 3500 },
+  { id: 'ui', vi: 'Tạo giao diện', en: 'UI component', meta: '45K in · 180K cache', inTok: 45000, cacheTok: 180000, outTok: 12000 },
+  { id: 'feat', vi: 'Tính năng lớn', en: 'Full feature', meta: '120K in · 600K cache', inTok: 120000, cacheTok: 600000, outTok: 28000 },
+  { id: 'long', vi: 'Ngữ cảnh >200K', en: 'Long ctx >200K', meta: '250K in · 10K out', inTok: 250000, cacheTok: 0, outTok: 10000 }
+];
+
+const COPY = {
+  vi: {
+    brandSub: 'Antigravity App & IDE',
+    allProjects: 'Tất cả dự án',
+    tabOverview: 'Tổng quan',
+    tabQuota: 'Quota & Prompt',
+    tabProjects: 'Dự án',
+    tabSessions: 'Phiên',
+    tabCalc: 'So giá',
+    tabSettings: 'Cài đặt',
+    quotaHead: 'Quản lý Quota theo gói Antigravity',
+    quota5h: 'Cửa sổ lăn 5 giờ',
+    quota7d: 'Trần tuần (7 ngày)',
+    quotaManageBtn: 'Quota & Tối ưu Prompt',
+    quotaBurn1h: 'Tốc độ đốt (1h gần nhất)',
+    quotaHeavy7d: 'Model hạng nặng (7 ngày)',
+    quotaSub7d: 'Tiêu hao từ Subagent (7 ngày)',
+    quotaHighCtx: 'Lượt ngữ cảnh >300K (7 ngày)',
+    optHead: 'Tối ưu Prompt tiết kiệm Quota',
+    optSub: 'Phân tích 100% trên máy (0 token gọi AI) · Phát hiện bẫy đốt quota, chọn model đúng gói và viết gọn prompt.',
+    optPlaceholder: 'Nhập hoặc dán prompt bạn dự định gửi cho Antigravity... (Ctrl+Enter để phân tích)',
+    optAnalyzeBtn: 'Phân tích & Tối ưu',
+    optCopyBtn: 'Sao chép prompt',
+    optCopied: 'Đã sao chép prompt tối ưu.',
+    optScore: 'Điểm tối ưu',
+    optRecModel: 'Model khuyên dùng',
+    optEstSave: 'Tiết kiệm ước tính',
+    optRewritten: 'Bản prompt tối ưu (sẵn sàng dán)',
+    optClean: 'Prompt rõ ràng, không phát hiện bẫy đốt quota nghiêm trọng.',
+    budgetHead: 'Giới hạn ngân sách theo dự án (30 ngày)',
+    budgetSub: 'Đặt mức cảnh báo chi phí riêng cho từng thư mục dự án.',
+    projectsHead: 'Chi phí theo từng dự án / thư mục',
+    projectsSub: 'Chọn một dự án để xem chi tiết riêng toàn bộ biểu đồ, model và phiên làm việc.',
+    viewingProject: 'Đang xem riêng dự án',
+    clearProject: 'Xem tất cả dự án',
+    colProject: 'Dự án',
+    colSessions: 'Phiên',
+    colPrimaryModel: 'Model chính',
+    colLastActive: 'Cập nhật',
+    days: [[1, 'Hôm nay'], [7, '7 ngày'], [30, '30 ngày'], [0, 'Tất cả']],
+    surfaces: [['all', 'Tất cả'], ['antigravity', 'App'], ['antigravity-ide', 'IDE']],
+    kpiPeriod: (d) => d === 1 ? 'Chi phí hôm nay' : d === 7 ? 'Chi phí 7 ngày' : d === 30 ? 'Chi phí 30 ngày' : 'Tổng chi phí',
+    kpiToday: 'Hôm nay',
+    kpiTotalTok: 'Tổng token',
+    kpiCache: 'Tiết kiệm nhờ Cache',
+    kpiLatest: 'Phiên gần nhất',
+    sessionsUnit: 'phiên',
+    stepsUnit: 'lượt gọi',
+    dailyChart: 'Chi phí theo ngày',
+    activeDays: 'ngày hoạt động',
+    modelTable: 'Phân bổ theo model',
+    rawVariantToggle: 'Nhóm theo biến thể effort',
+    colModel: 'Model',
+    colSteps: 'Lượt',
+    colIn: 'Input',
+    colCache: 'Cache Read',
+    colOut: 'Output',
+    colTokens: 'Tổng token',
+    colCost: 'Chi phí',
+    colShare: 'Tỷ trọng',
+    searchPlaceholder: 'Tìm tiêu đề phiên, ID hoặc model...',
+    sortLatest: 'Mới nhất',
+    sortCost: 'Chi phí cao',
+    sortTok: 'Nhiều token',
+    calcHead: 'Ước tính & so sánh chi phí theo model',
+    modeScenario: 'Kịch bản mẫu',
+    modeText: 'Từ văn bản / mã nguồn',
+    customTokens: 'Tuỳ chỉnh số token cụ thể',
+    baselineLabel: 'Model đối chiếu',
+    calcBtn: 'Tính chi phí',
+    resultsHead: 'Bảng so sánh chi phí',
+    lowest: 'Thấp nhất',
+    settingsHead: 'Tỷ giá & tuỳ chọn hiển thị',
+    fxLabel: 'Tỷ giá thị trường USD / VND',
+    fxRefreshBtn: 'Cập nhật tỷ giá',
+    planLabel: 'Gói Antigravity đối chiếu',
+    planHint: 'Antigravity không công khai gói tài khoản qua local API; chọn 1 lần để tính tỷ lệ đối chiếu.',
+    hookLabel: 'Hiển thị chi phí inline sau mỗi lượt gọi công cụ',
+    hookDesc: 'Chèn 1 dòng user_markdown qua PostInvocation hook, không cộng vào ngữ cảnh model.',
+    legacyLabel: 'Bao gồm ước tính cho log IDE cũ',
+    legacyDesc: 'Áp dụng cho log IDE trước 11/2026 chưa ghi nhận trường token từ API.',
+    officialHead: 'Bảng giá niêm yết chính thức (USD / 1M token)',
+    officialSub: 'Nguồn: Google AI Studio & Anthropic (12/2026) · Khoá cố định',
+    lockedTag: 'Chỉ đọc',
+    noData: 'Không có dữ liệu trong khoảng thời gian đã chọn.',
+    loading: 'Đang tải dữ liệu...'
+  },
+  en: {
+    brandSub: 'Antigravity App & IDE',
+    allProjects: 'All projects',
+    tabOverview: 'Overview',
+    tabQuota: 'Quota & Prompt',
+    tabProjects: 'Projects',
+    tabSessions: 'Sessions',
+    tabCalc: 'Compare',
+    tabSettings: 'Settings',
+    quotaHead: 'Antigravity Plan Quota Monitor',
+    quota5h: '5-hour rolling window',
+    quota7d: 'Weekly ceiling (7 days)',
+    quotaManageBtn: 'Quota & Prompt Optimizer',
+    quotaBurn1h: 'Burn rate (last 1h)',
+    quotaHeavy7d: 'Heavy models (7d)',
+    quotaSub7d: 'Subagent spend (7d)',
+    quotaHighCtx: 'High-context steps >300K',
+    optHead: 'Prompt Quota Optimizer',
+    optSub: 'Runs 100% locally (0 API tokens) · Flags quota traps, routes to the right model for your plan, and tightens your prompt.',
+    optPlaceholder: 'Paste or type the prompt you plan to send to Antigravity... (Ctrl+Enter to analyze)',
+    optAnalyzeBtn: 'Analyze & Optimize',
+    optCopyBtn: 'Copy prompt',
+    optCopied: 'Copied optimized prompt.',
+    optScore: 'Efficiency score',
+    optRecModel: 'Recommended model',
+    optEstSave: 'Est. savings',
+    optRewritten: 'Optimized prompt (copy-ready)',
+    optClean: 'Prompt is focused; no major quota traps detected.',
+    budgetHead: 'Per-project monthly budget guard (30 days)',
+    budgetSub: 'Set an optional spend alert cap per workspace folder.',
+    projectsHead: 'Spend by project / workspace',
+    projectsSub: 'Select any project to isolate KPIs, daily spend, models, and sessions.',
+    viewingProject: 'Scoped to project',
+    clearProject: 'All projects',
+    colProject: 'Project',
+    colSessions: 'Sessions',
+    colPrimaryModel: 'Top model',
+    colLastActive: 'Updated',
+    days: [[1, 'Today'], [7, '7D'], [30, '30D'], [0, 'All']],
+    surfaces: [['all', 'All'], ['antigravity', 'App'], ['antigravity-ide', 'IDE']],
+    kpiPeriod: (d) => d === 1 ? 'Spend today' : d === 7 ? '7-day spend' : d === 30 ? '30-day spend' : 'Total spend',
+    kpiToday: 'Today',
+    kpiTotalTok: 'Total tokens',
+    kpiCache: 'Cache savings',
+    kpiLatest: 'Latest session',
+    sessionsUnit: 'sessions',
+    stepsUnit: 'steps',
+    dailyChart: 'Daily spend',
+    activeDays: 'active days',
+    modelTable: 'Breakdown by model',
+    rawVariantToggle: 'Group by effort variant',
+    colModel: 'Model',
+    colSteps: 'Steps',
+    colIn: 'Input',
+    colCache: 'Cache Read',
+    colOut: 'Output',
+    colTokens: 'Tokens',
+    colCost: 'Cost',
+    colShare: 'Share',
+    searchPlaceholder: 'Filter by title, ID, or model...',
+    sortLatest: 'Latest',
+    sortCost: 'Highest cost',
+    sortTok: 'Most tokens',
+    calcHead: 'Cost estimator & model comparison',
+    modeScenario: 'Presets',
+    modeText: 'From text / code',
+    customTokens: 'Custom token counts',
+    baselineLabel: 'Baseline model',
+    calcBtn: 'Calculate',
+    resultsHead: 'Model comparison',
+    lowest: 'Lowest',
+    settingsHead: 'Market FX & display preferences',
+    fxLabel: 'Live market USD / VND rate',
+    fxRefreshBtn: 'Refresh FX',
+    planLabel: 'Reference Antigravity plan',
+    planHint: 'Antigravity does not expose account billing tier via local API; used only for ROI ratio.',
+    hookLabel: 'Show inline cost summary after tool turns',
+    hookDesc: 'Injects a single user_markdown row via PostInvocation hook with zero model context overhead.',
+    legacyLabel: 'Include estimated legacy IDE logs',
+    legacyDesc: 'Applies to pre-Nov 2026 IDE logs without API token fields.',
+    officialHead: 'Official published rates (USD / 1M tokens)',
+    officialSub: 'Source: Google AI Studio & Anthropic (Dec 2026) · Locked',
+    lockedTag: 'Read-only',
+    noData: 'No usage data in the selected range.',
+    loading: 'Loading...'
+  }
+};
+
+export function mountDashboard(root, bridge) {
+  const state = {
+    lang: 'vi',
+    currency: 'VND',
+    tab: 'overview',
+    days: 30,
+    surface: 'all',
+    project: 'all',
+    detectedProjectId: null,
+    groupByVariant: false,
+    includeLegacyEstimated: false,
+    autoRefresh: true,
+    loading: true,
+    summary: null,
+    todayTotals: null,
+    activeSession: null,
+    quota: null,
+    catalog: null,
+    selectedSession: null,
+    sessionSearch: '',
+    sessionSort: 'latest',
+    sessionKind: 'all', // 'all' | 'main' | 'subagent'
+    // Prompt optimizer state
+    optPrompt: '',
+    optModel: 'gemini-4-carbon',
+    optCtxTokens: 0,
+    optUseActiveCtx: true,
+    optResult: null,
+    // Appearance / Background & Accent Customizer state
+    appearance: {
+      bgType: 'preset',
+      presetId: 'liquid-blue',
+      color1: '#D9E7FA',
+      color2: '#E5E8FA',
+      accentColor: '#1877F2',
+      textTone: 'auto',
+      glassBlur: 26,
+      glassOpacity: 52,
+      glassBorder: 0,
+      bgDim: 0,
+      showRibbons: true,
+      hasCustomImage: false
+    },
+    studioOpen: false,
+    wallpaperDataUrl: null,
+    wallpaperLoaded: false,
+    // Calculator
+    calcMode: 'preset',
+    activeScenario: 'ui',
+    calcIn: 45000,
+    calcCache: 180000,
+    calcOut: 12000,
+    calcTextIn: '',
+    calcTextOut: '',
+    calcBaseline: 'gemini-4-neon',
+    calcResult: null,
+    toast: null
+  };
+
+  let toastTimer = null;
+  let lastTabRect = null;
+  let lastRenderedTab = null;
+  let animateBarsNext = true;
+  let openSelectId = null;
+  let openSelectKbIdx = -1;
+  let openSelectChoose = null;
+  let apSaveTimer = null;
+  let lastLiveStamp = '';
+  let liveTickCount = 0;
+  let liveInFlight = false;
+  let deferredLiveRender = false;
+  let lastDataSig = '';
+  let hostThemeFallback = document.documentElement.dataset.hostTheme || document.documentElement.getAttribute('data-theme') || 'light';
+  let wallpaperLum = null;
+  const selectRegistry = new Map();
+
+  function persistAppearance(patch, immediate = false) {
+    state.appearance = { ...state.appearance, ...patch };
+    applyAppearanceToDom();
+    clearTimeout(apSaveTimer);
+    const doSave = async () => {
+      try {
+        state.catalog = await bridge.callTool('update_pricing', {
+          settings: { appearance: state.appearance }
+        });
+      } catch {
+        // Non-fatal UI preference save error.
+      }
+    };
+    if (immediate) doSave();
+    else apSaveTimer = setTimeout(doSave, 240);
+  }
+
+  async function uploadWallpaperFile(file) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      state.wallpaperDataUrl = dataUrl;
+      state.wallpaperLoaded = true;
+      sampleImageLuminance(dataUrl);
+      const res = await bridge.callTool('save_wallpaper', { dataUrl });
+      state.appearance = { ...state.appearance, ...(res?.settings?.appearance || {}), bgType: 'image', hasCustomImage: true };
+      applyAppearanceToDom();
+      render();
+      if (state.studioOpen) renderStudioDrawer();
+      showToast(state.lang === 'vi' ? 'Đã lưu ảnh nền tuỳ chỉnh.' : 'Custom wallpaper saved.');
+    } catch (err) {
+      showToast((state.lang === 'vi' ? 'Không thể tải ảnh: ' : 'Upload failed: ') + (err?.message || err));
+    }
+  }
+
+  async function clearWallpaperFile() {
+    try {
+      const res = await bridge.callTool('save_wallpaper', { dataUrl: null });
+      state.wallpaperDataUrl = null;
+      wallpaperLum = null;
+      state.appearance = { ...state.appearance, ...(res?.settings?.appearance || {}), bgType: 'preset', hasCustomImage: false };
+      applyAppearanceToDom();
+      render();
+      if (state.studioOpen) renderStudioDrawer();
+      showToast(state.lang === 'vi' ? 'Đã xoá ảnh nền.' : 'Wallpaper removed.');
+    } catch (err) {
+      showToast('Error: ' + (err?.message || err));
+    }
+  }
+
+  function sampleImageLuminance(dataUrl) {
+    if (!dataUrl) { wallpaperLum = null; return; }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 16;
+        c.height = 16;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, 16, 16);
+        const px = ctx.getImageData(0, 0, 16, 16).data;
+        let sum = 0;
+        const n = px.length / 4;
+        for (let i = 0; i < px.length; i += 4) {
+          sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        }
+        wallpaperLum = sum / n;
+        if (state.appearance?.bgType === 'image') applyAppearanceToDom();
+      } catch {
+        // ignore canvas errors
+      }
+    };
+    img.src = dataUrl;
+  }
+
+  function closeGlassSelect() {
+    openSelectId = null;
+    openSelectKbIdx = -1;
+    openSelectChoose = null;
+    const portal = document.getElementById('portal-root');
+    if (portal) portal.querySelectorAll('.gselect-popover').forEach((n) => n.remove());
+    root.querySelectorAll('.gselect-trigger.open').forEach((el) => {
+      el.classList.remove('open');
+      el.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function closeStudioDrawer() {
+    state.studioOpen = false;
+    const portal = document.getElementById('portal-root');
+    if (portal) portal.querySelectorAll('.studio-drawer').forEach((n) => n.remove());
+    const btn = root.querySelector('#btn-open-bg');
+    if (btn) btn.classList.remove('active-studio');
+  }
+
+  function renderStudioDrawer() {
+    const portal = document.getElementById('portal-root');
+    const anchor = root.querySelector('#btn-open-bg');
+    if (!portal) return;
+    portal.querySelectorAll('.studio-drawer').forEach((n) => n.remove());
+    if (!state.studioOpen) {
+      if (anchor) anchor.classList.remove('active-studio');
+      return;
+    }
+    if (anchor) anchor.classList.add('active-studio');
+
+    const ap = state.appearance || {};
+    const activeAcc = (ap.accentColor || '#1877F2').toUpperCase();
+    const tone = ap.textTone || 'auto';
+    const isVi = state.lang === 'vi';
+
+    const box = document.createElement('div');
+    box.className = 'studio-drawer';
+    box.innerHTML = `
+      <div class="studio-head">
+        <span class="studio-title">${ICONS.palette} ${isVi ? 'Studio Giao diện Trực tiếp' : 'Live Appearance Studio'}</span>
+        <button type="button" class="btn icon-only" id="st-close" aria-label="Close">${ICONS.x}</button>
+      </div>
+      <div class="studio-scroll">
+      <div class="studio-sec">
+        <div class="studio-label">
+          <span>${isVi ? 'Màu nút & điểm nhấn' : 'Button & accent color'}</span>
+          <span class="mono subtle" id="st-acc-hex">${esc(activeAcc)}</span>
+        </div>
+        <div class="accent-orb-row">
+          ${ACCENT_PRESETS.map((c) => `
+            <button type="button" class="accent-orb ${activeAcc === c.hex ? 'active' : ''}"
+              data-st-acc="${c.hex}" title="${c.name}"
+              style="background:linear-gradient(145deg, ${deriveAccentPalette(c.hex).hi}, ${c.hex});"></button>
+          `).join('')}
+          <label class="accent-custom-chip" title="${isVi ? 'Tự chọn màu bất kỳ' : 'Pick any custom color'}">
+            <input type="color" class="color-dot-input" id="st-acc-custom" value="${esc(activeAcc)}"/>
+            <span>${isVi ? 'Tuỳ chọn' : 'Custom'}</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="studio-sec">
+        <div class="studio-label">
+          <span>${isVi ? 'Tone kính & độ rõ chữ' : 'Glass & text contrast'}</span>
+        </div>
+        <div class="seg" style="width:100%;justify-content:space-between;">
+          ${[
+            ['auto', isVi ? 'Tự động' : 'Auto'],
+            ['light', isVi ? 'Kính sáng' : 'Light glass'],
+            ['dark', isVi ? 'Kính tối' : 'Dark glass']
+          ].map(([k, lbl]) => `<button type="button" class="seg-btn ${tone === k ? 'active' : ''}" style="flex:1;" data-st-tone="${k}">${lbl}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="studio-sec">
+        <div class="studio-label">
+          <span>${isVi ? 'Nền phía sau' : 'Backdrop'}</span>
+          <div style="display:flex;gap:5px;">
+            <input type="file" id="st-file-in" accept="image/*" style="display:none;"/>
+            <button type="button" class="btn" style="padding:3px 9px;font-size:11px;" id="st-upload">${ICONS.image} ${isVi ? 'Ảnh máy' : 'Photo'}</button>
+            ${ap.hasCustomImage ? `<button type="button" class="btn" style="padding:3px 8px;font-size:11px;" id="st-clear">${ICONS.trash}</button>` : ''}
+          </div>
+        </div>
+        <div class="studio-swatches">
+          ${Object.values(BG_PRESETS).map((p) => {
+            const isAct = ap.bgType === 'preset' && ap.presetId === p.id;
+            return `
+              <button type="button" class="bg-swatch-card ${isAct ? 'active' : ''}" data-st-bg="${esc(p.id)}">
+                <div class="bg-swatch-preview" style="background:${p.preview};"></div>
+                <span class="bg-swatch-name">${esc(isVi ? p.nameVi : p.nameEn)}</span>
+              </button>
+            `;
+          }).join('')}
+          ${ap.hasCustomImage ? `
+            <button type="button" class="bg-swatch-card ${ap.bgType === 'image' ? 'active' : ''}" id="st-use-img">
+              <div class="bg-swatch-preview" style="${state.wallpaperDataUrl ? `background-image:url('${state.wallpaperDataUrl}');background-size:cover;background-position:center;` : 'background:linear-gradient(135deg,#94A3B8,#CBD5E1);'}"></div>
+              <span class="bg-swatch-name">${isVi ? 'Ảnh của bạn' : 'Your photo'}</span>
+            </button>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="studio-sec">
+        <div class="studio-label"><span>${isVi ? 'Pha 2 màu nền trực tiếp' : 'Live 2-color gradient'}</span></div>
+        <div class="color-pair">
+          <input type="color" class="color-dot-input" id="st-c1" value="${esc(ap.color1 || '#D9E7FA')}"/>
+          <input type="color" class="color-dot-input" id="st-c2" value="${esc(ap.color2 || '#E5E8FA')}"/>
+          <label class="check-inline" style="margin-left:auto;font-size:11.5px;">
+            <input class="ios-switch" type="checkbox" id="st-ribbons" ${ap.showRibbons !== false ? 'checked' : ''}/>
+            ${isVi ? 'Dải kính 3D' : '3D ribbons'}
+          </label>
+        </div>
+      </div>
+
+      <div class="studio-sec">
+        <div class="studio-sliders">
+          <div class="slider-box">
+            <div class="slider-head"><span>${isVi ? 'Độ mờ kính (Blur)' : 'Glass blur'}</span><strong class="tabular" id="st-v-blur">${ap.glassBlur || 26}px</strong></div>
+            <input type="range" class="ios-range" id="st-r-blur" min="4" max="44" value="${ap.glassBlur || 26}"/>
+          </div>
+          <div class="slider-box">
+            <div class="slider-head"><span>${isVi ? 'Độ đục thẻ kính' : 'Glass opacity'}</span><strong class="tabular" id="st-v-op">${ap.glassOpacity || 52}%</strong></div>
+            <input type="range" class="ios-range" id="st-r-op" min="15" max="90" value="${ap.glassOpacity || 52}"/>
+          </div>
+          <div class="slider-box">
+            <div class="slider-head"><span>${isVi ? 'Viền kính' : 'Glass border'}</span><strong class="tabular" id="st-v-brd">${ap.glassBorder || 0}%</strong></div>
+            <input type="range" class="ios-range" id="st-r-brd" min="0" max="100" value="${ap.glassBorder || 0}"/>
+          </div>
+          <div class="slider-box">
+            <div class="slider-head"><span>${isVi ? 'Lớp phủ tối nền' : 'Backdrop dim'}</span><strong class="tabular" id="st-v-dim">${ap.bgDim || 0}%</strong></div>
+            <input type="range" class="ios-range" id="st-r-dim" min="0" max="70" value="${ap.bgDim || 0}"/>
+          </div>
+        </div>
+      </div>
+      </div>
+    `;
+
+    portal.appendChild(box);
+    const r = anchor ? anchor.getBoundingClientRect() : { right: window.innerWidth - 14, bottom: 56 };
+    const boxW = box.offsetWidth || 360;
+    const left = Math.max(12, Math.min(window.innerWidth - boxW - 12, r.right - boxW));
+    const top = Math.min(window.innerHeight - 180, r.bottom + 8);
+    box.style.left = `${Math.round(left)}px`;
+    box.style.top = `${Math.round(top)}px`;
+
+    box.querySelector('#st-close')?.addEventListener('click', closeStudioDrawer);
+    box.querySelectorAll('[data-st-acc]').forEach((orb) => {
+      orb.addEventListener('click', () => {
+        const hex = orb.getAttribute('data-st-acc');
+        persistAppearance({ accentColor: hex }, true);
+        box.querySelectorAll('[data-st-acc]').forEach((o) => o.classList.toggle('active', o === orb));
+        const hx = box.querySelector('#st-acc-hex');
+        const cp = box.querySelector('#st-acc-custom');
+        if (hx) hx.textContent = hex;
+        if (cp) cp.value = hex;
+      });
+    });
+    const stAccCustom = box.querySelector('#st-acc-custom');
+    if (stAccCustom) {
+      stAccCustom.addEventListener('input', () => {
+        const hex = stAccCustom.value.toUpperCase();
+        persistAppearance({ accentColor: hex }, false);
+        box.querySelectorAll('[data-st-acc]').forEach((o) => o.classList.toggle('active', o.getAttribute('data-st-acc') === hex));
+        const hx = box.querySelector('#st-acc-hex');
+        if (hx) hx.textContent = hex;
+      });
+    }
+    box.querySelectorAll('[data-st-tone]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-st-tone');
+        persistAppearance({ textTone: val }, true);
+        box.querySelectorAll('[data-st-tone]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+    box.querySelectorAll('[data-st-bg]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.getAttribute('data-st-bg');
+        persistAppearance({ bgType: 'preset', presetId: pid }, true);
+        renderStudioDrawer();
+      });
+    });
+    box.querySelector('#st-use-img')?.addEventListener('click', async () => {
+      if (!state.wallpaperDataUrl) { state.wallpaperLoaded = false; await ensureWallpaperLoaded(); }
+      persistAppearance({ bgType: 'image' }, true);
+      renderStudioDrawer();
+    });
+    const stFile = box.querySelector('#st-file-in');
+    box.querySelector('#st-upload')?.addEventListener('click', () => stFile?.click());
+    stFile?.addEventListener('change', () => uploadWallpaperFile(stFile.files?.[0]));
+    box.querySelector('#st-clear')?.addEventListener('click', clearWallpaperFile);
+
+    const stC1 = box.querySelector('#st-c1');
+    const stC2 = box.querySelector('#st-c2');
+    const onStGrad = () => persistAppearance({ bgType: 'gradient', color1: stC1?.value || '#D9E7FA', color2: stC2?.value || '#E5E8FA' }, false);
+    stC1?.addEventListener('input', onStGrad);
+    stC2?.addEventListener('input', onStGrad);
+    box.querySelector('#st-ribbons')?.addEventListener('change', (e) => persistAppearance({ showRibbons: Boolean(e.target.checked) }, true));
+
+    box.querySelector('#st-r-blur')?.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      const lb = box.querySelector('#st-v-blur');
+      if (lb) lb.textContent = `${v}px`;
+      persistAppearance({ glassBlur: v }, false);
+    });
+    box.querySelector('#st-r-op')?.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      const lb = box.querySelector('#st-v-op');
+      if (lb) lb.textContent = `${v}%`;
+      persistAppearance({ glassOpacity: v }, false);
+    });
+    box.querySelector('#st-r-brd')?.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      const lb = box.querySelector('#st-v-brd');
+      if (lb) lb.textContent = `${v}%`;
+      persistAppearance({ glassBorder: v }, false);
+    });
+    box.querySelector('#st-r-dim')?.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      const lb = box.querySelector('#st-v-dim');
+      if (lb) lb.textContent = `${v}%`;
+      persistAppearance({ bgDim: v }, false);
+    });
+  }
+
+  function renderGlassSelect({ id, value, options, pill = false, ariaLabel = '' }) {
+    const selected = options.find((o) => String(o.value) === String(value)) || options[0] || { value: '', label: '' };
+    selectRegistry.set(id, { value: selected.value, options });
+    return `
+      <button type="button" class="gselect-trigger ${pill ? 'pill' : ''} ${openSelectId === id ? 'open' : ''}"
+        data-gselect="${esc(id)}" aria-haspopup="listbox" aria-expanded="${openSelectId === id ? 'true' : 'false'}"
+        ${ariaLabel ? `aria-label="${esc(ariaLabel)}"` : ''}>
+        <span class="gselect-label">${esc(selected.label)}</span>
+        ${ICONS.chevronDown}
+      </button>
+    `;
+  }
+
+  function openGlassSelectPopover(id, triggerEl, onChoose) {
+    const portal = document.getElementById('portal-root');
+    const reg = selectRegistry.get(id);
+    if (!portal || !reg) return;
+
+    if (openSelectId === id) {
+      closeGlassSelect();
+      return;
+    }
+    closeStudioDrawer();
+    closeGlassSelect();
+    openSelectId = id;
+    openSelectChoose = onChoose;
+    openSelectKbIdx = Math.max(0, reg.options.findIndex((o) => String(o.value) === String(reg.value)));
+    triggerEl.classList.add('open');
+    triggerEl.setAttribute('aria-expanded', 'true');
+
+    const rect = triggerEl.getBoundingClientRect();
+    const pop = document.createElement('div');
+    pop.className = 'gselect-popover';
+    pop.setAttribute('role', 'listbox');
+    pop.innerHTML = `<div class="gselect-list">${reg.options.map((opt) => {
+      const isSel = String(opt.value) === String(reg.value);
+      return `
+        <button type="button" class="gselect-opt ${isSel ? 'selected' : ''}" role="option"
+          aria-selected="${isSel ? 'true' : 'false'}" data-gopt="${esc(opt.value)}">
+          <span class="gselect-opt-text">${esc(opt.label)}</span>
+          ${opt.sub ? `<span class="gselect-opt-sub">${esc(opt.sub)}</span>` : ''}
+          ${isSel ? ICONS.check : ''}
+        </button>
+      `;
+    }).join('')}</div>`;
+
+    portal.appendChild(pop);
+
+    const popW = Math.max(rect.width, Math.min(290, pop.offsetWidth || 200));
+    pop.style.width = `${popW}px`;
+    const left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.left));
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const popH = Math.min(288, pop.scrollHeight + 12);
+    const top = spaceBelow >= popH || spaceBelow >= rect.top
+      ? rect.bottom + 6
+      : Math.max(10, rect.top - popH - 6);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+
+    pop.querySelectorAll('[data-gopt]').forEach((btn, idx) => {
+      btn.addEventListener('mouseenter', () => {
+        openSelectKbIdx = idx;
+        pop.querySelectorAll('.kb-focus').forEach((n) => n.classList.remove('kb-focus'));
+      });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const val = btn.getAttribute('data-gopt');
+        closeGlassSelect();
+        onChoose(val);
+      });
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (openSelectId && !e.target.closest('.gselect-popover') && !e.target.closest('.gselect-trigger')) {
+      closeGlassSelect();
+    }
+    if (state.studioOpen && !e.target.closest('.studio-drawer') && !e.target.closest('#btn-open-bg')) {
+      closeStudioDrawer();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (openSelectId) closeGlassSelect();
+      if (state.studioOpen) closeStudioDrawer();
+      return;
+    }
+    if (!openSelectId) return;
+    const pop = document.querySelector('#portal-root .gselect-popover');
+    if (!pop) return;
+    const opts = Array.from(pop.querySelectorAll('[data-gopt]'));
+    if (!opts.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      openSelectKbIdx = e.key === 'ArrowDown'
+        ? (openSelectKbIdx + 1) % opts.length
+        : (openSelectKbIdx - 1 + opts.length) % opts.length;
+      opts.forEach((b, i) => b.classList.toggle('kb-focus', i === openSelectKbIdx));
+      opts[openSelectKbIdx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && openSelectKbIdx >= 0 && opts[openSelectKbIdx]) {
+      e.preventDefault();
+      const val = opts[openSelectKbIdx].getAttribute('data-gopt');
+      const fn = openSelectChoose;
+      closeGlassSelect();
+      if (fn) fn(val);
+    }
+  });
+  window.addEventListener('scroll', (e) => {
+    if (!openSelectId) return;
+    if (e.target && e.target.closest && e.target.closest('.gselect-popover')) return;
+    closeGlassSelect();
+  }, true);
+
+  function applyAppearanceToDom() {
+    const a = state.appearance || {};
+    const docEl = document.documentElement;
+    const scene = document.getElementById('liquid-scene');
+    const sceneImg = document.getElementById('scene-img');
+    const sceneSvg = document.getElementById('scene-svg');
+
+    docEl.dataset.customThemeLock = '1';
+    const blurPx = Math.max(4, Math.min(44, Number(a.glassBlur) || 26));
+    const alpha = Math.max(0.15, Math.min(0.90, (Number(a.glassOpacity) || 52) / 100));
+    const alphaLow = Math.max(0.10, alpha - 0.18);
+    const rimAlpha = Math.max(0, Math.min(0.85, ((Number(a.glassBorder) || 0) / 100) * 0.85));
+    const dim = Math.max(0, Math.min(0.70, (Number(a.bgDim) || 0) / 100));
+
+    // Apply custom button & highlight accent color across the entire UI (including SVG chart!)
+    const pal = deriveAccentPalette(a.accentColor);
+    docEl.style.setProperty('--accent', pal.hex);
+    docEl.style.setProperty('--accent-hi', pal.hi);
+    docEl.style.setProperty('--accent-lo', pal.lo);
+    docEl.style.setProperty('--accent-rgb', pal.rgb);
+    docEl.style.setProperty('--accent-fg', pal.fg);
+
+    // Live-update 3D Daily Spend chart accent gradient & glow without full DOM re-render
+    const barGrad = document.getElementById('lg-bar-blue');
+    if (barGrad) {
+      const stops = barGrad.querySelectorAll('stop');
+      if (stops[0]) stops[0].setAttribute('stop-color', pal.hi);
+      if (stops[1]) stops[1].setAttribute('stop-color', pal.hex);
+      if (stops[2]) stops[2].setAttribute('stop-color', pal.lo);
+    }
+    const barGlow = document.querySelector('#lg-bar-glow feDropShadow');
+    if (barGlow) barGlow.setAttribute('flood-color', pal.hex);
+
+    docEl.style.setProperty('--glass-blur', `${blurPx}px`);
+    docEl.style.setProperty('--glass-alpha', alpha.toFixed(2));
+    docEl.style.setProperty('--glass-alpha-low', alphaLow.toFixed(2));
+    docEl.style.setProperty('--rim-alpha', rimAlpha.toFixed(2));
+    docEl.style.setProperty('--scene-dim', dim.toFixed(2));
+
+    const hasPhoto = a.bgType === 'image' && Boolean(state.wallpaperDataUrl);
+    docEl.dataset.hasPhoto = hasPhoto ? '1' : '0';
+
+    let autoTheme = 'light';
+    if (hasPhoto) {
+      if (sceneImg) {
+        sceneImg.style.backgroundImage = `url("${state.wallpaperDataUrl}")`;
+        sceneImg.classList.add('active');
+      }
+      if (sceneSvg) sceneSvg.classList.toggle('hidden', !a.showRibbons);
+      const effLum = wallpaperLum != null ? wallpaperLum * (1 - dim) : (dim >= 0.35 ? 80 : 185);
+      autoTheme = effLum < 130 ? 'dark' : 'light';
+    } else if (a.bgType === 'gradient') {
+      if (sceneImg) { sceneImg.classList.remove('active'); sceneImg.style.backgroundImage = ''; }
+      if (sceneSvg) sceneSvg.classList.toggle('hidden', !a.showRibbons);
+      const c1 = a.color1 || '#D9E7FA';
+      const c2 = a.color2 || '#E5E8FA';
+      docEl.style.setProperty('--scene-base', `linear-gradient(145deg, ${c1} 0%, ${c2} 100%)`);
+      docEl.style.setProperty('--scene-bloom-1', c1);
+      docEl.style.setProperty('--scene-bloom-2', c2);
+      docEl.style.setProperty('--scene-bloom-3', c1);
+      docEl.style.setProperty('--scene-bloom-4', c2);
+      docEl.style.setProperty('--ribbon-a', c1);
+      docEl.style.setProperty('--ribbon-b', c2);
+      docEl.style.setProperty('--ribbon-c', c1);
+      docEl.style.setProperty('--ribbon-d', c2);
+      docEl.style.setProperty('--ribbon-e', c1);
+      const lum = (hex) => {
+        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+        if (!m) return 200;
+        return 0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16);
+      };
+      const avgLum = ((lum(c1) + lum(c2)) / 2) * (1 - dim);
+      autoTheme = avgLum < 122 ? 'dark' : 'light';
+    } else {
+      const preset = BG_PRESETS[a.presetId] || BG_PRESETS['liquid-blue'];
+      if (sceneImg) { sceneImg.classList.remove('active'); sceneImg.style.backgroundImage = ''; }
+      if (sceneSvg) sceneSvg.classList.toggle('hidden', !a.showRibbons);
+      docEl.style.setProperty('--scene-base', preset.base);
+      for (const [k, v] of Object.entries(preset.vars)) {
+        docEl.style.setProperty(k, v);
+      }
+      autoTheme = preset.dark || dim >= 0.42 ? 'dark' : 'light';
+    }
+
+    const finalTheme = a.textTone === 'light' ? 'light' : a.textTone === 'dark' ? 'dark' : autoTheme;
+    docEl.setAttribute('data-theme', finalTheme);
+    if (scene) scene.style.background = getComputedStyle(docEl).getPropertyValue('--scene-base');
+  }
+
+  async function ensureWallpaperLoaded() {
+    if (state.wallpaperLoaded) return;
+    if (!state.appearance?.hasCustomImage && state.appearance?.bgType !== 'image') return;
+    state.wallpaperLoaded = true;
+    try {
+      const res = await bridge.callTool('get_wallpaper', {});
+      if (res?.dataUrl) {
+        state.wallpaperDataUrl = res.dataUrl;
+        sampleImageLuminance(res.dataUrl);
+        applyAppearanceToDom();
+        if (state.tab === 'pricing') render();
+        if (state.studioOpen) renderStudioDrawer();
+      }
+    } catch {
+      // Ignore if unavailable.
+    }
+  }
+
+  function compressImageToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file'));
+        img.onload = () => {
+          const maxDim = 1600;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          let out = canvas.toDataURL('image/jpeg', 0.82);
+          if (out.length > 680_000) out = canvas.toDataURL('image/jpeg', 0.65);
+          resolve(out);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function captureTabRect() {
+    const activeEl = root.querySelector('.tabs .tab.active');
+    if (activeEl) {
+      lastTabRect = { left: activeEl.offsetLeft, width: activeEl.offsetWidth };
+    }
+  }
+
+  function positionTabIndicator() {
+    const ind = root.querySelector('.tab-indicator');
+    const activeEl = root.querySelector('.tabs .tab.active');
+    if (!ind || !activeEl) return;
+    const targetLeft = activeEl.offsetLeft;
+    const targetWidth = activeEl.offsetWidth;
+
+    if (lastTabRect && (lastTabRect.left !== targetLeft || lastTabRect.width !== targetWidth)) {
+      ind.style.transition = 'none';
+      ind.style.transform = `translateX(${lastTabRect.left}px)`;
+      ind.style.width = `${lastTabRect.width}px`;
+      void ind.offsetWidth;
+      ind.style.transition = 'transform 0.36s var(--spring), width 0.36s var(--spring)';
+    } else {
+      ind.style.transition = 'none';
+    }
+    ind.style.transform = `translateX(${targetLeft}px)`;
+    ind.style.width = `${targetWidth}px`;
+    lastTabRect = { left: targetLeft, width: targetWidth };
+  }
+
+  window.addEventListener('resize', () => {
+    closeGlassSelect();
+    if (state.studioOpen) renderStudioDrawer();
+    const ind = root.querySelector('.tab-indicator');
+    const activeEl = root.querySelector('.tabs .tab.active');
+    if (ind && activeEl) {
+      ind.style.transition = 'none';
+      ind.style.transform = `translateX(${activeEl.offsetLeft}px)`;
+      ind.style.width = `${activeEl.offsetWidth}px`;
+      lastTabRect = { left: activeEl.offsetLeft, width: activeEl.offsetWidth };
+    }
+  });
+
+  function showToast(msg) {
+    state.toast = msg;
+    render();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { state.toast = null; render(); }, 2600);
+  }
+
+  function moneyPrimary(usd, vndRate) {
+    const vnd = (Number(usd) || 0) * (vndRate || 25500);
+    return state.currency === 'VND' ? fmtVnd(vnd) : fmtUsd(usd);
+  }
+
+  function moneySecondary(usd, vndRate) {
+    const vnd = (Number(usd) || 0) * (vndRate || 25500);
+    return state.currency === 'VND' ? fmtUsd(usd) : fmtVnd(vnd);
+  }
+
+  const isEditingNow = () => {
+    if (openSelectId || state.studioOpen) return true;
+    const ae = document.activeElement;
+    return Boolean(ae && /^(INPUT|TEXTAREA)$/i.test(ae.tagName));
+  };
+
+  const computeSig = (sum, q, act) =>
+    `${sum?.totals?.steps || 0}:${Math.round(sum?.totals?.totalTokens || 0)}:${q?.window5h?.steps || 0}:${act?.stepCount || 0}`;
+
+  async function refreshSummarySilentKeepScroll() {
+    if (liveInFlight) return;
+    liveInFlight = true;
+    try {
+      const [summary, quota] = await Promise.all([
+        bridge.callTool('get_usage_summary', {
+          days: state.days,
+          surface: state.surface,
+          project: state.project,
+          includeLegacyEstimated: state.includeLegacyEstimated,
+          limitSessions: 80
+        }),
+        bridge.callTool('get_quota_status', {})
+      ]);
+      state.summary = summary;
+      state.quota = quota;
+      if (summary?.todayTotals) state.todayTotals = summary.todayTotals;
+      if (isEditingNow()) deferredLiveRender = true;
+      else { animateBarsNext = false; render(); }
+    } catch {
+      // ignore
+    } finally {
+      liveInFlight = false;
+    }
+  }
+
+  async function refreshLiveSilent() {
+    if (!state.autoRefresh || state.loading || liveInFlight) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    liveInFlight = true;
+    try {
+      liveTickCount++;
+      const forceFallback = liveTickCount % 5 === 0; // fallback scan every ~10s for subagents/CLI
+      const stamp = await bridge.callTool('get_live_stamp', {});
+      const key = `${stamp?.liveMtime || 0}:${stamp?.liveSteps || 0}`;
+      const hookChanged = key !== lastLiveStamp;
+      if (hookChanged) lastLiveStamp = key;
+      if (!hookChanged && !forceFallback) return;
+
+      const [summary, quota, active] = await Promise.all([
+        bridge.callTool('get_usage_summary', {
+          days: state.days,
+          surface: state.surface,
+          project: state.project,
+          includeLegacyEstimated: state.includeLegacyEstimated,
+          limitSessions: 80
+        }),
+        bridge.callTool('get_quota_status', {}),
+        state.project === 'all'
+          ? bridge.callTool('get_conversation_cost', { includeSteps: false }).catch(() => null)
+          : Promise.resolve(null)
+      ]);
+      const newSig = computeSig(summary, quota, active || state.activeSession);
+      if (newSig === lastDataSig && !hookChanged) return;
+      lastDataSig = newSig;
+      state.summary = summary;
+      state.quota = quota;
+      if (summary?.todayTotals) state.todayTotals = summary.todayTotals;
+      else if (state.days === 1 && summary?.totals) state.todayTotals = summary.totals;
+      if (active) state.activeSession = active;
+
+      if (isEditingNow()) {
+        deferredLiveRender = true;
+      } else {
+        animateBarsNext = false;
+        render();
+      }
+    } catch {
+      // Non-fatal background sync error.
+    } finally {
+      liveInFlight = false;
+    }
+  }
+
+  if (typeof bridge.onLivePush === 'function') {
+    bridge.onLivePush((data) => {
+      if (!data || !state.autoRefresh) return;
+      if (data.quota) state.quota = data.quota;
+      if (data.activeSession) state.activeSession = data.activeSession;
+      if (state.project === 'all' && state.days === 30 && state.surface === 'all') {
+        if (data.summary) state.summary = data.summary;
+        if (data.todayTotals) state.todayTotals = data.todayTotals;
+        if (isEditingNow()) deferredLiveRender = true;
+        else { animateBarsNext = false; render(); }
+      } else {
+        refreshSummarySilentKeepScroll();
+      }
+    });
+  }
+
+  if (!bridge.isLivePush) {
+    setInterval(refreshLiveSilent, 2000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshLiveSilent();
+    });
+  }
+  document.addEventListener('focusout', () => {
+    if (deferredLiveRender && !isEditingNow()) {
+      deferredLiveRender = false;
+      animateBarsNext = false;
+      render();
+    }
+  });
+
+  async function refreshSummary() {
+    state.loading = true;
+    render();
+    try {
+      const [summary, quota] = await Promise.all([
+        bridge.callTool('get_usage_summary', {
+          days: state.days,
+          surface: state.surface,
+          project: state.project,
+          includeLegacyEstimated: state.includeLegacyEstimated,
+          limitSessions: 80
+        }),
+        bridge.callTool('get_quota_status', {})
+      ]);
+      state.summary = summary;
+      state.quota = quota;
+      if (summary.todayTotals) state.todayTotals = summary.todayTotals;
+      else if (state.days === 1) state.todayTotals = summary.totals;
+    } catch (err) {
+      showToast((state.lang === 'vi' ? 'Lỗi tải dữ liệu: ' : 'Refresh error: ') + (err?.message || err));
+    } finally {
+      state.loading = false;
+      animateBarsNext = true;
+      render();
+    }
+  }
+
+  async function runOptimizePrompt() {
+    const prompt = (state.optPrompt || '').trim();
+    if (!prompt) {
+      state.optResult = null;
+      render();
+      return;
+    }
+    try {
+      const ctxTok = state.optUseActiveCtx
+        ? (state.quota?.latestActiveSession?.peakContextTokens || state.activeSession?.peakContextTokens || 0)
+        : Number(state.optCtxTokens || 0);
+      state.optResult = await bridge.callTool('optimize_prompt', {
+        prompt,
+        plan: state.quota?.plan?.id || state.catalog?.settings?.subscriptionPlan || 'pro',
+        currentModel: state.optModel,
+        currentContextTokens: ctxTok,
+        lang: state.lang
+      });
+      render();
+    } catch (err) {
+      showToast((state.lang === 'vi' ? 'Lỗi phân tích: ' : 'Analyze error: ') + (err?.message || err));
+    }
+  }
+
+  async function runCompare() {
+    try {
+      const payload = state.calcMode === 'paste'
+        ? {
+            inputText: state.calcTextIn || 'Refactor the authentication middleware to support key rotation.',
+            outputText: state.calcTextOut || '',
+            outputTokens: state.calcTextOut ? 0 : Math.max(800, Math.round(estTokensClient(state.calcTextIn || 'x') * 0.5)),
+            cacheReadTokens: 0,
+            baselineModel: state.calcBaseline
+          }
+        : {
+            inputTokens: Number(state.calcIn) || 0,
+            cacheReadTokens: Number(state.calcCache) || 0,
+            outputTokens: Number(state.calcOut) || 0,
+            baselineModel: state.calcBaseline
+          };
+      state.calcResult = await bridge.callTool('calculate_cost', payload);
+      render();
+    } catch (err) {
+      showToast((state.lang === 'vi' ? 'Lỗi tính chi phí: ' : 'Calculation error: ') + (err?.message || err));
+    }
+  }
+
+  async function openSessionDetail(conversationId) {
+    try {
+      state.selectedSession = await bridge.callTool('get_conversation_cost', {
+        conversationId,
+        includeSteps: true
+      });
+      render();
+    } catch (err) {
+      showToast((state.lang === 'vi' ? 'Không đọc được phiên: ' : 'Session error: ') + (err?.message || err));
+    }
+  }
+
+  bridge.onInitialData((data) => {
+    if (!data) return;
+    if (data.initialTab) state.tab = data.initialTab;
+    if (data.detectedProjectId) state.detectedProjectId = data.detectedProjectId;
+    if (data.summary) {
+      state.summary = data.summary;
+      state.days = data.summary.filter?.days ?? state.days;
+      state.surface = data.summary.filter?.surface ?? state.surface;
+      state.project = data.summary.filter?.project ?? 'all';
+      state.includeLegacyEstimated = Boolean(data.summary.filter?.includeLegacyEstimated);
+    }
+    if (data.todayTotals) state.todayTotals = data.todayTotals;
+    if (data.activeSession) state.activeSession = data.activeSession;
+    if (data.quota) {
+      state.quota = data.quota;
+      if (data.quota.latestActiveSession?.modelId) {
+        state.optModel = data.quota.latestActiveSession.modelId;
+      }
+      if (data.quota.latestActiveSession?.peakContextTokens) {
+        state.optCtxTokens = data.quota.latestActiveSession.peakContextTokens;
+      }
+    }
+    if (data.catalog) {
+      state.catalog = data.catalog;
+      if (data.catalog.settings?.appearance) {
+        state.appearance = { ...state.appearance, ...data.catalog.settings.appearance };
+      }
+    }
+    hostThemeFallback = document.documentElement.dataset.hostTheme || document.documentElement.getAttribute('data-theme') || 'light';
+    lastDataSig = `${state.summary?.totals?.steps || 0}:${Math.round(state.summary?.totals?.totalTokens || 0)}:${state.quota?.window5h?.steps || 0}:${state.activeSession?.stepCount || 0}`;
+    applyAppearanceToDom();
+    ensureWallpaperLoaded();
+    state.loading = false;
+    render();
+    if (!state.calcResult) runCompare();
+  });
+  if (typeof bridge.onCapabilitiesReady === 'function') {
+    bridge.onCapabilitiesReady(() => {
+      if (state.tab === 'quota' && state.optResult) render();
+    });
+  }
+
+  function getCalloutText(summary, vndRate) {
+    const models = summary.byModel || [];
+    const heavy = models.find((m) => m.id === 'gemini-4-carbon' || m.id === 'claude-opus-5-5' || m.id === 'claude-opus-4-6');
+    if (heavy && heavy.costSharePct >= 25) {
+      const estSave = heavy.totalCostUsd * 0.62;
+      return state.lang === 'vi'
+        ? `<strong>Tối ưu chi phí:</strong> ${esc(heavy.label)} chiếm <strong>${heavy.costSharePct.toFixed(1)}%</strong> tổng chi phí. Chuyển các tác vụ ngắn sang Gemini 4 Hydrogen ước tính tiết kiệm khoảng <strong>${moneyPrimary(estSave, vndRate)}</strong>.`
+        : `<strong>Cost note:</strong> ${esc(heavy.label)} accounts for <strong>${heavy.costSharePct.toFixed(1)}%</strong> of spend. Routing routine tasks to Gemini 4 Hydrogen saves roughly <strong>${moneyPrimary(estSave, vndRate)}</strong>.`;
+    }
+    const tot = summary.totals;
+    if (tot.cacheHitRate >= 70) {
+      return state.lang === 'vi'
+        ? `<strong>Hiệu quả cache:</strong> Tỷ lệ tái sử dụng đạt <strong>${tot.cacheHitRate.toFixed(1)}%</strong>, giảm <strong>${moneyPrimary(tot.cacheSavingsUsd, vndRate)}</strong> so với gửi input mới hoàn toàn.`
+        : `<strong>Cache efficiency:</strong> <strong>${tot.cacheHitRate.toFixed(1)}%</strong> prompt reuse saved <strong>${moneyPrimary(tot.cacheSavingsUsd, vndRate)}</strong> versus uncached input.`;
+    }
+    return null;
+  }
+
+  function renderDailyChart(daily, vndRate) {
+    const t = COPY[state.lang];
+    if (!daily || daily.length === 0) {
+      return `<div class="empty">${t.noData}</div>`;
+    }
+    const sliced = daily.slice(-24);
+    const maxUsd = Math.max(...sliced.map((d) => d.totalCostUsd), 0.0001);
+    let peakIdx = 0;
+    for (let i = 1; i < sliced.length; i++) {
+      if (sliced[i].totalCostUsd > sliced[peakIdx].totalCostUsd) peakIdx = i;
+    }
+
+    const W = 880, H = 192, padL = 52, padR = 14, padT = 18, padB = 28;
+    const chartW = W - padL - padR;
+    const chartH = H - padT - padB;
+    const gap = 8;
+    const barW = Math.min(34, Math.max(10, Math.floor((chartW - gap * (sliced.length - 1)) / sliced.length)));
+    const totalW = barW * sliced.length + gap * (sliced.length - 1);
+    const startX = padL + Math.max(0, (chartW - totalW) / 2);
+
+    const grid = [0, 0.5, 1].map((frac) => {
+      const y = padT + chartH * (1 - frac);
+      const valUsd = maxUsd * frac;
+      const lbl = state.currency === 'VND'
+        ? (valUsd * vndRate >= 1e6 ? `${((valUsd * vndRate) / 1e6).toFixed(1)}M` : `${Math.round((valUsd * vndRate) / 1e3)}K`)
+        : fmtUsd(valUsd);
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--hairline-white)" stroke-width="1"/>
+              <text x="${padL - 10}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--fg-2)" class="tabular">${esc(lbl)}</text>`;
+    }).join('');
+
+    const pal = deriveAccentPalette(state.appearance?.accentColor);
+    const totalSliceUsd = sliced.reduce((acc, d) => acc + (d.totalCostUsd || 0), 0) || 1;
+    const bars = sliced.map((d, idx) => {
+      const h = Math.max(8, (d.totalCostUsd / maxUsd) * chartH);
+      const x = startX + idx * (barW + gap);
+      const y = padT + chartH - h;
+      const lbl = d.day.slice(5);
+      const showLbl = sliced.length <= 10 || idx % Math.ceil(sliced.length / 8) === 0 || idx === sliced.length - 1;
+      const r = Math.min(7, barW / 2, h / 2);
+      const delay = Math.min(280, idx * 14);
+      const isPeak = idx === peakIdx && d.totalCostUsd > 0;
+      const sharePct = ((d.totalCostUsd || 0) / totalSliceUsd * 100).toFixed(1);
+      const pathD = `M ${x} ${y + h} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} L ${x + barW - r} ${y} Q ${x + barW} ${y} ${x + barW} ${y + r} L ${x + barW} ${y + h} Z`;
+      return `<g>
+        <path class="chart-bar ${animateBarsNext ? 'bar-reveal' : ''}" style="--bar-delay:${delay}ms" d="${pathD}"
+          fill="${isPeak ? 'url(#lg-bar-blue)' : 'url(#lg-bar-glass)'}"
+          stroke="${isPeak ? 'var(--rim-inner-top)' : 'var(--rim-outer)'}"
+          stroke-width="1.2"
+          ${isPeak ? 'filter="url(#lg-bar-glow)"' : ''}
+          data-tip-day="${esc(d.day)}"
+          data-tip-pri="${esc(moneyPrimary(d.totalCostUsd, vndRate))}"
+          data-tip-sec="${esc(moneySecondary(d.totalCostUsd, vndRate))}"
+          data-tip-tok="${esc(fmtTok(d.totalTokens))}"
+          data-tip-steps="${d.steps}"
+          data-tip-share="${sharePct}"/>
+        ${showLbl ? `<text x="${x + barW / 2}" y="${H - 7}" text-anchor="middle" font-size="11" fill="var(--fg-2)" class="tabular">${esc(lbl)}</text>` : ''}
+      </g>`;
+    }).join('');
+
+    return `
+      <div class="chart-container" id="daily-chart-box">
+        <div class="chart-tooltip" id="chart-tip"></div>
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="lg-bar-glass" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--bar-glass-top)"/>
+              <stop offset="55%" stop-color="var(--bar-glass-mid)"/>
+              <stop offset="100%" stop-color="var(--bar-glass-bot)"/>
+            </linearGradient>
+            <linearGradient id="lg-bar-blue" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${pal.hi}" stop-opacity="0.98"/>
+              <stop offset="45%" stop-color="${pal.hex}" stop-opacity="0.94"/>
+              <stop offset="100%" stop-color="${pal.lo}" stop-opacity="0.88"/>
+            </linearGradient>
+            <filter id="lg-bar-glow" x="-40%" y="-30%" width="180%" height="160%">
+              <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="${pal.hex}" flood-opacity="0.58"/>
+            </filter>
+          </defs>
+          ${grid}
+          ${bars}
+        </svg>
+      </div>
+    `;
+  }
+
+  function renderOverview() {
+    const t = COPY[state.lang];
+    const s = state.summary;
+    if (!s) return `<div class="empty">${t.loading}</div>`;
+    const tot = s.totals;
+    const vndRate = s.settings?.vndPerUsd || 25500;
+    const planUsd = Number(s.settings?.subscriptionMonthlyUsd) || 0;
+    const planRatio = planUsd > 0 && state.days === 30
+      ? ` · ${(tot.totalCostUsd / planUsd).toFixed(1)}x ${s.settings.subscriptionPlan.toUpperCase()}`
+      : '';
+
+    const today = state.todayTotals;
+    const active = state.project !== 'all'
+      ? (s.sessions && s.sessions[0]) || null
+      : state.activeSession;
+    const callout = getCalloutText(s, vndRate);
+    const rows = state.groupByVariant ? s.byRawModel : s.byModel;
+    const activeProj = s.activeProject;
+    const projList = s.byProject || [];
+
+    // Avoid duplicating "Today" when the active period filter is already Today (days === 1)
+    const secondKpi = state.days === 1
+      ? {
+          label: t.kpiTotalTok,
+          value: fmtTok(tot.totalTokens),
+          meta: `In ${fmtTok(tot.inputTokens)} · Cache ${fmtTok(tot.cacheReadTokens)} · Out ${fmtTok(tot.outputTokens)}`
+        }
+      : {
+          label: t.kpiToday,
+          value: today ? moneyPrimary(today.totalCostUsd, vndRate) : moneyPrimary(0, vndRate),
+          meta: today
+            ? `${moneySecondary(today.totalCostUsd, vndRate)} · ${today.sessions} ${t.sessionsUnit}`
+            : `0 ${t.sessionsUnit}`
+        };
+
+    return `
+      ${activeProj ? `
+        <div class="scope-bar">
+          <div class="scope-bar-left">
+            ${ICONS.folder}
+            <span class="muted">${t.viewingProject}:</span>
+            <strong>${esc(activeProj.name)}</strong>
+            ${activeProj.folderPath ? `<span class="subtle mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(activeProj.folderPath)}</span>` : ''}
+          </div>
+          <button class="btn" id="btn-clear-project">${t.clearProject}</button>
+        </div>
+      ` : ''}
+
+      <div class="kpi-grid">
+        <div class="kpi clickable" id="kpi-spend">
+          <div class="kpi-content">
+            <div class="kpi-label">${t.kpiPeriod(state.days)}</div>
+            <div class="kpi-value">${moneyPrimary(tot.totalCostUsd, vndRate)}</div>
+            <div class="kpi-meta">${moneySecondary(tot.totalCostUsd, vndRate)}${esc(planRatio)}</div>
+          </div>
+          <div class="kpi-medallion">${ICONS.database}</div>
+        </div>
+        <div class="kpi clickable" id="kpi-today">
+          <div class="kpi-content">
+            <div class="kpi-label">${secondKpi.label}</div>
+            <div class="kpi-value">${secondKpi.value}</div>
+            <div class="kpi-meta">${secondKpi.meta}</div>
+          </div>
+          <div class="kpi-medallion">${ICONS.calendar}</div>
+        </div>
+        <div class="kpi clickable" id="kpi-cache">
+          <div class="kpi-content">
+            <div class="kpi-label">${t.kpiCache}</div>
+            <div class="kpi-value">${moneyPrimary(tot.cacheSavingsUsd, vndRate)}</div>
+            <div class="kpi-meta">${tot.cacheHitRate.toFixed(1)}% cache hit · ${fmtTok(tot.cacheReadTokens)} tok</div>
+          </div>
+          <div class="kpi-medallion">${ICONS.zap}</div>
+        </div>
+        <div class="kpi clickable" id="kpi-latest" data-latest-id="${active ? esc(active.conversationId) : ''}">
+          <div class="kpi-content">
+            <div class="kpi-label">${t.kpiLatest}</div>
+            <div class="kpi-value">${active ? moneyPrimary(active.totalCostUsd, vndRate) : '—'}</div>
+            <div class="kpi-meta" title="${active ? esc(active.title) : ''}">${active ? esc(active.title) : '—'}</div>
+          </div>
+          <div class="kpi-medallion">${ICONS.trendingUp}</div>
+        </div>
+      </div>
+
+      ${renderOverviewQuotaStrip(vndRate, t)}
+
+      ${callout ? `<div class="callout">${ICONS.info}<span>${callout}</span></div>` : ''}
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">${t.dailyChart}</h2>
+          <span class="panel-sub tabular">${s.daily.length} ${t.activeDays} · ${tot.sessions} ${t.sessionsUnit} · ${fmtTok(tot.totalTokens)} tok</span>
+        </div>
+        ${renderDailyChart(s.daily, vndRate)}
+      </div>
+
+      ${!activeProj && projList.length > 0 ? `
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">${t.projectsHead}</h2>
+            <span class="panel-sub">${projList.length} ${state.lang === 'vi' ? 'dự án · bấm dòng để lọc riêng' : 'projects · click row to filter'}</span>
+          </div>
+          ${renderProjectsTableHtml(projList.slice(0, 8), vndRate, t)}
+        </div>
+      ` : ''}
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">${t.modelTable}</h2>
+          <label class="check-inline">
+            <input class="ios-switch" type="checkbox" id="chk-variant" ${state.groupByVariant ? 'checked' : ''}/>
+            ${t.rawVariantToggle}
+          </label>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>${t.colModel}</th>
+                <th class="num">${t.colSteps}</th>
+                <th class="num">${t.colIn}</th>
+                <th class="num">${t.colCache}</th>
+                <th class="num">${t.colOut}</th>
+                <th class="num">${t.colCost}</th>
+                <th class="num">${t.colShare}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.length === 0 ? `<tr><td colspan="7" class="empty">${t.noData}</td></tr>` : rows.map((m) => `
+                <tr>
+                  <td>
+                    <span style="font-weight:500;">${esc(m.label)}</span>
+                    ${!m.matched ? `<span class="tag" style="margin-left:6px;">unpriced</span>` : ''}
+                  </td>
+                  <td class="num muted">${m.steps.toLocaleString('en-US')}</td>
+                  <td class="num muted">${fmtTok(m.inputTokens)}</td>
+                  <td class="num muted">${fmtTok(m.cacheReadTokens)}</td>
+                  <td class="num muted">${fmtTok(m.outputTokens)}</td>
+                  <td class="num">
+                    <div style="font-weight:600;">${moneyPrimary(m.totalCostUsd, vndRate)}</div>
+                    <div class="subtle" style="font-size:11px;">${moneySecondary(m.totalCostUsd, vndRate)}</div>
+                  </td>
+                  <td class="num">
+                    <span class="bar-cell">
+                      <span class="track"><span class="fill" style="width:${Math.min(100, m.costSharePct || 0).toFixed(1)}%"></span></span>
+                      <span style="min-width:38px;">${(m.costSharePct || 0).toFixed(1)}%</span>
+                    </span>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderOverviewQuotaStrip(vndRate, t) {
+    const q = state.quota;
+    if (!q) return '';
+    const w5 = q.window5h;
+    const w7 = q.window7d;
+    const pct5 = w5.enabled && w5.pct != null ? w5.pct : null;
+    const pct7 = w7.pct != null ? w7.pct : 0;
+    const relTxt = w5.enabled && w5.nextReleaseInMinutes != null
+      ? (state.lang === 'vi' ? `nhả sau ${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}` : `relief in ${fmtMinutes(w5.nextReleaseInMinutes, 'en')}`)
+      : '';
+    return `
+      <div class="quota-strip">
+        <div class="quota-strip-meters">
+          <div class="quota-plan-cluster">
+            <span class="quota-plan-icon">${ICONS.gauge}</span>
+            <strong>${esc(q.plan.label)}</strong>
+            ${q.overallStatus === 'critical' || q.overallStatus === 'exceeded'
+              ? `<span class="tag accent">${state.lang === 'vi' ? 'Gần chạm trần' : 'Near limit'}</span>`
+              : ''}
+          </div>
+          ${pct5 != null ? `
+            <div class="meter-inline">
+              <div class="meter-head">
+                <span class="meter-title">${t.quota5h}${relTxt ? ` · ${esc(relTxt)}` : ''}</span>
+                <span class="meter-num">${pct5.toFixed(0)}%</span>
+              </div>
+              <div class="track wide"><div class="fill ${pct5 >= 75 ? 'accent' : 'navy'}" style="width:${Math.min(100, pct5).toFixed(1)}%"></div></div>
+            </div>
+          ` : ''}
+          <div class="meter-inline">
+            <div class="meter-head">
+              <span class="meter-title">${t.quota7d}</span>
+              <span class="meter-num">${pct7.toFixed(0)}%</span>
+            </div>
+            <div class="track wide"><div class="fill accent" style="width:${Math.min(100, pct7).toFixed(1)}%"></div></div>
+          </div>
+        </div>
+        <button class="btn" id="btn-goto-quota">${t.quotaManageBtn} ${ICONS.arrowUpRight}</button>
+      </div>
+    `;
+  }
+
+  function renderQuotaTab() {
+    const t = COPY[state.lang];
+    const q = state.quota;
+    if (!q) return `<div class="empty">${t.loading}</div>`;
+    const vndRate = q.vndPerUsd || state.catalog?.settings?.vndPerUsd || 26075;
+    const w5 = q.window5h;
+    const w7 = q.window7d;
+    const models = state.catalog?.models || [];
+    const activeCtx = q.latestActiveSession?.peakContextTokens || state.activeSession?.peakContextTokens || 0;
+    const opt = state.optResult;
+
+    const statusLabel = (st) => {
+      if (state.lang === 'vi') {
+        return st === 'exceeded' ? 'Vượt trần tham chiếu' : st === 'critical' ? 'Rất gần giới hạn' : st === 'warning' ? 'Cần chú ý' : 'Trong ngưỡng an toàn';
+      }
+      return st === 'exceeded' ? 'Over ref cap' : st === 'critical' ? 'Critical' : st === 'warning' ? 'Elevated' : 'Healthy';
+    };
+
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${t.quotaHead}</h2>
+            <div class="panel-sub">${esc(state.lang === 'vi' ? q.plan.summaryVi : q.plan.summaryEn)}</div>
+          </div>
+          <div class="seg">
+            ${['free', 'plus', 'pro', 'ultra5x', 'ultra20x'].map((pid) => {
+              const lbl = pid === 'free' ? 'Free' : pid === 'plus' ? 'Plus' : pid === 'pro' ? 'Pro' : pid === 'ultra5x' ? 'Ultra 5x' : 'Ultra 20x';
+              return `<button class="seg-btn ${q.plan.id === pid ? 'active' : ''}" data-qplan="${pid}">${lbl}</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="panel-body">
+          ${q.activeCooldown ? `
+            <div class="scope-bar" style="margin-bottom:12px;">
+              <div class="scope-bar-left">
+                ${ICONS.info}
+                <span>${state.lang === 'vi'
+                  ? `Phát hiện giới hạn thật từ tài khoản (${esc(q.activeCooldown.model || 'model')}) · Reset lúc <strong>${esc(q.activeCooldown.resetAt.slice(11, 16))} UTC</strong>`
+                  : `Live account limit detected (${esc(q.activeCooldown.model || 'model')}) · Resets at <strong>${esc(q.activeCooldown.resetAt.slice(11, 16))} UTC</strong>`}</span>
+              </div>
+              <span class="tag accent">${state.lang === 'vi' ? 'Từ log tài khoản' : 'Account log'}</span>
+            </div>
+          ` : ''}
+
+          <div class="${w5.enabled ? 'quota-grid-2' : ''}" style="${w5.enabled ? '' : 'margin-bottom:12px;'}">
+            ${w5.enabled ? `
+              <div class="quota-card">
+                <div class="quota-card-top">
+                  <div>
+                    <div class="kpi-label" style="margin-bottom:2px;">${t.quota5h}</div>
+                    <div class="quota-pct">${moneyPrimary(w5.usedUsd, vndRate)}</div>
+                  </div>
+                  <div class="num">
+                    <div style="font-weight:600;">${(w5.pct || 0).toFixed(1)}% <span class="subtle" style="font-weight:400;">/ ${moneyPrimary(w5.limitUsd, vndRate)}</span></div>
+                    <div class="subtle" style="font-size:11px;">${moneySecondary(w5.usedUsd, vndRate)} · ${statusLabel(w5.status)}</div>
+                  </div>
+                </div>
+                <div class="track wide"><div class="fill ${(w5.pct || 0) >= 75 ? 'accent' : 'navy'}" style="width:${Math.min(100, w5.pct || 0).toFixed(1)}%"></div></div>
+                <div class="quota-foot">
+                  <span>${w5.nextReleaseInMinutes != null
+                    ? (state.lang === 'vi'
+                        ? `Mốc cũ nhất nhả sau <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}</strong> (+${moneyPrimary(w5.releasingNextHourUsd, vndRate)} trong 1h tới)`
+                        : `Oldest block clears in <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'en')}</strong> (+${moneyPrimary(w5.releasingNextHourUsd, vndRate)} next 1h)`)
+                    : (state.lang === 'vi' ? 'Chưa có lượt gọi nào trong 5 giờ qua.' : 'No steps in the last 5 hours.')}</span>
+                  <span class="subtle tabular">${w5.steps} ${t.stepsUnit}</span>
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="quota-card">
+              <div class="quota-card-top">
+                <div>
+                  <div class="kpi-label" style="margin-bottom:2px;">${t.quota7d}</div>
+                  <div class="quota-pct">${moneyPrimary(w7.usedUsd, vndRate)}</div>
+                </div>
+                <div class="num">
+                  <div style="font-weight:600;">${(w7.pct || 0).toFixed(1)}% <span class="subtle" style="font-weight:400;">/ ${moneyPrimary(w7.limitUsd, vndRate)}</span></div>
+                  <div class="subtle" style="font-size:11px;">${moneySecondary(w7.usedUsd, vndRate)} · ${statusLabel(w7.status)}</div>
+                </div>
+              </div>
+              <div class="track wide"><div class="fill accent" style="width:${Math.min(100, w7.pct || 0).toFixed(1)}%"></div></div>
+              <div class="quota-foot">
+                <span>${state.lang === 'vi'
+                  ? `Mức tham chiếu: <strong>${moneyPrimary(w7.safeDailyUsd, vndRate)}/ngày</strong> · Thực tế: ${moneyPrimary(w7.avgDailyUsd, vndRate)}/ngày`
+                  : `Ref pace: <strong>${moneyPrimary(w7.safeDailyUsd, vndRate)}/day</strong> · Actual: ${moneyPrimary(w7.avgDailyUsd, vndRate)}/day`}</span>
+                <span class="subtle tabular">${w7.sessions} ${t.sessionsUnit}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="driver-grid">
+            <div class="driver-cell">
+              <div class="driver-label">${t.quotaBurn1h}</div>
+              <div class="driver-val">${moneyPrimary(q.burnRate.lastHourUsd, vndRate)}/h</div>
+              <div class="driver-sub">${q.burnRate.runway5hMinutes != null
+                ? (state.lang === 'vi' ? `Còn ~${fmtMinutes(q.burnRate.runway5hMinutes, 'vi')} ở tốc độ này` : `~${fmtMinutes(q.burnRate.runway5hMinutes, 'en')} runway`)
+                : `${fmtTok(q.burnRate.lastHourTokens)} tok/h`}</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${t.quotaHeavy7d}</div>
+              <div class="driver-val">${w7.heavyModelSharePct.toFixed(0)}%</div>
+              <div class="driver-sub">${moneyPrimary(w7.heavyModelCostUsd, vndRate)} (Carbon / Opus)</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${t.quotaSub7d}</div>
+              <div class="driver-val">${w7.subagentSharePct.toFixed(0)}%</div>
+              <div class="driver-sub">${w7.subagentSessions} subagent · ${fmtTok(w7.subagentColdStartInputTokens)} cold-start</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${t.quotaHighCtx}</div>
+              <div class="driver-val">${w7.highContextSteps.toLocaleString('en-US')}</div>
+              <div class="driver-sub">${state.lang === 'vi' ? 'Nén ngữ cảnh' : 'Compaction'}: ${moneyPrimary(w7.checkpointCostUsd, vndRate)}</div>
+            </div>
+          </div>
+
+          <div class="callout" style="margin-bottom:0;">
+            ${ICONS.info}
+            <span>${state.lang === 'vi'
+              ? 'Số tiền & token đo chính xác 100% từ log sử dụng trên máy bạn (và tự bắt lỗi chạm giới hạn 429 nếu có). Antigravity hiện chưa mở local API trả về % quota gốc từ máy chủ Google — xem % server trực tiếp bằng lệnh /usage trong agy hoặc mục Settings của Antigravity.'
+              : 'Spend & tokens are measured 100% from local transcripts (with automatic 429 limit detection). Antigravity does not yet expose a local API for server-side % quota — check /usage in agy or Antigravity Settings for server-side balance.'}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${t.optHead}</h2>
+            <div class="panel-sub">${t.optSub}</div>
+          </div>
+          <span class="tag">${ICONS.sliders} Local · 0 token</span>
+        </div>
+        <div class="panel-body">
+          <div class="opt-samples">
+            <span class="subtle" style="font-size:11.5px;">${state.lang === 'vi' ? 'Thử mẫu nhanh:' : 'Examples:'}</span>
+            ${PROMPT_SAMPLES.map((sp) => `<button class="btn" data-sample="${sp.id}">${esc(state.lang === 'vi' ? sp.vi : sp.en)}</button>`).join('')}
+          </div>
+
+          <textarea id="opt-input" placeholder="${t.optPlaceholder}">${esc(state.optPrompt)}</textarea>
+
+          <div class="opt-controls">
+            <div class="field" style="min-width:210px;">
+              <label>${state.lang === 'vi' ? 'Model đang định dùng' : 'Intended model'}</label>
+              ${renderGlassSelect({
+                id: 'opt-model',
+                value: state.optModel,
+                options: models.map((m) => ({ value: m.id, label: m.displayName }))
+              })}
+            </div>
+            <div class="field" style="min-width:200px;">
+              <label>${state.lang === 'vi' ? 'Ngữ cảnh phiên hiện tại' : 'Session context'}</label>
+              ${renderGlassSelect({
+                id: 'opt-ctx-mode',
+                value: state.optUseActiveCtx ? 'active' : (state.optCtxTokens >= 350000 ? 'heavy' : 'fresh'),
+                options: [
+                  { value: 'active', label: state.lang === 'vi' ? `Phiên gần nhất (${fmtTok(activeCtx)})` : `Latest session (${fmtTok(activeCtx)})` },
+                  { value: 'fresh', label: state.lang === 'vi' ? 'Phiên chat mới (0 token)' : 'Fresh chat (0 tokens)' },
+                  { value: 'heavy', label: state.lang === 'vi' ? 'Phiên dài nặng (400K token)' : 'Long heavy chat (400K)' }
+                ]
+              })}
+            </div>
+            <button class="btn primary" id="btn-opt-run">${t.optAnalyzeBtn}</button>
+          </div>
+
+          ${opt ? `
+            <div class="opt-result-grid">
+              <div>
+                <div class="opt-kpis">
+                  <div class="driver-cell">
+                    <div class="driver-label">${t.optScore}</div>
+                    <div class="driver-val">${opt.score}/100</div>
+                    <div class="driver-sub">${opt.promptTokens} tok input</div>
+                  </div>
+                  <div class="driver-cell">
+                    <div class="driver-label">${t.optRecModel}</div>
+                    <div class="driver-val" style="font-size:13px;">${esc(opt.recommendedModel.displayName)}</div>
+                    <div class="driver-sub">${esc(opt.planLabel)}</div>
+                  </div>
+                  <div class="driver-cell">
+                    <div class="driver-label">${t.optEstSave}</div>
+                    <div class="driver-val">${opt.estimate.savingsPct > 0 ? `-${opt.estimate.savingsPct.toFixed(0)}%` : '0%'}</div>
+                    <div class="driver-sub">${moneyPrimary(opt.estimate.beforeUsd, vndRate)} → ${moneyPrimary(opt.estimate.afterUsd, vndRate)}</div>
+                  </div>
+                </div>
+
+                <div class="callout" style="margin-bottom:10px;">
+                  ${ICONS.info}
+                  <span>${esc(state.lang === 'vi' ? opt.recommendedModel.reasonVi : opt.recommendedModel.reasonEn)}</span>
+                </div>
+
+                <div class="finding-list">
+                  ${opt.findings.length === 0 ? `
+                    <div class="finding-item">
+                      <div class="finding-title">${ICONS.check} ${t.optClean}</div>
+                    </div>
+                  ` : opt.findings.map((f) => `
+                    <div class="finding-item ${f.severity === 'high' ? 'high' : ''}">
+                      <div class="finding-head">
+                        <span class="finding-title">${esc(state.lang === 'vi' ? f.titleVi : f.titleEn)}</span>
+                        <span class="tag ${f.severity === 'high' ? 'accent' : ''}">${esc(f.impact)}</span>
+                      </div>
+                      <div class="finding-desc">${esc(state.lang === 'vi' ? f.detailVi : f.detailEn)}</div>
+                      <div class="finding-fix">${state.lang === 'vi' ? 'Gợi ý: ' : 'Action: '}${esc(state.lang === 'vi' ? f.fixVi : f.fixEn)}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <span style="font-size:12px;font-weight:600;">${t.optRewritten}</span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn ${bridge.canSendMessage?.() ? '' : 'primary'}" id="btn-opt-copy">${ICONS.copy} ${t.optCopyBtn}</button>
+                    ${bridge.canSendMessage?.() ? `<button class="btn primary" id="btn-opt-send">${ICONS.send} ${state.lang === 'vi' ? 'Gửi vào chat' : 'Send to chat'}</button>` : ''}
+                  </div>
+                </div>
+                <div class="prompt-out-box" id="opt-output">${esc(opt.optimizedPrompt)}</div>
+                <div class="subtle" style="font-size:11px;margin-top:6px;">
+                  ${state.lang === 'vi'
+                    ? `Ước tính vòng lặp agent: ${opt.estimate.beforeSteps} bước → ${opt.estimate.afterSteps} bước · Giữ nguyên yêu cầu chính của bạn.`
+                    : `Est. agent loop: ${opt.estimate.beforeSteps} → ${opt.estimate.afterSteps} steps · Preserves your core intent.`}
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${t.budgetHead}</h2>
+            <div class="panel-sub">${t.budgetSub}</div>
+          </div>
+          <span class="panel-sub">${state.currency === 'VND' ? 'VND / 30d' : 'USD / 30d'}</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>${t.colProject}</th>
+                <th class="num">${state.lang === 'vi' ? 'Đã chi (30 ngày)' : 'Spent (30d)'}</th>
+                <th class="num">${state.lang === 'vi' ? 'Hạn mức cảnh báo' : 'Alert cap'}</th>
+                <th class="num">${state.lang === 'vi' ? 'Tiến độ' : 'Status'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(q.projectBudgets || []).length === 0 ? `<tr><td colspan="4" class="empty">${t.noData}</td></tr>` : q.projectBudgets.map((pb) => {
+                const displayLimit = pb.limitUsd != null
+                  ? (state.currency === 'VND' ? Math.round(pb.limitVnd) : Number(pb.limitUsd.toFixed(2)))
+                  : '';
+                return `
+                  <tr>
+                    <td>
+                      <div style="font-weight:500;">${esc(pb.projectName)}</div>
+                      ${pb.folderPath ? `<div class="subtle mono" style="font-size:11px;">${esc(pb.folderPath)}</div>` : ''}
+                    </td>
+                    <td class="num">
+                      <div style="font-weight:600;">${moneyPrimary(pb.spent30dUsd, vndRate)}</div>
+                      <div class="subtle" style="font-size:11px;">${moneySecondary(pb.spent30dUsd, vndRate)}</div>
+                    </td>
+                    <td class="num">
+                      <span class="budget-input-wrap">
+                        <input class="input budget-input" type="number" min="0" step="${state.currency === 'VND' ? '50000' : '5'}" data-budget-input="${esc(pb.projectId)}" placeholder="${state.currency === 'VND' ? 'vd: 500000' : 'e.g. 20'}" value="${displayLimit}"/>
+                        <button class="btn" data-budget-save="${esc(pb.projectId)}">${state.lang === 'vi' ? 'Lưu' : 'Set'}</button>
+                      </span>
+                    </td>
+                    <td class="num">
+                      ${pb.pct != null ? `
+                        <span class="bar-cell">
+                          <span class="track"><span class="fill ${pb.pct >= 80 ? 'accent' : ''}" style="width:${Math.min(100, pb.pct).toFixed(1)}%"></span></span>
+                          <span style="min-width:42px;font-weight:${pb.pct >= 100 ? '600' : '400'};">${pb.pct.toFixed(0)}%</span>
+                        </span>
+                      ` : `<span class="subtle">${state.lang === 'vi' ? 'Chưa đặt' : 'None'}</span>`}
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderProjectsTableHtml(list, vndRate, t) {
+    if (!list || list.length === 0) return `<div class="empty">${t.noData}</div>`;
+    return `
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>${t.colProject}</th>
+              <th class="num">${t.colSessions}</th>
+              <th>${t.colPrimaryModel}</th>
+              <th class="num">${t.colTokens}</th>
+              <th class="num">${t.colCost}</th>
+              <th class="num">${t.colShare}</th>
+              <th class="num">${t.colLastActive}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map((p) => {
+              const isSelected = state.project === p.id;
+              const isCurrent = state.detectedProjectId === p.id;
+              const sessLbl = p.subagentSessions > 0 ? `${p.mainSessions} + ${p.subagentSessions} sub` : String(p.sessions);
+              return `
+                <tr class="row-click ${isSelected ? 'row-active' : ''}" data-pick-proj="${esc(p.id)}">
+                  <td style="max-width:300px;">
+                    <div style="display:flex;align-items:center;gap:7px;">
+                      <span class="muted">${ICONS.folder}</span>
+                      <span style="font-weight:500;">${esc(p.name)}</span>
+                      ${isCurrent ? `<span class="tag accent">${state.lang === 'vi' ? 'Hiện tại' : 'Active'}</span>` : ''}
+                    </div>
+                    ${p.folderPath ? `<div class="subtle mono" style="font-size:11px;padding-left:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.folderPath)}</div>` : ''}
+                  </td>
+                  <td class="num muted">${esc(sessLbl)}</td>
+                  <td class="muted">${esc(p.primaryModelLabel)}</td>
+                  <td class="num muted">${fmtTok(p.totalTokens)}</td>
+                  <td class="num">
+                    <div style="font-weight:600;">${moneyPrimary(p.totalCostUsd, vndRate)}</div>
+                    <div class="subtle" style="font-size:11px;">${moneySecondary(p.totalCostUsd, vndRate)}</div>
+                  </td>
+                  <td class="num">
+                    <span class="bar-cell">
+                      <span class="track"><span class="fill ${isSelected ? 'accent' : ''}" style="width:${Math.min(100, p.costSharePct || 0).toFixed(1)}%"></span></span>
+                      <span style="min-width:38px;">${(p.costSharePct || 0).toFixed(1)}%</span>
+                    </span>
+                  </td>
+                  <td class="num subtle" style="font-size:11.5px;">${timeAgo(p.lastActiveAt, state.lang)}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderProjectsTab() {
+    const t = COPY[state.lang];
+    const s = state.summary;
+    if (!s) return `<div class="empty">${t.loading}</div>`;
+    const vndRate = s.settings?.vndPerUsd || 26075;
+    const list = s.byProject || [];
+
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${t.projectsHead} (${list.length})</h2>
+            <div class="panel-sub">${t.projectsSub}</div>
+          </div>
+          ${state.project !== 'all' ? `<button class="btn" id="btn-clear-project">${t.clearProject}</button>` : ''}
+        </div>
+        ${renderProjectsTableHtml(list, vndRate, t)}
+      </div>
+    `;
+  }
+
+  function renderSessions() {
+    const t = COPY[state.lang];
+    const s = state.summary;
+    if (!s) return `<div class="empty">${t.loading}</div>`;
+    const vndRate = s.settings?.vndPerUsd || 25500;
+
+    let list = [...(s.sessions || [])];
+    if (state.sessionKind === 'main') list = list.filter((x) => !x.isSubagent);
+    else if (state.sessionKind === 'subagent') list = list.filter((x) => x.isSubagent);
+    if (state.sessionSearch.trim()) {
+      const q = state.sessionSearch.trim().toLowerCase();
+      list = list.filter((x) =>
+        x.title.toLowerCase().includes(q) ||
+        x.primaryModelLabel.toLowerCase().includes(q) ||
+        x.conversationId.toLowerCase().includes(q) ||
+        (x.parentConversationId || '').toLowerCase().includes(q)
+      );
+    }
+    if (state.sessionSort === 'cost') list.sort((a, b) => b.totalCostUsd - a.totalCostUsd);
+    else if (state.sessionSort === 'tokens') list.sort((a, b) => b.totalTokens - a.totalTokens);
+    else list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+    const d = state.selectedSession;
+    return `
+      <div class="session-toolbar">
+        <div class="search-box">
+          ${ICONS.search}
+          <input class="input" id="sess-search" placeholder="${t.searchPlaceholder}" value="${esc(state.sessionSearch)}"/>
+          ${state.sessionSearch ? `<button type="button" class="search-clear" id="btn-clear-search" aria-label="Clear">${ICONS.x}</button>` : ''}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <div class="seg">
+            ${[
+              ['all', state.lang === 'vi' ? 'Tất cả' : 'All'],
+              ['main', state.lang === 'vi' ? 'Phiên chính' : 'Main'],
+              ['subagent', 'Subagent']
+            ].map(([k, lbl]) =>
+              `<button class="seg-btn ${state.sessionKind === k ? 'active' : ''}" data-kind="${k}">${lbl}</button>`
+            ).join('')}
+          </div>
+          <div class="seg">
+            ${[['latest', t.sortLatest], ['cost', t.sortCost], ['tokens', t.sortTok]].map(([k, lbl]) =>
+              `<button class="seg-btn ${state.sessionSort === k ? 'active' : ''}" data-sort="${k}">${lbl}</button>`
+            ).join('')}
+          </div>
+        </div>
+      </div>
+
+      ${d ? `
+        <div class="panel">
+          <div class="panel-head">
+            <div style="min-width:0;flex:1;">
+              <h2 class="panel-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.title)}</h2>
+              <div class="panel-sub tabular">${esc(d.surfaceLabel)} · ${esc(d.conversationId.slice(0, 8))} · ${d.stepCount} ${t.stepsUnit} · Peak ctx ${fmtTok(d.peakContextTokens)} / 1M · Cache saved ${moneyPrimary(d.cacheSavingsUsd, vndRate)}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div class="num">
+                <div style="font-weight:600;">${moneyPrimary(d.totalCostUsd, vndRate)}</div>
+                <div class="subtle" style="font-size:11px;">${moneySecondary(d.totalCostUsd, vndRate)}</div>
+              </div>
+              <button class="btn icon-only" id="btn-close-detail" aria-label="Close">${ICONS.x}</button>
+            </div>
+          </div>
+          <div class="table-scroll" style="max-height:260px;overflow-y:auto;">
+            <table>
+              <thead>
+                <tr><th>#</th><th>Type</th><th>Model</th><th class="num">Input</th><th class="num">Cache</th><th class="num">Output</th><th class="num">${t.colCost}</th></tr>
+              </thead>
+              <tbody>
+                ${(d.steps || []).slice().reverse().slice(0, 60).map((st) => `
+                  <tr>
+                    <td class="mono muted">${st.stepIndex}</td>
+                    <td><span class="tag">${st.type === 'CHECKPOINT' ? 'COMPACT' : 'STEP'}</span></td>
+                    <td class="mono">${esc(st.model)}${st.longContextTierApplied ? ' <span class="tag">&gt;200K</span>' : ''}</td>
+                    <td class="num muted">${fmtTok(st.inputTokens)}</td>
+                    <td class="num muted">${fmtTok(st.cacheReadTokens)}</td>
+                    <td class="num muted">${fmtTok(st.outputTokens)}</td>
+                    <td class="num" style="font-weight:600;">${moneyPrimary(st.totalCostUsd, vndRate)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="panel">
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>${state.lang === 'vi' ? 'Phiên' : 'Session'}</th>
+                ${state.project === 'all' ? `<th>${t.colProject}</th>` : ''}
+                <th>Surface</th>
+                <th>Model</th>
+                <th class="num">${t.colSteps}</th>
+                <th class="num">${t.colTokens}</th>
+                <th class="num">${t.colCost}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length === 0 ? `<tr><td colspan="${state.project === 'all' ? 7 : 6}" class="empty">${t.noData}</td></tr>` : list.map((x) => `
+                <tr class="row-click ${d && d.conversationId === x.conversationId ? 'row-active' : ''}" data-conv="${esc(x.conversationId)}">
+                  <td style="max-width:340px;">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      ${x.isSubagent ? '<span class="tag">Subagent</span>' : ''}
+                      <span style="font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(x.title)}">${esc(x.title)}</span>
+                    </div>
+                    <div class="subtle mono" style="font-size:11px;">${esc(x.conversationId.slice(0, 8))}${x.parentConversationId ? ' · parent ' + esc(x.parentConversationId.slice(0, 8)) : ''} · ${timeAgo(x.updatedAt, state.lang)}</div>
+                  </td>
+                  ${state.project === 'all' ? `<td><span class="tag">${esc(x.projectName || 'Outside')}</span></td>` : ''}
+                  <td><span class="tag">${esc(x.surface === 'antigravity-ide' ? 'IDE' : x.surface === 'antigravity-cli' ? 'CLI' : 'App')}</span></td>
+                  <td class="muted">${esc(x.primaryModelLabel)}</td>
+                  <td class="num muted">${x.stepCount}</td>
+                  <td class="num muted">${fmtTok(x.totalTokens)}</td>
+                  <td class="num">
+                    <div style="font-weight:600;">${moneyPrimary(x.totalCostUsd, vndRate)}</div>
+                    <div class="subtle" style="font-size:11px;">${moneySecondary(x.totalCostUsd, vndRate)}</div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCalculator() {
+    const t = COPY[state.lang];
+    const models = state.catalog?.models || [];
+    const vndRate = state.catalog?.settings?.vndPerUsd || 25500;
+    const cmp = state.calcResult;
+    const maxCost = cmp ? Math.max(...cmp.models.map((m) => m.totalCostUsd), 0.0001) : 1;
+
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">${t.calcHead}</h2>
+          <div class="seg">
+            <button class="seg-btn ${state.calcMode === 'preset' ? 'active' : ''}" data-calcmode="preset">${t.modeScenario}</button>
+            <button class="seg-btn ${state.calcMode === 'paste' ? 'active' : ''}" data-calcmode="paste">${t.modeText}</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          ${state.calcMode === 'preset' ? `
+            <div class="preset-row">
+              ${SCENARIOS.map((sc) => `
+                <button class="preset-btn ${state.activeScenario === sc.id ? 'active' : ''}" data-preset="${sc.id}">
+                  <span class="preset-title">${state.lang === 'vi' ? sc.vi : sc.en}</span>
+                  <span class="preset-meta">${sc.meta}</span>
+                </button>
+              `).join('')}
+            </div>
+            <div class="form-grid">
+              <div class="field"><label>Input tokens</label><input class="input mono" type="number" id="calc-in" min="0" step="1000" value="${state.calcIn}"/></div>
+              <div class="field"><label>Cache Read tokens</label><input class="input mono" type="number" id="calc-cache" min="0" step="5000" value="${state.calcCache}"/></div>
+              <div class="field"><label>Output + Thinking tokens</label><input class="input mono" type="number" id="calc-out" min="0" step="500" value="${state.calcOut}"/></div>
+            </div>
+          ` : `
+            <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+              <div class="field">
+                <label>Input (~${fmtTok(estTokensClient(state.calcTextIn))} tok)</label>
+                <textarea id="calc-text-in" placeholder="${state.lang === 'vi' ? 'Dán prompt hoặc mã nguồn...' : 'Paste prompt or source code...'}">${esc(state.calcTextIn)}</textarea>
+              </div>
+              <div class="field">
+                <label>Output (${state.calcTextOut ? '~' + fmtTok(estTokensClient(state.calcTextOut)) + ' tok' : 'auto'})</label>
+                <textarea id="calc-text-out" placeholder="${state.lang === 'vi' ? 'Để trống để ước lượng tự động...' : 'Leave blank to auto-estimate...'}">${esc(state.calcTextOut)}</textarea>
+              </div>
+            </div>
+          `}
+          <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
+            <div class="field" style="min-width:220px;">
+              <label>${t.baselineLabel}</label>
+              ${renderGlassSelect({
+                id: 'calc-baseline',
+                value: state.calcBaseline,
+                options: models.map((m) => ({ value: m.id, label: m.displayName }))
+              })}
+            </div>
+            <button class="btn primary" id="btn-calc">${t.calcBtn}</button>
+          </div>
+        </div>
+      </div>
+
+      ${cmp ? `
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">${t.resultsHead} (${cmp.models.length})</h2>
+            <span class="panel-sub mono">In ${fmtTok(cmp.workload.inputTokens)} · Cache ${fmtTok(cmp.workload.cacheReadTokens)} · Out ${fmtTok(cmp.workload.outputTokens)}</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>${t.colModel}</th>
+                  <th class="num">Input</th>
+                  <th class="num">Cache</th>
+                  <th class="num">Output</th>
+                  <th class="num">${t.colCost}</th>
+                  <th class="num">vs Baseline</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${cmp.models.map((m, idx) => {
+                  const pct = Math.min(100, (m.totalCostUsd / maxCost) * 100);
+                  const isBase = m.canonicalId === cmp.baselineModel;
+                  return `
+                    <tr class="${isBase ? 'row-active' : ''}">
+                      <td>
+                        <span style="font-weight:500;">${esc(m.displayName)}</span>
+                        <span class="subtle" style="font-size:11px;margin-left:5px;">${esc(m.provider)}</span>
+                        ${idx === 0 ? `<span class="tag accent" style="margin-left:6px;">${t.lowest}</span>` : ''}
+                        ${m.longContextTierApplied ? `<span class="tag" style="margin-left:5px;">&gt;200K</span>` : ''}
+                      </td>
+                      <td class="num muted">${fmtUsd(m.inputCostUsd)}</td>
+                      <td class="num muted">${fmtUsd(m.cacheReadCostUsd)}</td>
+                      <td class="num muted">${fmtUsd(m.outputCostUsd)}</td>
+                      <td class="num">
+                        <div style="font-weight:600;">${moneyPrimary(m.totalCostUsd, vndRate)}</div>
+                        <div class="subtle" style="font-size:11px;">${moneySecondary(m.totalCostUsd, vndRate)}</div>
+                      </td>
+                      <td class="num">
+                        <span class="bar-cell">
+                          <span class="track"><span class="fill ${isBase ? 'accent' : ''}" style="width:${pct.toFixed(1)}%"></span></span>
+                          <span style="min-width:42px;">${m.vsBaselineRatio.toFixed(2)}x</span>
+                        </span>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function renderSettings() {
+    const t = COPY[state.lang];
+    const cat = state.catalog;
+    if (!cat) return `<div class="empty">${t.loading}</div>`;
+    const st = cat.settings || {};
+    const ap = state.appearance || {};
+    const fxNum = Number(st.vndPerUsd || 26075).toLocaleString('en-US');
+    const fxSrc = st.fxSource || 'open.er-api.com';
+    const fxTime = st.fxFetchedAt ? timeAgo(st.fxFetchedAt, state.lang) : (st.fxUpdatedUtc || 'default');
+
+    const planOptions = [
+      { value: 'free', label: 'Free ($0/mo)' },
+      { value: 'plus', label: 'Google AI Plus ($4.99/mo)' },
+      { value: 'pro', label: 'Google AI Pro ($19.99/mo)' },
+      { value: 'ultra5x', label: 'Google AI Ultra 5x ($99.99/mo)' },
+      { value: 'ultra20x', label: 'Google AI Ultra 20x ($199.99/mo)' },
+      { value: 'enterprise', label: 'Enterprise ($30/mo)' },
+      { value: 'api', label: 'Pay-as-you-go API' }
+    ];
+
+    return `
+      <div class="panel" id="bg-studio-panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${state.lang === 'vi' ? 'Tuỳ chỉnh nền & hiệu ứng Liquid Glass' : 'Background & Liquid Glass Customizer'}</h2>
+            <div class="panel-sub">${state.lang === 'vi' ? 'Chọn bộ nền sẵn, tự pha màu gradient, hoặc tải ảnh nền riêng từ máy — đồng bộ tự động giữa App và IDE.' : 'Pick a preset, custom colors, or upload your own wallpaper — synced across App & IDE.'}</div>
+          </div>
+          <span class="tag accent">${ICONS.palette} ${state.lang === 'vi' ? 'Tự tuỳ biến' : 'Customizable'}</span>
+        </div>
+        <div class="panel-body">
+          <div class="accent-bar">
+            <div>
+              <div class="setting-title" style="font-size:12.5px;">${state.lang === 'vi' ? 'Màu sắc nút chủ đạo & điểm nhấn' : 'Primary button & accent color'}</div>
+              <div class="setting-desc">${state.lang === 'vi' ? 'Đổi toàn bộ nút chính, tab đang chọn, biểu đồ và thanh tiến độ — tự cân màu chữ rõ nét.' : 'Recolors primary buttons, active tabs, chart highlights, and progress fills with automatic contrast.'}</div>
+            </div>
+            <div class="accent-orb-row">
+              ${ACCENT_PRESETS.map((c) => {
+                const isAct = (ap.accentColor || '#1877F2').toUpperCase() === c.hex;
+                return `<button type="button" class="accent-orb ${isAct ? 'active' : ''}" data-accent-hex="${c.hex}" title="${c.name}" style="background:linear-gradient(145deg, ${deriveAccentPalette(c.hex).hi}, ${c.hex});"></button>`;
+              }).join('')}
+              <label class="accent-custom-chip" title="${state.lang === 'vi' ? 'Tự chọn mã màu bất kỳ' : 'Pick any custom color'}">
+                <input type="color" class="color-dot-input" id="accent-custom-input" value="${esc((ap.accentColor || '#1877F2').toUpperCase())}"/>
+                <span class="mono" id="accent-hex-lbl">${esc((ap.accentColor || '#1877F2').toUpperCase())}</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="accent-bar">
+            <div>
+              <div class="setting-title" style="font-size:12.5px;">${state.lang === 'vi' ? 'Tone kính & độ tương phản chữ' : 'Glass & text contrast tone'}</div>
+              <div class="setting-desc">${state.lang === 'vi' ? 'Chuyển nhanh Kính sáng / Kính tối nếu ảnh nền phía sau có vùng sáng tối lẫn lộn.' : 'Override light or dark glass manually over high-contrast photo wallpapers.'}</div>
+            </div>
+            <div class="seg">
+              ${[
+                ['auto', state.lang === 'vi' ? 'Tự động' : 'Auto'],
+                ['light', state.lang === 'vi' ? 'Kính sáng' : 'Light'],
+                ['dark', state.lang === 'vi' ? 'Kính tối' : 'Dark']
+              ].map(([k, lbl]) => `<button type="button" class="seg-btn ${(ap.textTone || 'auto') === k ? 'active' : ''}" data-text-tone="${k}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="bg-preset-grid">
+            ${Object.values(BG_PRESETS).map((p) => {
+              const isAct = ap.bgType === 'preset' && ap.presetId === p.id;
+              return `
+                <button type="button" class="bg-swatch-card ${isAct ? 'active' : ''}" data-bg-preset="${esc(p.id)}">
+                  <div class="bg-swatch-preview" style="background:${p.preview};"></div>
+                  <span class="bg-swatch-name">${esc(state.lang === 'vi' ? p.nameVi : p.nameEn)}</span>
+                </button>
+              `;
+            }).join('')}
+            ${ap.hasCustomImage ? `
+              <button type="button" class="bg-swatch-card ${ap.bgType === 'image' ? 'active' : ''}" id="btn-use-uploaded-bg">
+                <div class="bg-swatch-preview" style="${state.wallpaperDataUrl ? `background-image:url('${state.wallpaperDataUrl}');background-size:cover;background-position:center;` : 'background:linear-gradient(135deg,#94A3B8,#CBD5E1);'}"></div>
+                <span class="bg-swatch-name">${state.lang === 'vi' ? 'Ảnh của bạn' : 'Your photo'}</span>
+              </button>
+            ` : ''}
+          </div>
+
+          <div class="bg-custom-row">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div class="setting-title" style="font-size:12.5px;">${state.lang === 'vi' ? 'Tự pha màu nền' : 'Custom color gradient'}</div>
+                <div class="setting-desc">${state.lang === 'vi' ? 'Chọn 2 màu để tạo nền kính riêng' : 'Pick 2 colors for a custom backdrop'}</div>
+              </div>
+              <div class="color-pair">
+                <input type="color" class="color-dot-input" id="bg-color-1" value="${esc(ap.color1 || '#D9E7FA')}" title="Color 1"/>
+                <input type="color" class="color-dot-input" id="bg-color-2" value="${esc(ap.color2 || '#E5E8FA')}" title="Color 2"/>
+                <button type="button" class="btn" id="btn-apply-grad">${state.lang === 'vi' ? 'Áp dụng màu' : 'Apply colors'}</button>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <input type="file" id="bg-file-input" accept="image/*" style="display:none;"/>
+              <button type="button" class="btn primary" id="btn-upload-bg">${ICONS.image} ${state.lang === 'vi' ? 'Tải ảnh nền từ máy' : 'Upload wallpaper'}</button>
+              ${ap.hasCustomImage ? `<button type="button" class="btn" id="btn-clear-bg">${ICONS.trash} ${state.lang === 'vi' ? 'Xoá ảnh' : 'Remove'}</button>` : ''}
+            </div>
+          </div>
+
+          <div class="slider-grid">
+            <div class="slider-box">
+              <div class="slider-head">
+                <span>${state.lang === 'vi' ? 'Độ mờ kính (Blur)' : 'Glass blur'}</span>
+                <strong class="tabular" id="val-blur">${ap.glassBlur || 26}px</strong>
+              </div>
+              <input type="range" class="ios-range" id="rng-blur" min="4" max="44" value="${ap.glassBlur || 26}"/>
+            </div>
+            <div class="slider-box">
+              <div class="slider-head">
+                <span>${state.lang === 'vi' ? 'Độ đục thẻ kính' : 'Glass opacity'}</span>
+                <strong class="tabular" id="val-opacity">${ap.glassOpacity || 52}%</strong>
+              </div>
+              <input type="range" class="ios-range" id="rng-opacity" min="15" max="90" value="${ap.glassOpacity || 52}"/>
+            </div>
+            <div class="slider-box">
+              <div class="slider-head">
+                <span>${state.lang === 'vi' ? 'Viền kính (0% = bỏ viền)' : 'Glass border'}</span>
+                <strong class="tabular" id="val-border">${ap.glassBorder || 0}%</strong>
+              </div>
+              <input type="range" class="ios-range" id="rng-border" min="0" max="100" value="${ap.glassBorder || 0}"/>
+            </div>
+            <div class="slider-box">
+              <div class="slider-head">
+                <span>${state.lang === 'vi' ? 'Lớp phủ tối nền' : 'Backdrop dim'}</span>
+                <strong class="tabular" id="val-dim">${ap.bgDim || 0}%</strong>
+              </div>
+              <input type="range" class="ios-range" id="rng-dim" min="0" max="70" value="${ap.bgDim || 0}"/>
+            </div>
+          </div>
+
+          <label class="setting-item" style="padding-bottom:0;">
+            <div>
+              <div class="setting-title">${state.lang === 'vi' ? 'Hiển thị dải kính 3D nổi phía sau' : 'Show 3D sculpted glass ribbons'}</div>
+              <div class="setting-desc">${state.lang === 'vi' ? 'Tắt nếu bạn muốn ảnh nền hoặc màu phẳng hoàn toàn tối giản.' : 'Turn off for a clean photo wallpaper or minimal flat gradient.'}</div>
+            </div>
+            <input class="ios-switch" type="checkbox" id="set-ribbons" ${ap.showRibbons !== false ? 'checked' : ''}/>
+          </label>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">${t.settingsHead}</h2>
+          <span class="tag">${ICONS.lock} ${state.lang === 'vi' ? 'Tự động lưu' : 'Auto-saved'}</span>
+        </div>
+        <div class="panel-body">
+          <div class="setting-item" style="cursor:default;padding-top:0;">
+            <div>
+              <div class="setting-title">${t.fxLabel}</div>
+              <div class="setting-desc tabular">
+                <strong style="color:var(--fg);">1 USD = ${esc(fxNum)}₫</strong>
+                · ${state.lang === 'vi' ? 'Nguồn' : 'Source'}: ${esc(fxSrc)} · ${esc(fxTime)}
+              </div>
+            </div>
+            <button class="btn" id="btn-refresh-fx">${ICONS.refresh} ${t.fxRefreshBtn}</button>
+          </div>
+
+          <div class="setting-item" style="cursor:default;">
+            <div style="min-width:0;flex:1;">
+              <div class="setting-title">${t.planLabel}</div>
+              <div class="setting-desc">${t.planHint}</div>
+            </div>
+            <div style="min-width:220px;">
+              ${renderGlassSelect({
+                id: 'set-plan',
+                value: st.subscriptionPlan || 'pro',
+                options: planOptions
+              })}
+            </div>
+          </div>
+
+          <label class="setting-item">
+            <div>
+              <div class="setting-title">${t.hookLabel}</div>
+              <div class="setting-desc">${t.hookDesc}</div>
+            </div>
+            <input class="ios-switch" type="checkbox" id="set-hook-badge" ${st.inlineHookBadge ? 'checked' : ''}/>
+          </label>
+
+          <label class="setting-item">
+            <div>
+              <div class="setting-title">${t.legacyLabel}</div>
+              <div class="setting-desc">${t.legacyDesc}</div>
+            </div>
+            <input class="ios-switch" type="checkbox" id="set-legacy-default" ${st.includeLegacyEstimated ? 'checked' : ''}/>
+          </label>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${t.officialHead}</h2>
+            <div class="panel-sub">${t.officialSub}</div>
+          </div>
+          <span class="tag">${ICONS.lock} ${t.lockedTag}</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Provider</th>
+                <th class="num">Input ($/1M)</th>
+                <th class="num">Cache ($/1M)</th>
+                <th class="num">Output ($/1M)</th>
+                <th>${state.lang === 'vi' ? 'Ghi chú' : 'Notes'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(cat.models || []).map((m) => `
+                <tr>
+                  <td>
+                    <div style="font-weight:500;">${esc(m.displayName)}</div>
+                    <div class="subtle mono" style="font-size:11px;">${esc(m.id)}</div>
+                  </td>
+                  <td class="muted">${esc(m.provider || '')}</td>
+                  <td class="num mono">$${Number(m.inputPer1M).toFixed(2)}</td>
+                  <td class="num mono muted">$${Number(m.cacheReadPer1M).toFixed(3)}</td>
+                  <td class="num mono">$${Number(m.outputPer1M).toFixed(2)}</td>
+                  <td class="muted" style="font-size:11.5px;">${esc(m.notes || '')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    closeGlassSelect();
+    selectRegistry.clear();
+    const t = COPY[state.lang];
+    const showFilters = state.tab === 'overview' || state.tab === 'projects' || state.tab === 'sessions';
+    const projList = state.summary?.byProject || [];
+    const tabChanged = lastRenderedTab !== state.tab;
+    lastRenderedTab = state.tab;
+
+    const projOptions = [{ value: 'all', label: t.allProjects }];
+    for (const p of projList) {
+      projOptions.push({ value: p.id, label: p.name });
+    }
+    if (state.project !== 'all' && !projOptions.some((o) => o.value === state.project)) {
+      projOptions.push({
+        value: state.project,
+        label: state.summary?.activeProject?.name || state.project
+      });
+    }
+
+    root.innerHTML = `
+      <div class="shell">
+        <div class="glass-dock" id="glass-dock">
+          <div class="header">
+            <div class="brand">
+              <div class="brand-mark">${ICONS.coins}</div>
+              <h1 class="brand-title">Token Cost</h1>
+              <span class="brand-sep">/</span>
+              ${renderGlassSelect({
+                id: 'proj-select',
+                value: state.project,
+                options: projOptions,
+                pill: true,
+                ariaLabel: 'Project'
+              })}
+            </div>
+            <div class="header-controls">
+              <button type="button" class="live-pill ${state.autoRefresh ? 'active' : ''}" id="btn-live-toggle" title="${state.lang === 'vi' ? 'Tự cập nhật sau mỗi lượt chat (~2 giây)' : 'Auto-sync after each turn (~2s)'}">
+                <span class="live-dot"></span><span>LIVE</span>
+              </button>
+              <div class="seg">
+                <button class="seg-btn ${state.currency === 'VND' ? 'active' : ''}" data-curr="VND">VND</button>
+                <button class="seg-btn ${state.currency === 'USD' ? 'active' : ''}" data-curr="USD">USD</button>
+              </div>
+              <span class="brand-sep">/</span>
+              <div class="seg">
+                <button class="seg-btn ${state.lang === 'vi' ? 'active' : ''}" data-lang="vi">VI</button>
+                <button class="seg-btn ${state.lang === 'en' ? 'active' : ''}" data-lang="en">EN</button>
+              </div>
+              <button class="btn icon-only ${state.studioOpen ? 'active-studio' : ''}" id="btn-open-bg" title="${state.lang === 'vi' ? 'Studio Giao diện (Màu nút & Nền)' : 'Live Appearance Studio'}">${ICONS.palette}</button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="tabs">
+              <span class="tab-indicator" aria-hidden="true"></span>
+              <button class="tab ${state.tab === 'overview' ? 'active' : ''}" data-tab="overview">${t.tabOverview}</button>
+              <button class="tab ${state.tab === 'quota' ? 'active' : ''}" data-tab="quota">${t.tabQuota}</button>
+              <button class="tab ${state.tab === 'projects' ? 'active' : ''}" data-tab="projects">${t.tabProjects}</button>
+              <button class="tab ${state.tab === 'sessions' ? 'active' : ''}" data-tab="sessions">${t.tabSessions}</button>
+              <button class="tab ${state.tab === 'calculator' ? 'active' : ''}" data-tab="calculator">${t.tabCalc}</button>
+              <button class="tab ${state.tab === 'pricing' ? 'active' : ''}" data-tab="pricing">${t.tabSettings}</button>
+            </div>
+            ${showFilters ? `
+              <div class="toolbar-right">
+                <div class="seg">
+                  ${t.days.map(([d, lbl]) => `<button class="seg-btn ${state.days === d ? 'active' : ''}" data-days="${d}">${lbl}</button>`).join('')}
+                </div>
+                <div class="seg">
+                  ${t.surfaces.map(([id, lbl]) => `<button class="seg-btn ${state.surface === id ? 'active' : ''}" data-surface="${id}">${lbl}</button>`).join('')}
+                </div>
+                <button class="btn icon-only ${state.loading ? 'spinning' : ''}" id="btn-refresh" title="${state.lang === 'vi' ? 'Làm mới' : 'Refresh'}">${ICONS.refresh}</button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="view-stage ${tabChanged ? 'animate-in' : ''}">
+          ${state.tab === 'overview' ? renderOverview() : ''}
+          ${state.tab === 'quota' ? renderQuotaTab() : ''}
+          ${state.tab === 'projects' ? renderProjectsTab() : ''}
+          ${state.tab === 'sessions' ? renderSessions() : ''}
+          ${state.tab === 'calculator' ? renderCalculator() : ''}
+          ${state.tab === 'pricing' ? renderSettings() : ''}
+        </div>
+      </div>
+      ${state.toast ? `<div class="toast">${esc(state.toast)}</div>` : ''}
+    `;
+
+    animateBarsNext = false;
+    positionTabIndicator();
+    bindEvents();
+  }
+
+  function bindEvents() {
+    // Dynamic pointer specular highlight across floating Liquid Glass Dock, KPI cards, and Quota cards
+    const wireSpecular = (el) => {
+      el.addEventListener('pointermove', (e) => {
+        const r = el.getBoundingClientRect();
+        el.style.setProperty('--mx', `${Math.round(e.clientX - r.left)}px`);
+        el.style.setProperty('--my', `${Math.round(e.clientY - r.top)}px`);
+      });
+    };
+    const dock = root.querySelector('#glass-dock');
+    if (dock) wireSpecular(dock);
+    root.querySelectorAll('.kpi, .quota-card').forEach(wireSpecular);
+
+    root.querySelectorAll('[data-curr]').forEach((el) => {
+      el.addEventListener('click', () => { state.currency = el.getAttribute('data-curr'); render(); });
+    });
+    root.querySelectorAll('[data-lang]').forEach((el) => {
+      el.addEventListener('click', () => { state.lang = el.getAttribute('data-lang'); render(); });
+    });
+    root.querySelectorAll('[data-tab]').forEach((el) => {
+      el.addEventListener('click', () => {
+        captureTabRect();
+        state.tab = el.getAttribute('data-tab');
+        if (state.tab === 'overview') animateBarsNext = true;
+        render();
+        if (state.tab === 'calculator' && !state.calcResult) runCompare();
+      });
+    });
+    root.querySelectorAll('[data-days]').forEach((el) => {
+      el.addEventListener('click', () => { state.days = Number(el.getAttribute('data-days')); refreshSummary(); });
+    });
+    root.querySelectorAll('[data-surface]').forEach((el) => {
+      el.addEventListener('click', () => { state.surface = el.getAttribute('data-surface'); refreshSummary(); });
+    });
+
+    // Wire ALL custom Liquid Glass dropdowns
+    const gselectHandlers = {
+      'proj-select': (val) => {
+        state.project = val;
+        state.selectedSession = null;
+        refreshSummary();
+      },
+      'opt-model': (val) => {
+        state.optModel = val;
+        if (state.optPrompt.trim()) runOptimizePrompt();
+        else render();
+      },
+      'opt-ctx-mode': (val) => {
+        if (val === 'active') {
+          state.optUseActiveCtx = true;
+        } else {
+          state.optUseActiveCtx = false;
+          state.optCtxTokens = val === 'heavy' ? 400000 : 0;
+        }
+        if (state.optPrompt.trim()) runOptimizePrompt();
+        else render();
+      },
+      'calc-baseline': (val) => {
+        state.calcBaseline = val;
+        runCompare();
+      },
+      'set-plan': (val) => {
+        savePrefsAuto({ subscriptionPlan: val });
+      }
+    };
+
+    root.querySelectorAll('[data-gselect]').forEach((trigger) => {
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = trigger.getAttribute('data-gselect');
+        const handler = gselectHandlers[id];
+        if (handler) openGlassSelectPopover(id, trigger, handler);
+      });
+    });
+
+    const btnLive = root.querySelector('#btn-live-toggle');
+    if (btnLive) {
+      btnLive.addEventListener('click', () => {
+        state.autoRefresh = !state.autoRefresh;
+        render();
+        if (state.autoRefresh && !bridge.isLivePush) refreshLiveSilent();
+      });
+    }
+
+    const btnOpenBg = root.querySelector('#btn-open-bg');
+    if (btnOpenBg) {
+      btnOpenBg.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeGlassSelect();
+        state.studioOpen = !state.studioOpen;
+        renderStudioDrawer();
+      });
+    }
+
+    const btnClearSearch = root.querySelector('#btn-clear-search');
+    if (btnClearSearch) {
+      btnClearSearch.addEventListener('click', () => {
+        state.sessionSearch = '';
+        render();
+      });
+    }
+
+    const btnClearProj = root.querySelector('#btn-clear-project');
+    if (btnClearProj) {
+      btnClearProj.addEventListener('click', () => {
+        state.project = 'all';
+        state.selectedSession = null;
+        refreshSummary();
+      });
+    }
+
+    root.querySelectorAll('[data-pick-proj]').forEach((el) => {
+      el.addEventListener('click', () => {
+        captureTabRect();
+        state.project = el.getAttribute('data-pick-proj');
+        state.selectedSession = null;
+        state.tab = 'overview';
+        refreshSummary();
+      });
+    });
+
+    const btnGotoQuota = root.querySelector('#btn-goto-quota');
+    if (btnGotoQuota) {
+      btnGotoQuota.addEventListener('click', () => {
+        captureTabRect();
+        state.tab = 'quota';
+        render();
+      });
+    }
+
+    // Quota plan switcher (auto-saves active plan)
+    root.querySelectorAll('[data-qplan]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const pid = el.getAttribute('data-qplan');
+        try {
+          state.catalog = await bridge.callTool('update_pricing', { settings: { subscriptionPlan: pid } });
+          state.quota = await bridge.callTool('get_quota_status', { plan: pid });
+          if (state.optPrompt.trim()) await runOptimizePrompt();
+          else render();
+          showToast((state.lang === 'vi' ? 'Đã chuyển sang gói ' : 'Switched plan to ') + state.quota.plan.label);
+        } catch (err) {
+          showToast('Error: ' + (err?.message || err));
+        }
+      });
+    });
+
+    // Prompt Optimizer events
+    root.querySelectorAll('[data-sample]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const sp = PROMPT_SAMPLES.find((x) => x.id === el.getAttribute('data-sample'));
+        if (!sp) return;
+        state.optPrompt = state.lang === 'vi' ? sp.textVi : sp.textEn;
+        runOptimizePrompt();
+      });
+    });
+    const optInput = root.querySelector('#opt-input');
+    if (optInput) {
+      optInput.addEventListener('input', (e) => { state.optPrompt = e.target.value; });
+      optInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          runOptimizePrompt();
+        }
+      });
+    }
+    const btnOptRun = root.querySelector('#btn-opt-run');
+    if (btnOptRun) btnOptRun.addEventListener('click', runOptimizePrompt);
+
+    const btnOptCopy = root.querySelector('#btn-opt-copy');
+    if (btnOptCopy && state.optResult?.optimizedPrompt) {
+      btnOptCopy.addEventListener('click', async () => {
+        const text = state.optResult.optimizedPrompt;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+          showToast(COPY[state.lang].optCopied);
+        } catch {
+          showToast(state.lang === 'vi' ? 'Hãy bôi đen và Ctrl+C khung prompt.' : 'Select text and press Ctrl+C.');
+        }
+      });
+    }
+
+    const btnOptSend = root.querySelector('#btn-opt-send');
+    if (btnOptSend && state.optResult?.optimizedPrompt && bridge.sendMessage) {
+      btnOptSend.addEventListener('click', async () => {
+        try {
+          await bridge.sendMessage(state.optResult.optimizedPrompt);
+          showToast(state.lang === 'vi' ? 'Đã gửi prompt vào ô chat.' : 'Sent prompt to chat.');
+        } catch (err) {
+          showToast((state.lang === 'vi' ? 'Không gửi được: ' : 'Send failed: ') + (err?.message || err));
+        }
+      });
+    }
+
+    // Per-project budget guards (click button OR press Enter inside input)
+    const saveBudgetFor = async (pid) => {
+      const inp = root.querySelector(`[data-budget-input="${CSS.escape(pid)}"]`);
+      const rawVal = inp ? Number(inp.value) : 0;
+      const vndRate = state.quota?.vndPerUsd || state.catalog?.settings?.vndPerUsd || 26075;
+      const limitUsd = rawVal > 0 ? (state.currency === 'VND' ? rawVal / vndRate : rawVal) : 0;
+      try {
+        state.quota = await bridge.callTool('calibrate_quota', {
+          action: limitUsd > 0 ? 'set_project_budget' : 'clear_project_budget',
+          projectId: pid,
+          budgetLimitUsd: limitUsd
+        });
+        render();
+        showToast(limitUsd > 0
+          ? (state.lang === 'vi' ? 'Đã lưu hạn mức dự án.' : 'Project budget saved.')
+          : (state.lang === 'vi' ? 'Đã xoá hạn mức dự án.' : 'Project budget cleared.'));
+      } catch (err) {
+        showToast('Error: ' + (err?.message || err));
+      }
+    };
+    root.querySelectorAll('[data-budget-save]').forEach((btn) => {
+      btn.addEventListener('click', () => saveBudgetFor(btn.getAttribute('data-budget-save')));
+    });
+    root.querySelectorAll('[data-budget-input]').forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveBudgetFor(inp.getAttribute('data-budget-input'));
+        }
+      });
+    });
+
+    const btnRefresh = root.querySelector('#btn-refresh');
+    if (btnRefresh) btnRefresh.addEventListener('click', refreshSummary);
+
+    const chkVar = root.querySelector('#chk-variant');
+    if (chkVar) chkVar.addEventListener('change', () => { state.groupByVariant = chkVar.checked; render(); });
+
+    root.querySelector('#kpi-spend')?.addEventListener('click', () => {
+      if (state.project === 'all') {
+        captureTabRect();
+        state.tab = 'projects';
+        render();
+      } else {
+        root.querySelector('#daily-chart-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    root.querySelector('#kpi-today')?.addEventListener('click', () => {
+      if (state.days !== 1) {
+        state.days = 1;
+        refreshSummary();
+      } else {
+        captureTabRect();
+        state.tab = 'sessions';
+        render();
+      }
+    });
+    root.querySelector('#kpi-cache')?.addEventListener('click', () => {
+      captureTabRect();
+      state.tab = 'calculator';
+      render();
+      if (!state.calcResult) runCompare();
+    });
+    const kpiLatest = root.querySelector('#kpi-latest');
+    if (kpiLatest) {
+      const lid = kpiLatest.getAttribute('data-latest-id');
+      if (lid) {
+        kpiLatest.addEventListener('click', () => {
+          captureTabRect();
+          state.tab = 'sessions';
+          openSessionDetail(lid);
+        });
+      }
+    }
+
+    // Hover tooltip on Daily Spend 3D glass bars
+    const chartBox = root.querySelector('#daily-chart-box');
+    const tipEl = root.querySelector('#chart-tip');
+    if (chartBox && tipEl) {
+      chartBox.querySelectorAll('.chart-bar').forEach((bar) => {
+        bar.addEventListener('mouseenter', () => {
+          const day = bar.getAttribute('data-tip-day');
+          const pri = bar.getAttribute('data-tip-pri');
+          const sec = bar.getAttribute('data-tip-sec');
+          const tok = bar.getAttribute('data-tip-tok');
+          const steps = bar.getAttribute('data-tip-steps');
+          const share = bar.getAttribute('data-tip-share');
+          tipEl.innerHTML = `<div style="display:flex;align-items:center;gap:6px;font-weight:700;"><span style="width:7px;height:7px;border-radius:999px;background:var(--accent);display:inline-block;"></span>${esc(day)}<span style="margin-left:auto;font-weight:500;opacity:0.7;">${esc(share)}%</span></div><div style="font-weight:600;margin-top:2px;">${esc(pri)} <span style="opacity:0.72;font-weight:400;">(${esc(sec)})</span></div><div style="opacity:0.75;font-size:11px;">${esc(tok)} tok · ${esc(steps)} steps</div>`;
+          tipEl.classList.add('visible');
+        });
+        bar.addEventListener('mousemove', (e) => {
+          const rect = chartBox.getBoundingClientRect();
+          const left = Math.min(rect.width - tipEl.offsetWidth - 8, Math.max(8, e.clientX - rect.left + 10));
+          const top = Math.max(6, e.clientY - rect.top - tipEl.offsetHeight - 8);
+          tipEl.style.left = left + 'px';
+          tipEl.style.top = top + 'px';
+        });
+        bar.addEventListener('mouseleave', () => {
+          tipEl.classList.remove('visible');
+        });
+      });
+    }
+
+    // Sessions
+    const sessSearch = root.querySelector('#sess-search');
+    if (sessSearch) {
+      sessSearch.addEventListener('input', (e) => {
+        state.sessionSearch = e.target.value;
+        render();
+        const inp = root.querySelector('#sess-search');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      });
+    }
+    root.querySelectorAll('[data-kind]').forEach((el) => {
+      el.addEventListener('click', () => { state.sessionKind = el.getAttribute('data-kind'); render(); });
+    });
+    root.querySelectorAll('[data-sort]').forEach((el) => {
+      el.addEventListener('click', () => { state.sessionSort = el.getAttribute('data-sort'); render(); });
+    });
+    root.querySelectorAll('[data-conv]').forEach((el) => {
+      el.addEventListener('click', () => openSessionDetail(el.getAttribute('data-conv')));
+    });
+    const btnCloseDetail = root.querySelector('#btn-close-detail');
+    if (btnCloseDetail) btnCloseDetail.addEventListener('click', () => { state.selectedSession = null; render(); });
+
+    // Calculator
+    root.querySelectorAll('[data-calcmode]').forEach((el) => {
+      el.addEventListener('click', () => { state.calcMode = el.getAttribute('data-calcmode'); render(); });
+    });
+    root.querySelectorAll('[data-preset]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const pid = el.getAttribute('data-preset');
+        const sc = SCENARIOS.find((x) => x.id === pid);
+        if (!sc) return;
+        state.activeScenario = pid;
+        state.calcIn = sc.inTok;
+        state.calcCache = sc.cacheTok;
+        state.calcOut = sc.outTok;
+        runCompare();
+      });
+    });
+    const syncCalc = () => {
+      const i = root.querySelector('#calc-in');
+      const c = root.querySelector('#calc-cache');
+      const o = root.querySelector('#calc-out');
+      const ti = root.querySelector('#calc-text-in');
+      const to = root.querySelector('#calc-text-out');
+      if (i) state.calcIn = Number(i.value) || 0;
+      if (c) state.calcCache = Number(c.value) || 0;
+      if (o) state.calcOut = Number(o.value) || 0;
+      if (ti) state.calcTextIn = ti.value;
+      if (to) state.calcTextOut = to.value;
+    };
+    const btnCalc = root.querySelector('#btn-calc');
+    if (btnCalc) btnCalc.addEventListener('click', () => { syncCalc(); runCompare(); });
+
+    // Settings panel Appearance Studio events (accent color, text tone, backdrop, sliders)
+    root.querySelectorAll('[data-accent-hex]').forEach((orb) => {
+      orb.addEventListener('click', () => {
+        const hex = orb.getAttribute('data-accent-hex');
+        persistAppearance({ accentColor: hex }, true);
+        root.querySelectorAll('[data-accent-hex]').forEach((o) => o.classList.toggle('active', o === orb));
+        const cp = root.querySelector('#accent-custom-input');
+        const lb = root.querySelector('#accent-hex-lbl');
+        if (cp) cp.value = hex;
+        if (lb) lb.textContent = hex;
+        showToast(state.lang === 'vi' ? 'Đã đổi màu nút chủ đạo.' : 'Accent color updated.');
+      });
+    });
+
+    const accentCustomInput = root.querySelector('#accent-custom-input');
+    if (accentCustomInput) {
+      accentCustomInput.addEventListener('input', () => {
+        const hex = accentCustomInput.value.toUpperCase();
+        persistAppearance({ accentColor: hex }, false);
+        root.querySelectorAll('[data-accent-hex]').forEach((o) => o.classList.toggle('active', o.getAttribute('data-accent-hex') === hex));
+        const lb = root.querySelector('#accent-hex-lbl');
+        if (lb) lb.textContent = hex;
+      });
+    }
+
+    root.querySelectorAll('[data-text-tone]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-text-tone');
+        persistAppearance({ textTone: val }, true);
+        root.querySelectorAll('[data-text-tone]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    root.querySelectorAll('[data-bg-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.getAttribute('data-bg-preset');
+        persistAppearance({ bgType: 'preset', presetId: pid }, true);
+        render();
+        showToast(state.lang === 'vi' ? 'Đã đổi nền giao diện.' : 'Background updated.');
+      });
+    });
+
+    const btnUseUploaded = root.querySelector('#btn-use-uploaded-bg');
+    if (btnUseUploaded) {
+      btnUseUploaded.addEventListener('click', async () => {
+        if (!state.wallpaperDataUrl) {
+          state.wallpaperLoaded = false;
+          await ensureWallpaperLoaded();
+        }
+        persistAppearance({ bgType: 'image' }, true);
+        render();
+        showToast(state.lang === 'vi' ? 'Đã áp dụng ảnh nền của bạn.' : 'Applied your wallpaper.');
+      });
+    }
+
+    const color1El = root.querySelector('#bg-color-1');
+    const color2El = root.querySelector('#bg-color-2');
+    const onColorLive = () => {
+      const c1 = color1El?.value || '#D9E7FA';
+      const c2 = color2El?.value || '#E5E8FA';
+      persistAppearance({ bgType: 'gradient', color1: c1, color2: c2 }, false);
+    };
+    if (color1El) color1El.addEventListener('input', onColorLive);
+    if (color2El) color2El.addEventListener('input', onColorLive);
+
+    const btnApplyGrad = root.querySelector('#btn-apply-grad');
+    if (btnApplyGrad) {
+      btnApplyGrad.addEventListener('click', () => {
+        const c1 = color1El?.value || '#D9E7FA';
+        const c2 = color2El?.value || '#E5E8FA';
+        persistAppearance({ bgType: 'gradient', color1: c1, color2: c2 }, true);
+        render();
+        showToast(state.lang === 'vi' ? 'Đã áp dụng màu nền tự chọn.' : 'Custom gradient applied.');
+      });
+    }
+
+    const bgFileInput = root.querySelector('#bg-file-input');
+    const btnUploadBg = root.querySelector('#btn-upload-bg');
+    if (btnUploadBg && bgFileInput) {
+      btnUploadBg.addEventListener('click', () => bgFileInput.click());
+      bgFileInput.addEventListener('change', () => uploadWallpaperFile(bgFileInput.files?.[0]));
+    }
+
+    const btnClearBg = root.querySelector('#btn-clear-bg');
+    if (btnClearBg) {
+      btnClearBg.addEventListener('click', clearWallpaperFile);
+    }
+
+    const rngBlur = root.querySelector('#rng-blur');
+    if (rngBlur) {
+      rngBlur.addEventListener('input', () => {
+        const v = Number(rngBlur.value);
+        const lbl = root.querySelector('#val-blur');
+        if (lbl) lbl.textContent = `${v}px`;
+        persistAppearance({ glassBlur: v }, false);
+      });
+    }
+    const rngOpacity = root.querySelector('#rng-opacity');
+    if (rngOpacity) {
+      rngOpacity.addEventListener('input', () => {
+        const v = Number(rngOpacity.value);
+        const lbl = root.querySelector('#val-opacity');
+        if (lbl) lbl.textContent = `${v}%`;
+        persistAppearance({ glassOpacity: v }, false);
+      });
+    }
+    const rngBorder = root.querySelector('#rng-border');
+    if (rngBorder) {
+      rngBorder.addEventListener('input', () => {
+        const v = Number(rngBorder.value);
+        const lbl = root.querySelector('#val-border');
+        if (lbl) lbl.textContent = `${v}%`;
+        persistAppearance({ glassBorder: v }, false);
+      });
+    }
+    const rngDim = root.querySelector('#rng-dim');
+    if (rngDim) {
+      rngDim.addEventListener('input', () => {
+        const v = Number(rngDim.value);
+        const lbl = root.querySelector('#val-dim');
+        if (lbl) lbl.textContent = `${v}%`;
+        persistAppearance({ bgDim: v }, false);
+      });
+    }
+    const setRibbons = root.querySelector('#set-ribbons');
+    if (setRibbons) {
+      setRibbons.addEventListener('change', () => {
+        persistAppearance({ showRibbons: Boolean(setRibbons.checked) }, true);
+      });
+    }
+
+    // Settings (auto-save + live market FX refresh)
+    const savePrefsAuto = async (patch) => {
+      try {
+        state.catalog = await bridge.callTool('update_pricing', { settings: patch });
+        await refreshSummary();
+        await runCompare();
+        if (state.optPrompt.trim()) await runOptimizePrompt();
+        showToast(state.lang === 'vi' ? 'Đã lưu tuỳ chọn.' : 'Preferences saved.');
+      } catch (err) {
+        showToast((state.lang === 'vi' ? 'Lỗi lưu: ' : 'Save error: ') + (err?.message || err));
+      }
+    };
+
+    const btnFx = root.querySelector('#btn-refresh-fx');
+    if (btnFx) {
+      btnFx.addEventListener('click', async () => {
+        try {
+          state.catalog = await bridge.callTool('get_model_pricing', { refreshFx: true });
+          await refreshSummary();
+          await runCompare();
+          const fx = Number(state.catalog?.settings?.vndPerUsd || 0).toLocaleString('en-US');
+          showToast(state.lang === 'vi' ? `Đã cập nhật tỷ giá: 1 USD = ${fx}₫` : `Updated live FX: 1 USD = ${fx}₫`);
+        } catch (err) {
+          showToast((state.lang === 'vi' ? 'Lỗi cập nhật tỷ giá: ' : 'FX update error: ') + (err?.message || err));
+        }
+      });
+    }
+
+    const chkHook = root.querySelector('#set-hook-badge');
+    if (chkHook) chkHook.addEventListener('change', () => savePrefsAuto({ inlineHookBadge: Boolean(chkHook.checked) }));
+
+    const chkLeg = root.querySelector('#set-legacy-default');
+    if (chkLeg) chkLeg.addEventListener('change', () => savePrefsAuto({ includeLegacyEstimated: Boolean(chkLeg.checked) }));
+  }
+
+  applyAppearanceToDom();
+  render();
+}

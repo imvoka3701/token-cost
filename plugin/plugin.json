@@ -1,0 +1,12 @@
+{
+  "name": "token-cost",
+  "displayName": "Token Cost Tracker",
+  "version": "1.0.0",
+  "description": "Track real input, cached-read, and output tokens and calculate USD/VND costs across all Antigravity models (App, IDE, CLI) with an interactive dashboard and model cost comparator.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show my token usage and USD/VND cost today and this month across all models",
+    "How much did this conversation cost so far, broken down by model and cache savings?",
+    "Compare the cost of 100K input, 400K cache read, and 15K output tokens across all Antigravity models"
+  ]
+}

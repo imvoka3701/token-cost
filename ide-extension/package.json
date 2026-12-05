@@ -1,0 +1,87 @@
+{
+  "name": "antigravity-token-cost",
+  "displayName": "Antigravity Token Cost Tracker",
+  "description": "Live status bar token counter, USD/VND cost dashboard, active-file token estimator, and all-model pricing comparator for Antigravity IDE & Antigravity App.",
+  "version": "1.0.0",
+  "publisher": "spraxys",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "antigravityTokenCostContainer",
+          "title": "Token Cost",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "antigravityTokenCostContainer": [
+        {
+          "type": "webview",
+          "id": "antigravityTokenCost.sidebarView",
+          "name": "Token Cost"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "antigravityTokenCost.openDashboard",
+        "title": "Antigravity Token Cost: Open Dashboard"
+      },
+      {
+        "command": "antigravityTokenCost.openQuota",
+        "title": "Antigravity Token Cost: Quota Manager & Prompt Optimizer"
+      },
+      {
+        "command": "antigravityTokenCost.openCalculator",
+        "title": "Antigravity Token Cost: Model Cost Calculator & Compare"
+      },
+      {
+        "command": "antigravityTokenCost.estimateSelection",
+        "title": "Antigravity Token Cost: Estimate Selected Text / Active File"
+      },
+      {
+        "command": "antigravityTokenCost.refresh",
+        "title": "Antigravity Token Cost: Refresh Usage"
+      },
+      {
+        "command": "antigravityTokenCost.openPricingConfig",
+        "title": "Antigravity Token Cost: Edit Pricing JSON"
+      }
+    ],
+    "configuration": {
+      "title": "Antigravity Token Cost",
+      "properties": {
+        "antigravityTokenCost.statusBarPeriod": {
+          "type": "string",
+          "enum": ["project", "quota", "today", "month", "session"],
+          "default": "project",
+          "description": "Which metric to display in the status bar (project = open workspace, quota = 5h/weekly quota usage)."
+        },
+        "antigravityTokenCost.showVndInStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show VND amount alongside USD in the status bar."
+        },
+        "antigravityTokenCost.refreshIntervalSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "description": "Periodic refresh interval in seconds (live updates also fire on hook writes)."
+        }
+      }
+    }
+  }
+}

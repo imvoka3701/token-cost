@@ -1,0 +1,18 @@
+{
+  "token-cost-tracker": {
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/track-cost.cjs",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node hooks/track-cost.cjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

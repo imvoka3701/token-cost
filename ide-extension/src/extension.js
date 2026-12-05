@@ -1,0 +1,450 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vscode = require('vscode');
+const {
+  loadPricingConfig,
+  savePricingConfig,
+  refreshLiveFxRate,
+  loadWallpaper,
+  saveWallpaper,
+  compareModels,
+  estimateTokensFromText,
+  getPricingConfigPath,
+  getLiveStatePath,
+  resolveProjectByFolder,
+  getUsageSummary,
+  getConversationCost,
+  getQuotaStatus,
+  updateQuotaCalibration,
+  analyzeAndOptimizePrompt,
+  formatUsd,
+  formatVnd,
+  formatTokens
+} = require('../../core/index.js');
+
+function getOpenWorkspaceProject() {
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath;
+  if (!folder) return null;
+  return resolveProjectByFolder(folder);
+}
+
+let dashboardPanel = null;
+let sidebarWebviewView = null;
+let statusBarItem = null;
+let refreshTimer = null;
+let watchers = [];
+let debounceTimer = null;
+
+function formatCompactVnd(vnd) {
+  const v = Math.round(Number(vnd) || 0);
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M₫`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k₫`;
+  return `${v}₫`;
+}
+
+function buildTooltip(today, month, latest, projectInfo, projectSummary, quota) {
+  const md = new vscode.MarkdownString('', true);
+  md.isTrusted = true;
+  md.appendMarkdown('### Antigravity Token Cost\n\n');
+
+  if (quota) {
+    md.appendMarkdown(`**Quota (${quota.plan.label})**\n`);
+    if (quota.window5h.enabled) {
+      const rel = quota.window5h.nextReleaseInMinutes != null ? ` · relief in ${quota.window5h.nextReleaseInMinutes}m` : '';
+      md.appendMarkdown(`- 5h Rolling: **${quota.window5h.pct.toFixed(0)}%** (${formatUsd(quota.window5h.usedUsd)} / ${formatUsd(quota.window5h.limitUsd)})${rel}\n`);
+    }
+    md.appendMarkdown(`- Weekly (7d): **${quota.window7d.pct.toFixed(0)}%** (${formatUsd(quota.window7d.usedUsd)} / ${formatUsd(quota.window7d.limitUsd)})\n\n`);
+  }
+
+  if (projectInfo && projectSummary) {
+    const pt = projectSummary.totals;
+    md.appendMarkdown(
+      `**Project (${projectInfo.name})**: **${formatUsd(pt.totalCostUsd)}** (${formatVnd(pt.totalCostVnd)}) · ${pt.sessions} sessions · ${formatTokens(pt.totalTokens)} tok\n\n`
+    );
+  }
+
+  if (latest) {
+    md.appendMarkdown(
+      `**Latest Session** (${latest.projectName}): **${formatUsd(latest.totalCostUsd)}** (${formatVnd(latest.totalCostVnd)})\n` +
+      `- In \`${formatTokens(latest.inputTokens)}\` · Cache \`${formatTokens(latest.cacheReadTokens)}\` (${latest.cacheHitRate.toFixed(0)}%) · Out \`${formatTokens(latest.outputTokens)}\`\n\n`
+    );
+  }
+
+  const tt = today.totals;
+  md.appendMarkdown(
+    `**Today (All)**: **${formatUsd(tt.totalCostUsd)}** (${formatVnd(tt.totalCostVnd)}) · ${formatTokens(tt.totalTokens)} tok · Saved ${formatUsd(tt.cacheSavingsUsd)}\n`
+  );
+  if (today.byModel.length > 0) {
+    for (const m of today.byModel.slice(0, 4)) {
+      md.appendMarkdown(`- ${m.label}: ${formatUsd(m.totalCostUsd)} (${formatTokens(m.totalTokens)} tok)\n`);
+    }
+  }
+
+  const mt = month.totals;
+  md.appendMarkdown(
+    `\n**Last 30 Days (All)**: **${formatUsd(mt.totalCostUsd)}** (${formatVnd(mt.totalCostVnd)}) · ${mt.sessions} sessions\n`
+  );
+  md.appendMarkdown('\n*Click to open interactive dashboard*');
+  return md;
+}
+
+function updateStatusBar() {
+  if (!statusBarItem) return;
+  try {
+    const cfg = vscode.workspace.getConfiguration('antigravityTokenCost');
+    const period = cfg.get('statusBarPeriod', 'project');
+    const showVnd = cfg.get('showVndInStatusBar', true);
+
+    const openProj = getOpenWorkspaceProject();
+    const projectSummary = openProj
+      ? getUsageSummary({ days: 0, surface: 'all', project: openProj.id, limitSessions: 5 })
+      : null;
+    const today = getUsageSummary({ days: 1, surface: 'all', limitSessions: 5 });
+    const month = getUsageSummary({ days: 30, surface: 'all', limitSessions: 5 });
+    const latest = getConversationCost({ includeSteps: false });
+    const quota = getQuotaStatus({ summary30d: month });
+
+    const warnIcon = quota.overallStatus === 'critical' || quota.overallStatus === 'exceeded' ? '$(warning)' : '$(graph-line)';
+
+    if (period === 'quota') {
+      const q5 = quota.window5h.enabled ? `5h ${quota.window5h.pct.toFixed(0)}% · ` : '';
+      statusBarItem.text = `${warnIcon} ${quota.plan.label}: ${q5}7d ${quota.window7d.pct.toFixed(0)}%`;
+      statusBarItem.tooltip = buildTooltip(today, month, latest, openProj, projectSummary, quota);
+      statusBarItem.show();
+      return;
+    }
+
+    let label = 'Today';
+    let usd = today.totals.totalCostUsd;
+    let vnd = today.totals.totalCostVnd;
+    let tok = today.totals.totalTokens;
+
+    if (period === 'project' && openProj && projectSummary) {
+      label = openProj.name;
+      usd = projectSummary.totals.totalCostUsd;
+      vnd = projectSummary.totals.totalCostVnd;
+      tok = projectSummary.totals.totalTokens;
+    } else if (period === 'month') {
+      label = '30D';
+      usd = month.totals.totalCostUsd;
+      vnd = month.totals.totalCostVnd;
+      tok = month.totals.totalTokens;
+    } else if (period === 'session' && latest) {
+      label = 'Session';
+      usd = latest.totalCostUsd;
+      vnd = latest.totalCostVnd;
+      tok = latest.totalTokens;
+    }
+
+    const vndPart = showVnd ? ` (${formatCompactVnd(vnd)})` : '';
+    const qChip = quota.window5h.enabled ? ` · 5h ${quota.window5h.pct.toFixed(0)}%` : ` · 7d ${quota.window7d.pct.toFixed(0)}%`;
+    statusBarItem.text = `${warnIcon} ${label}: ${formatUsd(usd)}${vndPart}${qChip}`;
+    statusBarItem.tooltip = buildTooltip(today, month, latest, openProj, projectSummary, quota);
+    statusBarItem.show();
+  } catch (err) {
+    statusBarItem.text = '$(graph-line) Token Cost';
+    statusBarItem.tooltip = `Token Cost error: ${err?.message || err}`;
+    statusBarItem.show();
+  }
+}
+
+function scheduleRefresh() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    updateStatusBar();
+    if (dashboardPanel) {
+      sendInitialPayload(dashboardPanel.webview, null);
+    }
+    if (sidebarWebviewView) {
+      sendInitialPayload(sidebarWebviewView.webview, null);
+    }
+  }, 500);
+}
+
+function buildInitialPayload(initialTab = 'overview') {
+  const openProj = getOpenWorkspaceProject();
+  const initialProject = openProj ? openProj.id : 'all';
+  const summary = getUsageSummary({ days: 30, surface: 'all', project: initialProject, limitSessions: 60 });
+  const today = getUsageSummary({ days: 1, surface: 'all', project: initialProject, limitSessions: 10 });
+  const activeSession = getConversationCost({ includeSteps: false });
+  const quota = getQuotaStatus({ summary30d: summary });
+  const catalog = loadPricingConfig();
+  return {
+    initialTab,
+    detectedProjectId: openProj ? openProj.id : null,
+    summary,
+    todayTotals: today.totals,
+    activeSession,
+    quota,
+    catalog: {
+      models: Object.values(catalog.models),
+      settings: catalog.settings,
+      configPath: catalog.configPath
+    }
+  };
+}
+
+function sendInitialPayload(webview, initialTab) {
+  const payload = buildInitialPayload(initialTab || undefined);
+  if (!initialTab) delete payload.initialTab;
+  webview.postMessage({ type: 'init', payload });
+}
+
+async function handleWebviewToolCall(name, args = {}) {
+  switch (name) {
+    case 'get_usage_summary': {
+      const summary = getUsageSummary({
+        days: args.days != null ? args.days : 0,
+        surface: args.surface || 'all',
+        project: args.project || 'all',
+        includeLegacyEstimated: args.includeLegacyEstimated ?? null,
+        limitSessions: args.limitSessions ?? 80
+      });
+      const today = getUsageSummary({
+        days: 1,
+        surface: args.surface || 'all',
+        project: args.project || 'all',
+        includeLegacyEstimated: args.includeLegacyEstimated ?? null,
+        limitSessions: 5
+      });
+      summary.todayTotals = today.totals;
+      return summary;
+    }
+    case 'get_conversation_cost': {
+      const conv = getConversationCost({
+        conversationId: args.conversationId || null,
+        includeSteps: args.includeSteps ?? true
+      });
+      if (!conv) throw new Error('Conversation not found.');
+      if (conv.steps && conv.steps.length > 200) {
+        conv.steps = conv.steps.slice(-200);
+      }
+      return conv;
+    }
+    case 'calculate_cost':
+      return compareModels({
+        inputTokens: args.inputTokens || 0,
+        cacheReadTokens: args.cacheReadTokens || 0,
+        outputTokens: args.outputTokens || 0,
+        inputText: args.inputText || null,
+        outputText: args.outputText || null,
+        baselineModel: args.baselineModel || 'gemini-4-neon'
+      });
+    case 'get_model_pricing': {
+      await refreshLiveFxRate({ force: Boolean(args.refreshFx) });
+      const cfg = loadPricingConfig();
+      return {
+        models: Object.values(cfg.models),
+        settings: cfg.settings,
+        configPath: cfg.configPath
+      };
+    }
+    case 'update_pricing': {
+      if (args.refreshFx) await refreshLiveFxRate({ force: true });
+      const cfg = args.settings || args.resetDefaults ? savePricingConfig(args) : loadPricingConfig();
+      updateStatusBar();
+      return {
+        models: Object.values(cfg.models),
+        settings: cfg.settings,
+        configPath: cfg.configPath
+      };
+    }
+    case 'get_quota_status':
+      return getQuotaStatus({ plan: args.plan || null });
+    case 'calibrate_quota': {
+      const q = updateQuotaCalibration(args);
+      updateStatusBar();
+      return q;
+    }
+    case 'optimize_prompt':
+      return analyzeAndOptimizePrompt(args);
+    case 'get_wallpaper':
+      return { dataUrl: loadWallpaper() };
+    case 'save_wallpaper': {
+      const res = saveWallpaper(args.dataUrl || null);
+      const cfg = loadPricingConfig();
+      return {
+        hasCustomImage: res.hasCustomImage,
+        settings: cfg.settings,
+        models: Object.values(cfg.models),
+        configPath: cfg.configPath
+      };
+    }
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
+function wireWebviewMessages(webview, initialTab) {
+  webview.onDidReceiveMessage(async (msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'ready') {
+      await refreshLiveFxRate({ force: false });
+      sendInitialPayload(webview, initialTab);
+    } else if (msg.type === 'callTool') {
+      try {
+        const result = await handleWebviewToolCall(msg.name, msg.args || {});
+        webview.postMessage({ type: 'toolResult', id: msg.id, result });
+      } catch (err) {
+        webview.postMessage({
+          type: 'toolResult',
+          id: msg.id,
+          error: err?.message || String(err)
+        });
+      }
+    }
+  });
+}
+
+function getWebviewHtml(context) {
+  const htmlPath = path.join(context.extensionPath, 'media', 'webview.html');
+  return fs.existsSync(htmlPath)
+    ? fs.readFileSync(htmlPath, 'utf8')
+    : '<html><body><p>Missing webview.html — rebuild extension.</p></body></html>';
+}
+
+function openDashboard(context, initialTab = 'overview') {
+  if (dashboardPanel) {
+    dashboardPanel.reveal(vscode.ViewColumn.Beside, true);
+    sendInitialPayload(dashboardPanel.webview, initialTab);
+    return;
+  }
+
+  dashboardPanel = vscode.window.createWebviewPanel(
+    'antigravityTokenCostDashboard',
+    'Antigravity Token Cost',
+    { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true
+    }
+  );
+
+  dashboardPanel.webview.html = getWebviewHtml(context);
+  wireWebviewMessages(dashboardPanel.webview, initialTab);
+
+  dashboardPanel.onDidDispose(() => {
+    dashboardPanel = null;
+  });
+}
+
+async function estimateSelectionCommand(context) {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    vscode.window.showInformationMessage('Open a file or select text to estimate token cost.');
+    return;
+  }
+  const hasSel = !editor.selection.isEmpty;
+  const text = hasSel ? editor.document.getText(editor.selection) : editor.document.getText();
+  const inTok = estimateTokensFromText(text);
+  const estOut = Math.max(500, Math.min(8000, Math.round(inTok * 0.25)));
+  const cmp = compareModels({ inputTokens: inTok, cacheReadTokens: 0, outputTokens: estOut });
+
+  const items = cmp.models.map((m) => ({
+    label: `${m.displayName}  —  ${formatUsd(m.totalCostUsd)} (${formatVnd(m.totalCostVnd)})`,
+    description: `In ${formatUsd(m.inputCostUsd)} + Out ${formatUsd(m.outputCostUsd)} [${m.vsBaselineRatio.toFixed(2)}x]`,
+    detail: m.longContextTierApplied ? '>200K long-context tier applied' : `${m.provider} · $${m.rates.inputPer1M}/1M in · $${m.rates.outputPer1M}/1M out`
+  }));
+
+  items.unshift({
+    label: '$(link-external) Open Full Calculator Dashboard',
+    description: `${hasSel ? 'Selection' : path.basename(editor.document.fileName)}: ~${formatTokens(inTok)} input tokens + ~${formatTokens(estOut)} est. output`,
+    openCalc: true
+  });
+
+  const picked = await vscode.window.showQuickPick(items, {
+    title: `Token Cost Estimate (~${formatTokens(inTok)} in / ~${formatTokens(estOut)} out)`,
+    placeHolder: 'Compare cost across all Antigravity models'
+  });
+
+  if (picked && picked.openCalc) {
+    openDashboard(context, 'calculator');
+  }
+}
+
+function setupWatchers() {
+  for (const w of watchers) {
+    try { w.close(); } catch { /* ignore */ }
+  }
+  watchers = [];
+
+  const configDir = path.dirname(getPricingConfigPath());
+  if (fs.existsSync(configDir)) {
+    try {
+      const w = fs.watch(configDir, (ev, fname) => {
+        if (fname === 'token-cost-live.json' || fname === 'token-cost-pricing.json') {
+          scheduleRefresh();
+        }
+      });
+      watchers.push(w);
+    } catch {
+      // Ignore watch errors on unsupported filesystems.
+    }
+  }
+}
+
+function activate(context) {
+  statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
+  statusBarItem.command = 'antigravityTokenCost.openDashboard';
+  context.subscriptions.push(statusBarItem);
+
+  // Dockable sidebar view so Token Cost stays open side-by-side with chat/editor in Antigravity IDE
+  const sidebarProvider = {
+    resolveWebviewView(webviewView) {
+      sidebarWebviewView = webviewView;
+      webviewView.webview.options = { enableScripts: true };
+      webviewView.webview.html = getWebviewHtml(context);
+      wireWebviewMessages(webviewView.webview, 'overview');
+      webviewView.onDidDispose(() => {
+        if (sidebarWebviewView === webviewView) sidebarWebviewView = null;
+      });
+    }
+  };
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('antigravityTokenCost.sidebarView', sidebarProvider, {
+      webviewOptions: { retainContextWhenHidden: true }
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('antigravityTokenCost.openDashboard', () => openDashboard(context, 'overview')),
+    vscode.commands.registerCommand('antigravityTokenCost.openQuota', () => openDashboard(context, 'quota')),
+    vscode.commands.registerCommand('antigravityTokenCost.openCalculator', () => openDashboard(context, 'calculator')),
+    vscode.commands.registerCommand('antigravityTokenCost.estimateSelection', () => estimateSelectionCommand(context)),
+    vscode.commands.registerCommand('antigravityTokenCost.refresh', () => {
+      updateStatusBar();
+      if (dashboardPanel) sendInitialPayload(dashboardPanel.webview, null);
+      if (sidebarWebviewView) sendInitialPayload(sidebarWebviewView.webview, null);
+    }),
+    vscode.commands.registerCommand('antigravityTokenCost.openPricingConfig', async () => {
+      const fp = getPricingConfigPath();
+      if (!fs.existsSync(fp)) savePricingConfig({});
+      const doc = await vscode.workspace.openTextDocument(fp);
+      await vscode.window.showTextDocument(doc);
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('antigravityTokenCost')) {
+        updateStatusBar();
+      }
+    })
+  );
+
+  setupWatchers();
+  refreshLiveFxRate({ force: false }).finally(updateStatusBar);
+
+  const sec = Math.max(5, vscode.workspace.getConfiguration('antigravityTokenCost').get('refreshIntervalSeconds', 30));
+  refreshTimer = setInterval(updateStatusBar, sec * 1000);
+}
+
+function deactivate() {
+  clearInterval(refreshTimer);
+  clearTimeout(debounceTimer);
+  for (const w of watchers) {
+    try { w.close(); } catch { /* ignore */ }
+  }
+  watchers = [];
+}
+
+module.exports = { activate, deactivate };

@@ -1,0 +1,609 @@
+import fs from 'fs';
+import path from 'path';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import core from '../../core/index.js';
+
+const {
+  loadPricingConfig,
+  savePricingConfig,
+  refreshLiveFxRate,
+  getLiveStatePath,
+  loadWallpaper,
+  saveWallpaper,
+  calculateStepCost,
+  compareModels,
+  estimateTokensFromText,
+  getUsageSummary,
+  getConversationCost,
+  getQuotaStatus,
+  updateQuotaCalibration,
+  analyzeAndOptimizePrompt,
+  formatUsd,
+  formatVnd,
+  formatTokens
+} = core;
+
+function readDetectedProjectId() {
+  if (process.env.ANTIGRAVITY_PROJECT_ID) return process.env.ANTIGRAVITY_PROJECT_ID;
+  try {
+    const lp = getLiveStatePath();
+    if (fs.existsSync(lp)) {
+      const live = JSON.parse(fs.readFileSync(lp, 'utf8'));
+      if (live?.activeProject?.id) return live.activeProject.id;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+const APP_URI = 'ui://token-cost/app.html';
+
+function readAppHtml() {
+  const envPath = process.env.TOKEN_COST_APP_HTML;
+  if (envPath && fs.existsSync(envPath)) {
+    return fs.readFileSync(envPath, 'utf8');
+  }
+  const sibling = path.join(__dirname, 'app.html');
+  if (fs.existsSync(sibling)) {
+    return fs.readFileSync(sibling, 'utf8');
+  }
+  return '<!doctype html><html><body><p>Token Cost UI asset missing. Rebuild plugin.</p></body></html>';
+}
+
+function summarizeText(summary, label) {
+  const t = summary.totals;
+  const projSuffix = summary.activeProject ? ` · project=${summary.activeProject.name}` : ' · all projects';
+  const lines = [
+    `Token Cost (${label} · surface=${summary.filter.surface}${projSuffix}):`,
+    `- Spend (API-equiv): ${formatUsd(t.totalCostUsd)} (${formatVnd(t.totalCostVnd)})`,
+    `- Tokens: In ${formatTokens(t.inputTokens)} | Cache ${formatTokens(t.cacheReadTokens)} (${t.cacheHitRate.toFixed(1)}% hit) | Out ${formatTokens(t.outputTokens)} | Total ${formatTokens(t.totalTokens)}`,
+    `- Cache savings: ${formatUsd(t.cacheSavingsUsd)} (${formatVnd(t.cacheSavingsVnd)}) across ${t.sessions} sessions (${t.steps} steps)`
+  ];
+  if (!summary.activeProject && summary.byProject && summary.byProject.length > 0) {
+    lines.push('- Top projects:');
+    for (const p of summary.byProject.slice(0, 6)) {
+      lines.push(`  * ${p.name}: ${formatUsd(p.totalCostUsd)} (${formatVnd(p.totalCostVnd)}) — ${p.mainSessions} main + ${p.subagentSessions} subagent`);
+    }
+  }
+  if (summary.byModel.length > 0) {
+    lines.push('- Top models:');
+    for (const m of summary.byModel.slice(0, 6)) {
+      lines.push(
+        `  * ${m.label}: ${formatUsd(m.totalCostUsd)} (${formatVnd(m.totalCostVnd)}) — In ${formatTokens(m.inputTokens)}, Cache ${formatTokens(m.cacheReadTokens)}, Out ${formatTokens(m.outputTokens)}`
+      );
+    }
+  }
+  return lines.join('\n');
+}
+
+export function createTokenCostServer() {
+  const server = new McpServer(
+    { name: 'token-cost', version: '1.0.0' },
+    { capabilities: { tools: {}, resources: {} } }
+  );
+
+  server.registerResource(
+    'token-cost-dashboard',
+    APP_URI,
+    {
+      title: 'Antigravity Token Cost Dashboard',
+      description: 'Interactive token usage, USD/VND spend analytics, model comparator, and pricing editor.',
+      mimeType: 'text/html;profile=mcp-app',
+      _meta: { ui: { prefersBorder: false } }
+    },
+    async () => ({
+      contents: [
+        {
+          uri: APP_URI,
+          mimeType: 'text/html;profile=mcp-app',
+          text: readAppHtml()
+        }
+      ]
+    })
+  );
+
+  // Main MCP App entrypoint tool (inline + aux_pane + left sidebar global view)
+  server.registerTool(
+    'open_dashboard',
+    {
+      title: 'Token Cost Dashboard',
+      description:
+        'Open the interactive Token Cost dashboard showing input/cache/output tokens, USD & VND spend across Antigravity App, IDE, and CLI, session drill-down, all-model cost calculator, and pricing editor.',
+      inputSchema: {
+        days: z
+          .number()
+          .int()
+          .min(0)
+          .max(3650)
+          .optional()
+          .describe('Date window in days: 1=today, 7=last 7 days, 30=last 30 days, 0=all time (default 30).'),
+        surface: z
+          .enum(['all', 'antigravity', 'antigravity-ide', 'antigravity-cli'])
+          .optional()
+          .describe('Filter by Antigravity surface (default "all").'),
+        project: z
+          .string()
+          .optional()
+          .describe('Filter to a specific project ID, project name (e.g. "skill-cost", "netflix"), or folder path. Default "all".'),
+        tab: z
+          .enum(['overview', 'quota', 'projects', 'sessions', 'calculator', 'pricing'])
+          .optional()
+          .describe('Initial dashboard tab (default "overview").'),
+        conversationId: z
+          .string()
+          .optional()
+          .describe('Optional conversation ID to pre-select.')
+      },
+      _meta: {
+        ui: { resourceUri: APP_URI },
+        'com.google.antigravity/ui': {
+          entrypoints: [
+            { type: 'aux_pane', title: 'Token Cost' },
+            { type: 'global', title: 'Token Cost' }
+          ]
+        }
+      }
+    },
+    async (args = {}) => {
+      await refreshLiveFxRate({ force: false });
+      const days = args.days != null ? args.days : 30;
+      const surface = args.surface || 'all';
+      const project = args.project || 'all';
+      const tab = args.tab || 'overview';
+      const summary = getUsageSummary({ days, surface, project, limitSessions: 50 });
+      const today = getUsageSummary({ days: 1, surface, project, limitSessions: 10 });
+      const activeSession = getConversationCost({
+        conversationId: args.conversationId || null,
+        includeSteps: false
+      });
+      const quota = getQuotaStatus({ summary30d: days === 30 && surface === 'all' ? summary : null });
+      const catalog = loadPricingConfig();
+
+      const payload = {
+        initialTab: tab,
+        detectedProjectId: readDetectedProjectId(),
+        summary,
+        todayTotals: today.totals,
+        activeSession,
+        quota,
+        catalog: {
+          models: Object.values(catalog.models),
+          settings: catalog.settings,
+          configPath: catalog.configPath
+        }
+      };
+
+      const label = days === 1 ? 'Today' : days > 1 ? `Last ${days} days` : 'All time';
+      return {
+        content: [{ type: 'text', text: summarizeText(summary, label) }],
+        structuredContent: payload
+      };
+    }
+  );
+
+  server.registerTool(
+    'get_usage_summary',
+    {
+      title: 'Get Token Usage & Cost Summary',
+      description:
+        'Aggregate input, cache-read, and output tokens plus USD/VND costs across Antigravity App, IDE, and CLI transcripts, globally or scoped to one project/workspace folder.',
+      inputSchema: {
+        days: z.number().int().min(0).max(3650).optional().describe('0=all time, 1=today, 7=week, 30=month.'),
+        surface: z.enum(['all', 'antigravity', 'antigravity-ide', 'antigravity-cli']).optional(),
+        project: z.string().optional().describe('"all" or a project ID, project name, or workspace folder path.'),
+        includeLegacyEstimated: z.boolean().optional().describe('Include estimated tokens from legacy IDE logs lacking exact API counters.'),
+        limitSessions: z.number().int().min(1).max(200).optional()
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args = {}) => {
+      const days = args.days != null ? args.days : 0;
+      const surface = args.surface || 'all';
+      const project = args.project || 'all';
+      const summary = getUsageSummary({
+        days,
+        surface,
+        project,
+        includeLegacyEstimated: args.includeLegacyEstimated ?? null,
+        limitSessions: args.limitSessions ?? 60
+      });
+      const today = getUsageSummary({
+        days: 1,
+        surface,
+        project,
+        includeLegacyEstimated: args.includeLegacyEstimated ?? null,
+        limitSessions: 5
+      });
+      summary.todayTotals = today.totals;
+      const label = days === 1 ? 'Today' : days > 1 ? `Last ${days} days` : 'All time';
+      return {
+        content: [{ type: 'text', text: summarizeText(summary, label) }],
+        structuredContent: summary
+      };
+    }
+  );
+
+  server.registerTool(
+    'get_conversation_cost',
+    {
+      title: 'Get Conversation Token Cost',
+      description:
+        'Inspect exact token counts, cache hit rate, model breakdown, and USD/VND cost for the current or a specific conversation.',
+      inputSchema: {
+        conversationId: z.string().optional().describe('Conversation UUID or prefix; omit for current/latest.'),
+        includeSteps: z.boolean().optional().describe('Include per-step breakdown (capped to last 150 steps if huge).')
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args = {}) => {
+      const includeSteps = args.includeSteps ?? true;
+      const conv = getConversationCost({
+        conversationId: args.conversationId || null,
+        includeSteps
+      });
+      if (!conv) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Conversation transcript not found.' }]
+        };
+      }
+      // Keep trajectory payload safely under 1 MiB.
+      if (conv.steps && conv.steps.length > 150) {
+        conv.stepsTruncatedFrom = conv.steps.length;
+        conv.steps = conv.steps.slice(-150);
+      }
+      const text = [
+        `Session ${conv.conversationId} (${conv.surfaceLabel}): ${conv.title}`,
+        `- Spend: ${formatUsd(conv.totalCostUsd)} (${formatVnd(conv.totalCostVnd)}) · Cache saved ${formatUsd(conv.cacheSavingsUsd)}`,
+        `- Tokens: In ${formatTokens(conv.inputTokens)} | Cache ${formatTokens(conv.cacheReadTokens)} (${conv.cacheHitRate.toFixed(1)}%) | Out ${formatTokens(conv.outputTokens)} · Peak ctx ${formatTokens(conv.peakContextTokens)}`,
+        ...conv.models.map(
+          (m) => `  * ${m.label}: ${m.steps} steps, ${formatUsd(m.totalCostUsd)}`
+        )
+      ].join('\n');
+      return {
+        content: [{ type: 'text', text }],
+        structuredContent: conv
+      };
+    }
+  );
+
+  server.registerTool(
+    'calculate_cost',
+    {
+      title: 'Calculate & Compare Cost Across All Models',
+      description:
+        'Calculate exact USD/VND cost from token counts, raw text, or local file paths for one model or compare across ALL Antigravity models.',
+      inputSchema: {
+        inputTokens: z.number().min(0).optional(),
+        cacheReadTokens: z.number().min(0).optional(),
+        outputTokens: z.number().min(0).optional(),
+        inputText: z.string().optional().describe('Optional raw prompt/input text to estimate tokens from.'),
+        outputText: z.string().optional().describe('Optional raw output text to estimate tokens from.'),
+        filePaths: z.array(z.string()).optional().describe('Optional local file paths whose text will be counted as input tokens.'),
+        model: z.string().optional().describe('Specific model ID; omit to compare all models.'),
+        baselineModel: z.string().optional().describe('Baseline model for comparison ratio (default gemini-4-neon).')
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args = {}) => {
+      let inTok = Number(args.inputTokens || 0);
+      if (args.filePaths && args.filePaths.length > 0) {
+        for (const fp of args.filePaths) {
+          if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+            inTok += estimateTokensFromText(fs.readFileSync(fp, 'utf8'));
+          }
+        }
+      }
+      if (args.inputText) {
+        inTok += estimateTokensFromText(args.inputText);
+      }
+      const cacheTok = Number(args.cacheReadTokens || 0);
+      const outTok =
+        Number(args.outputTokens || 0) +
+        (args.outputText ? estimateTokensFromText(args.outputText) : 0);
+
+      if (args.model) {
+        const res = calculateStepCost({
+          model: args.model,
+          inputTokens: inTok,
+          cacheReadTokens: cacheTok,
+          outputTokens: outTok
+        });
+        const text = `${res.displayName}: In ${formatTokens(res.inputTokens)} + Cache ${formatTokens(res.cacheReadTokens)} + Out ${formatTokens(res.outputTokens)} = ${formatUsd(res.totalCostUsd)} (${formatVnd(res.totalCostVnd)})`;
+        return {
+          content: [{ type: 'text', text }],
+          structuredContent: res
+        };
+      }
+
+      const cmp = compareModels({
+        inputTokens: inTok,
+        cacheReadTokens: cacheTok,
+        outputTokens: outTok,
+        baselineModel: args.baselineModel || 'gemini-4-neon'
+      });
+
+      const lines = [
+        `Cost comparison across ${cmp.models.length} models (In ${formatTokens(inTok)} | Cache ${formatTokens(cacheTok)} | Out ${formatTokens(outTok)}):`,
+        ...cmp.models.map(
+          (m) =>
+            `- ${m.displayName}: ${formatUsd(m.totalCostUsd)} (${formatVnd(m.totalCostVnd)}) [${m.vsBaselineRatio.toFixed(2)}x]`
+        )
+      ];
+      return {
+        content: [{ type: 'text', text: lines.join('\n') }],
+        structuredContent: cmp
+      };
+    }
+  );
+
+  server.registerTool(
+    'get_model_pricing',
+    {
+      title: 'Get Official Model Prices & Live FX Rate',
+      description: 'Return the official locked Antigravity model pricing catalog (USD/1M tokens), live market USD->VND rate, and display preferences.',
+      inputSchema: {
+        refreshFx: z.boolean().optional().describe('Force re-fetching live USD->VND market rate now.')
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args = {}) => {
+      await refreshLiveFxRate({ force: Boolean(args.refreshFx) });
+      const cfg = loadPricingConfig();
+      const models = Object.values(cfg.models);
+      const lines = [
+        `Official model pricing (${models.length} models · Live FX ${cfg.settings.vndPerUsd}₫/$ via ${cfg.settings.fxSource}):`,
+        ...models.map(
+          (m) =>
+            `- ${m.displayName} (${m.id}): In $${m.inputPer1M}/1M · Cache $${m.cacheReadPer1M}/1M · Out $${m.outputPer1M}/1M`
+        )
+      ];
+      return {
+        content: [{ type: 'text', text: lines.join('\n') }],
+        structuredContent: {
+          models,
+          settings: cfg.settings,
+          configPath: cfg.configPath
+        }
+      };
+    }
+  );
+
+  server.registerTool(
+    'update_pricing',
+    {
+      title: 'Update Display Preferences',
+      description:
+        'Update display preferences (reference Antigravity plan, inline hook badge, legacy IDE logs) or refresh live FX rate. Official model rates and market FX remain read-only.',
+      inputSchema: {
+        settings: z
+          .object({
+            subscriptionPlan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional(),
+            inlineHookBadge: z.boolean().optional(),
+            includeLegacyEstimated: z.boolean().optional(),
+            appearance: z
+              .object({
+                bgType: z.enum(['preset', 'gradient', 'image']).optional(),
+                presetId: z.enum(['liquid-blue', 'aurora-mint', 'warm-quartz', 'pure-frost', 'obsidian-cobalt']).optional(),
+                color1: z.string().optional(),
+                color2: z.string().optional(),
+                accentColor: z.string().optional(),
+                textTone: z.enum(['auto', 'light', 'dark']).optional(),
+                glassBlur: z.number().min(4).max(44).optional(),
+                glassOpacity: z.number().min(15).max(90).optional(),
+                glassBorder: z.number().min(0).max(100).optional(),
+                bgDim: z.number().min(0).max(70).optional(),
+                showRibbons: z.boolean().optional()
+              })
+              .optional()
+          })
+          .optional(),
+        refreshFx: z.boolean().optional(),
+        resetDefaults: z.boolean().optional()
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args = {}) => {
+      if (args.refreshFx) await refreshLiveFxRate({ force: true });
+      const cfg = args.settings || args.resetDefaults ? savePricingConfig(args) : loadPricingConfig();
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Updated preferences (plan=${cfg.settings.subscriptionPlan}, live FX=${cfg.settings.vndPerUsd}₫/$ via ${cfg.settings.fxSource}).`
+          }
+        ],
+        structuredContent: {
+          models: Object.values(cfg.models),
+          settings: cfg.settings,
+          configPath: cfg.configPath
+        }
+      };
+    }
+  );
+
+  server.registerTool(
+    'get_quota_status',
+    {
+      title: 'Get Antigravity Plan Quota & Burn Status',
+      description:
+        'Compute 5-hour rolling window usage, 7-day weekly ceiling, next quota release countdown, burn rate, subagent/heavy-model drivers, and per-project budget status for Free, Plus, Pro, Ultra 5x, Ultra 20x, Enterprise, or API plans.',
+      inputSchema: {
+        plan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional()
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args = {}) => {
+      const q = getQuotaStatus({ plan: args.plan || null });
+      const lines = [
+        `Antigravity Quota (${q.plan.label} · status=${q.overallStatus}):`,
+        q.window5h.enabled
+          ? `- 5h Rolling: ${q.window5h.pct.toFixed(1)}% (${formatUsd(q.window5h.usedUsd)} / ${formatUsd(q.window5h.limitUsd)}${q.calibrated.fiveHour ? ' calibrated' : ' ref'})${q.window5h.nextReleaseInMinutes != null ? ` · relief in ${q.window5h.nextReleaseInMinutes}m` : ''}`
+          : '- 5h Rolling: N/A (weekly reset plan)',
+        `- Weekly (7d): ${q.window7d.pct.toFixed(1)}% (${formatUsd(q.window7d.usedUsd)} / ${formatUsd(q.window7d.limitUsd)}${q.calibrated.weekly ? ' calibrated' : ' ref'})`,
+        `- Burn rate: ${formatUsd(q.burnRate.lastHourUsd)}/h · Drivers (7d): Heavy models ${q.window7d.heavyModelSharePct.toFixed(0)}%, Subagents ${q.window7d.subagentSharePct.toFixed(0)}%`
+      ];
+      return {
+        content: [{ type: 'text', text: lines.join('\n') }],
+        structuredContent: q
+      };
+    }
+  );
+
+  server.registerTool(
+    'calibrate_quota',
+    {
+      title: 'Calibrate Quota Ceiling or Project Budget',
+      description:
+        'Calibrate the 5-hour or weekly quota ceiling from real observed usage when hitting a limit, reset calibration, or configure a per-project 30-day budget guard.',
+      inputSchema: {
+        action: z.enum([
+          'mark_5h_limit',
+          'mark_weekly_limit',
+          'reset_calibration',
+          'set_project_budget',
+          'clear_project_budget'
+        ]),
+        plan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional(),
+        customLimitUsd: z.number().positive().optional(),
+        projectId: z.string().optional(),
+        budgetLimitUsd: z.number().min(0).optional()
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args) => {
+      try {
+        const q = updateQuotaCalibration(args);
+        return {
+          content: [{ type: 'text', text: `Quota updated (${args.action}) for plan ${q.plan.label}.` }],
+          structuredContent: q
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: err?.message || String(err) }]
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'optimize_prompt',
+    {
+      title: 'Analyze & Optimize Prompt to Save Quota (Local · 0 Tokens)',
+      description:
+        'Analyze a draft prompt locally (zero API tokens) to detect quota traps (broad scope, missing file anchors, unbounded output, heavy model overkill, subagent cold starts, heavy session context), recommend the optimal model for the user plan, and return a tightened copy-ready prompt.',
+      inputSchema: {
+        prompt: z.string().describe('Draft user prompt to analyze and optimize.'),
+        plan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional(),
+        currentModel: z.string().optional(),
+        currentContextTokens: z.number().min(0).optional(),
+        lang: z.enum(['vi', 'en']).optional()
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } }
+    },
+    async (args) => {
+      const res = analyzeAndOptimizePrompt(args);
+      const lines = [
+        `Prompt Quota Analysis (${res.planLabel} · Score ${res.score}/100):`,
+        `- Recommended model: ${res.recommendedModel.displayName}`,
+        `- Estimated savings: ${res.estimate.savingsPct.toFixed(0)}% (${formatUsd(res.estimate.beforeUsd)} -> ${formatUsd(res.estimate.afterUsd)})`,
+        ...res.findings.map((f) => `- [${f.severity}] ${args.lang === 'en' ? f.titleEn : f.titleVi}: ${args.lang === 'en' ? f.fixEn : f.fixVi}`),
+        '',
+        'Optimized prompt:',
+        res.optimizedPrompt
+      ];
+      return {
+        content: [{ type: 'text', text: lines.join('\n') }],
+        structuredContent: res
+      };
+    }
+  );
+
+  // App-only tool for low-overhead (<1ms) live-change detection in Side Pane polling
+  server.registerTool(
+    'get_live_stamp',
+    {
+      title: 'Check Live Usage Stamp',
+      description: 'Return lightweight timestamp of latest hook write and transcript activity for silent auto-refresh.',
+      inputSchema: {},
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async () => {
+      let liveMtime = 0;
+      let liveSteps = 0;
+      let liveAt = '';
+      try {
+        const lp = getLiveStatePath();
+        const st = fs.statSync(lp);
+        liveMtime = Math.round(st.mtimeMs);
+        const live = JSON.parse(fs.readFileSync(lp, 'utf8'));
+        liveAt = live?.updatedAt || '';
+        liveSteps = Number(live?.today?.steps || 0);
+      } catch {
+        // ignore if hook hasn't written yet
+      }
+      return {
+        content: [{ type: 'text', text: `${liveMtime}:${liveSteps}` }],
+        structuredContent: { liveMtime, liveSteps, liveAt }
+      };
+    }
+  );
+
+  // App-only tools for storing/fetching custom background wallpaper without bloating chat trajectory
+  server.registerTool(
+    'get_wallpaper',
+    {
+      title: 'Get Custom Background Wallpaper',
+      description: 'Return stored custom wallpaper data URL for the UI.',
+      inputSchema: {},
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async () => {
+      const dataUrl = loadWallpaper();
+      return {
+        content: [{ type: 'text', text: dataUrl ? 'loaded' : 'none' }],
+        structuredContent: { dataUrl }
+      };
+    }
+  );
+
+  server.registerTool(
+    'save_wallpaper',
+    {
+      title: 'Save or Clear Custom Background Wallpaper',
+      description: 'Persist a compressed data:image/* wallpaper locally for both Antigravity App and IDE.',
+      inputSchema: {
+        dataUrl: z.string().nullable().optional()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const res = saveWallpaper(args.dataUrl || null);
+      const cfg = loadPricingConfig();
+      return {
+        content: [{ type: 'text', text: res.hasCustomImage ? 'saved' : 'cleared' }],
+        structuredContent: {
+          hasCustomImage: res.hasCustomImage,
+          settings: cfg.settings,
+          models: Object.values(cfg.models),
+          configPath: cfg.configPath
+        }
+      };
+    }
+  );
+
+  return server;
+}
+
+if (require.main === module) {
+  const server = createTokenCostServer();
+  const transport = new StdioServerTransport();
+  server.connect(transport).catch((err) => {
+    console.error('[token-cost-mcp] fatal:', err);
+    process.exit(1);
+  });
+}

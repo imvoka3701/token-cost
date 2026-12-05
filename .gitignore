@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Local private instructions & environment
+AGENTS.md
+.env
+.env.*
+
+# Build outputs (regenerate via `node scripts/build.mjs --all`)
+dist/
+plugin/dist/
+plugin/hooks/track-cost.cjs
+ide-extension/dist/
+ide-extension/media/webview.html
+
+# Logs & OS clutter
+*.log
+.DS_Store
+Thumbs.db
