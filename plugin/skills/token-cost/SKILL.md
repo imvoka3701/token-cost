@@ -39,11 +39,11 @@ Prefer the bundled `token-cost_token_cost_mcp` MCP tools whenever available:
    Call `calculate_cost` with `{ inputTokens, cacheReadTokens, outputTokens }` or `{ inputText, outputText }` or `{ filePaths: [...] }`.
    Omit `model` to compare **every Antigravity model** sorted cheapest-to-priciest in both USD and VND.
 5. **Plan Quota & Burn-Rate Manager**:
-   Call `get_quota_status` (for Free, Plus, Pro, Ultra 5x, Ultra 20x, Enterprise, API — 5-hour rolling window + countdown, weekly cap, burn rate, subagent/heavy-model drivers, project budgets) or `calibrate_quota` (1-click calibration on real limit hit or set project budget).
+   Call `get_quota_status` (synced live from `agy -p "/usage" --output-format json` + `/credits` for Individual/Free, Google AI Plus, Pro, Ultra, Enterprise, and Direct Gemini API — zero invented USD caps) or `calibrate_quota` (optional user-recorded calibration or per-project budget guard).
 6. **Zero-Token Prompt Optimizer**:
    Call `optimize_prompt` with `{ prompt, plan?, currentModel?, currentContextTokens?, lang? }` to detect quota traps, recommend the best model for the user's plan, and produce a tightened prompt.
 7. **View Official Pricing / Preferences**:
-   Call `get_model_pricing` (locked official rates + live market USD->VND FX) or `update_pricing` (persists display preferences to `~/.gemini/config/token-cost-pricing.json`).
+   Call `get_model_pricing` (locked official rates + live market USD->VND FX) or `update_pricing` (persists display preferences to `~/.gemini/plugin_data/token-cost/pricing.json`).
 
 ## CLI Fallback (If MCP Server Is Not Connected)
 

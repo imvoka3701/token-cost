@@ -6,4 +6,5 @@ Antigravity native plugin + MCP App for tracking real input, prompt-cache-read, 
 
 - **MCP App Dashboard** (`open_dashboard`): Interactive side-pane (`+` menu -> **Token Cost**) and left-sidebar full-page analytics + model comparator + live pricing editor.
 - **Skill** (`token-cost`): Ask naturally about session spend, daily/monthly totals, cache savings, or compare model costs.
-- **Live Hooks** (`hooks.json`): Updates `~/.gemini/config/token-cost-live.json` after each invocation/turn so the Antigravity IDE Status Bar stays live in real time, with optional zero-context-overhead inline cost badges (`inlineHookBadge: true`).
+- **Self-Contained Chibi Companion** (`plugin/dist/overlay/`): Bundled Shinnosuke 4-costume companion inside Token Cost or across the Antigravity window (`FileSystemWatcher` + lazy sprite loader, zero OS keyboard hooks).
+- **Live Hooks** (`hooks.json`): Updates `~/.gemini/plugin_data/token-cost/` (`phase.json`, `live.json`, `ag-usage.json`) in real time on `SessionStart`, `PreInvocation`, `PostToolUse`, `PostInvocation`, and `Stop`, with optional zero-context-overhead inline cost badges (`inlineHookBadge: true`).

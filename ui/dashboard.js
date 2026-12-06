@@ -1,5 +1,8 @@
 // iOS 26 Liquid Glass Token Cost Dashboard
 // Shared by Antigravity MCP App + Antigravity IDE Webview
+import { createPetCompanion } from './pet-widget.js';
+import { PET_STATES, PET_SHEETS } from './pet-sprites.js';
+import { PET_ROSTER, PET_ROSTER_MAP, DEFAULT_PET_ID } from './pet-roster.js';
 
 const ICONS = {
   coins: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></svg>',
@@ -22,7 +25,9 @@ const ICONS = {
   palette: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>',
   image: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
   trash: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
-  send: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>'
+  send: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
+  sparkles: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>',
+  popout: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
 };
 
 const ACCENT_PRESETS = [
@@ -36,7 +41,7 @@ const ACCENT_PRESETS = [
   { id: 'slate', name: 'Graphite', hex: '#334155' }
 ];
 
-function deriveAccentPalette(hexRaw) {
+function deriveAccentPalette(hexRaw, isDark = false) {
   const hex = /^#[0-9a-fA-F]{6}$/.test(hexRaw || '') ? hexRaw.toUpperCase() : '#1877F2';
   const r = parseInt(hex.slice(1, 3), 16);
   const g = parseInt(hex.slice(3, 5), 16);
@@ -52,7 +57,14 @@ function deriveAccentPalette(hexRaw) {
   };
   const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const fg = lum > 0.45 ? '#090F1E' : '#FFFFFF';
-  return { hex, hi, lo, rgb: `${r}, ${g}, ${b}`, fg };
+  // Guard dark accents (e.g. Graphite #334155) in Dark Mode & bright accents in Light Mode
+  let text = hex;
+  if (isDark && lum < 0.26) {
+    text = toHex(r + (255 - r) * 0.52, g + (255 - g) * 0.52, b + (255 - b) * 0.52);
+  } else if (!isDark && lum > 0.56) {
+    text = toHex(r * 0.68, g * 0.68, b * 0.68);
+  }
+  return { hex, hi, lo, text, rgb: `${r}, ${g}, ${b}`, fg };
 }
 
 const BG_PRESETS = {
@@ -161,6 +173,14 @@ function fmtUsd(v) {
   return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function normalizePlanClient(planRaw) {
+  if (!planRaw || typeof planRaw !== 'string') return 'pro';
+  const k = planRaw.trim().toLowerCase();
+  if (k.startsWith('ultra')) return 'ultra';
+  if (['free', 'plus', 'pro', 'ultra', 'enterprise', 'api'].includes(k)) return k;
+  return 'pro';
+}
+
 function fmtVnd(v) {
   return Math.round(Number(v) || 0).toLocaleString('en-US') + '₫';
 }
@@ -266,7 +286,7 @@ const COPY = {
     dailyChart: 'Chi phí theo ngày',
     activeDays: 'ngày hoạt động',
     modelTable: 'Phân bổ theo model',
-    rawVariantToggle: 'Nhóm theo biến thể effort',
+    rawVariantToggle: 'Tách theo mức effort',
     colModel: 'Model',
     colSteps: 'Lượt',
     colIn: 'Input',
@@ -352,7 +372,7 @@ const COPY = {
     dailyChart: 'Daily spend',
     activeDays: 'active days',
     modelTable: 'Breakdown by model',
-    rawVariantToggle: 'Group by effort variant',
+    rawVariantToggle: 'Split by effort level',
     colModel: 'Model',
     colSteps: 'Steps',
     colIn: 'Input',
@@ -399,7 +419,9 @@ export function mountDashboard(root, bridge) {
     surface: 'all',
     project: 'all',
     detectedProjectId: null,
-    groupByVariant: false,
+    groupByVariant: (() => {
+      try { return localStorage.getItem('ag-token-cost-effort-split') === '1'; } catch { return false; }
+    })(),
     includeLegacyEstimated: false,
     autoRefresh: true,
     loading: true,
@@ -436,6 +458,28 @@ export function mountDashboard(root, bridge) {
     studioOpen: false,
     wallpaperDataUrl: null,
     wallpaperLoaded: false,
+    // Shinnosuke Companion Roster (4 Official Costumes: Shin Cá Sấu, Shin Khủng Long, Shin & Bạch Tuyết, Shin Siêu Nhân)
+    pet: {
+      enabled: true,
+      mode: 'panel',
+      skin: DEFAULT_PET_ID,
+      scale: 1.0,
+      showBubble: true,
+      roamEnabled: true,
+      affinity: 0,
+      patCount: 0
+    },
+    petLive: {
+      state: 'idle',
+      modelLabel: null,
+      lastTool: null,
+      todayCostUsd: 0,
+      quota5hPct: null,
+      quota7dPct: null,
+      errorSnippet: null,
+      promptPeek: null
+    },
+    capabilities: { platform: 'win32', windowOverlaySupported: true },
     // Calculator
     calcMode: 'preset',
     activeScenario: 'ui',
@@ -457,6 +501,7 @@ export function mountDashboard(root, bridge) {
   let openSelectKbIdx = -1;
   let openSelectChoose = null;
   let apSaveTimer = null;
+  let petSaveTimer = null;
   let lastLiveStamp = '';
   let liveTickCount = 0;
   let liveInFlight = false;
@@ -515,6 +560,197 @@ export function mountDashboard(root, bridge) {
       showToast('Error: ' + (err?.message || err));
     }
   }
+
+  function resetAppearanceToDefault() {
+    persistAppearance({
+      bgType: 'preset',
+      presetId: 'liquid-blue',
+      color1: '#D9E7FA',
+      color2: '#E5E8FA',
+      accentColor: '#1877F2',
+      textTone: 'auto',
+      glassBlur: 26,
+      glassOpacity: 52,
+      glassBorder: 0,
+      bgDim: 0,
+      showRibbons: true
+    }, true);
+    render();
+    if (state.studioOpen) renderStudioDrawer();
+    showToast(state.lang === 'vi' ? 'Đã đặt lại giao diện mặc định.' : 'Appearance reset to defaults.');
+  }
+
+  function petSettingsChanged(prev, next) {
+    if (!next || typeof next !== 'object') return false;
+    const keys = ['enabled', 'mode', 'skin', 'scale', 'showBubble', 'roamEnabled'];
+    return keys.some((k) => next[k] !== undefined && prev[k] !== next[k]);
+  }
+
+  let petDirtyUntil = 0;
+  let petSaveInFlight = false;
+
+  function applyIncomingPetSettings(incomingPet) {
+    if (!incomingPet || typeof incomingPet !== 'object') return false;
+    if (petSaveInFlight || Date.now() < petDirtyUntil) return false;
+    if (!petSettingsChanged(state.pet, incomingPet)) return false;
+    state.pet = { ...state.pet, ...incomingPet };
+    syncPetWidget();
+    if (state.studioOpen) renderStudioDrawer();
+    if (state.tab === 'pricing' && !isEditingNow()) {
+      animateBarsNext = false;
+      render();
+    }
+    return true;
+  }
+
+  function syncPetWidget() {
+    if (!petWidget) return;
+    const vndRate = state.summary?.settings?.vndPerUsd || state.catalog?.settings?.vndPerUsd || 26075;
+    const activeProjName =
+      state.summary?.activeProject?.name ||
+      state.petLive.projectName ||
+      state.activeSession?.projectName ||
+      null;
+    const mergedLive = {
+      ...state.petLive,
+      projectName: activeProjName,
+      todayCostUsd: state.todayTotals?.totalCostUsd ?? state.petLive.todayCostUsd ?? 0,
+      todayCostVnd: state.todayTotals?.totalCostVnd ?? state.petLive.todayCostVnd ?? 0,
+      todayCacheSavedUsd: state.todayTotals?.cacheSavingsUsd ?? state.petLive.todayCacheSavedUsd ?? 0,
+      todayCacheSavedVnd: (state.todayTotals?.cacheSavingsUsd != null ? state.todayTotals.cacheSavingsUsd * vndRate : state.petLive.todayCacheSavedVnd) ?? 0,
+      todayCacheHitPct: state.todayTotals?.cacheHitRate ?? state.petLive.todayCacheHitPct ?? 0,
+      todaySteps: state.todayTotals?.steps ?? state.petLive.todaySteps ?? 0,
+      todaySessions: state.todayTotals?.sessions ?? state.petLive.todaySessions ?? 0,
+      sessionCostUsd: state.activeSession?.totalCostUsd ?? state.petLive.sessionCostUsd ?? 0,
+      sessionCostVnd: state.activeSession?.totalCostVnd ?? state.petLive.sessionCostVnd ?? 0,
+      sessionSteps: state.activeSession?.stepCount ?? state.petLive.sessionSteps ?? 0,
+      sessionCacheHitPct: state.activeSession?.cacheHitRate ?? state.petLive.sessionCacheHitPct ?? 0,
+      sessionCacheSavedUsd: state.activeSession?.cacheSavingsUsd ?? state.petLive.sessionCacheSavedUsd ?? 0,
+      sessionCacheSavedVnd: (state.activeSession?.cacheSavingsUsd != null ? state.activeSession.cacheSavingsUsd * vndRate : state.petLive.sessionCacheSavedVnd) ?? 0,
+      quotaSource: state.quota?.quotaSource ?? state.petLive.quotaSource ?? 'unavailable',
+      quota5hPct: state.quota?.window5h?.enabled ? state.quota.window5h.pct : state.petLive.quota5hPct,
+      quota7dPct: state.quota?.window7d?.pct ?? state.petLive.quota7dPct,
+      quota5hRemainingPct: state.quota?.window5h?.enabled ? state.quota.window5h.remainingPct : state.petLive.quota5hRemainingPct,
+      quota7dRemainingPct: state.quota?.window7d?.remainingPct ?? state.petLive.quota7dRemainingPct,
+      reset5hMinutes: state.quota?.window5h?.enabled ? state.quota.window5h.nextReleaseInMinutes : state.petLive.reset5hMinutes,
+      quotaLow30: state.quota?.isLowQuota30 ?? state.petLive.quotaLow30
+    };
+    petWidget.update({
+      pet: {
+        ...state.pet,
+        enabled: Boolean(state.pet.enabled && state.pet.mode !== 'window')
+      },
+      live: mergedLive,
+      lang: state.lang,
+      currency: state.currency,
+      vndRate,
+      capabilities: state.capabilities
+    });
+  }
+
+  function persistPet(patch, immediate = false) {
+    state.pet = { ...state.pet, ...patch };
+    petDirtyUntil = Date.now() + 3000;
+    syncPetWidget();
+    clearTimeout(petSaveTimer);
+    const doSave = async () => {
+      petSaveInFlight = true;
+      try {
+        state.catalog = await bridge.callTool('update_pricing', {
+          settings: { pet: state.pet }
+        });
+      } catch {
+        // non-fatal
+      } finally {
+        petSaveInFlight = false;
+        petDirtyUntil = Date.now() + 1200;
+      }
+    };
+    if (immediate) return doSave();
+    petSaveTimer = setTimeout(doSave, 260);
+    return Promise.resolve();
+  }
+
+  async function setPetMode(nextMode) {
+    const mode = nextMode === 'window' ? 'window' : 'panel';
+    try {
+      const patch = mode === 'window' ? { enabled: true, mode } : { mode };
+      await persistPet(patch, true);
+      if (mode === 'window') {
+        const res = await bridge.callTool('control_ag_overlay', { action: 'start' });
+        if (!res?.launched) {
+          await persistPet({ mode: 'panel' }, true);
+          render();
+          if (state.studioOpen) renderStudioDrawer();
+          showToast(res?.error || (state.lang === 'vi' ? 'Không bật được Shin Overlay.' : 'Could not launch overlay.'));
+          return;
+        }
+        showToast(state.lang === 'vi' ? 'Shin đang chạy khắp cửa sổ Antigravity (tự ẩn khi rời app).' : 'Shin is now running across Antigravity (auto-hides outside Antigravity).');
+      } else {
+        await bridge.callTool('control_ag_overlay', { action: 'stop' });
+        showToast(state.lang === 'vi' ? 'Đã đưa Shin về gọn trong tab Token Cost.' : 'Shin is now docked inside Token Cost.');
+      }
+      render();
+      if (state.studioOpen) renderStudioDrawer();
+    } catch (err) {
+      showToast('Error: ' + (err?.message || err));
+    }
+  }
+
+  async function setPetEnabled(nextEnabled) {
+    const enabled = Boolean(nextEnabled);
+    try {
+      state.pet = { ...state.pet, enabled };
+      syncPetWidget();
+      render();
+      if (state.studioOpen) renderStudioDrawer();
+      await persistPet({ enabled }, true);
+      if (enabled && state.pet.mode === 'window') {
+        await bridge.callTool('control_ag_overlay', { action: 'start' });
+      } else if (!enabled) {
+        await bridge.callTool('control_ag_overlay', { action: 'stop' });
+      }
+    } catch (err) {
+      showToast('Error: ' + (err?.message || err));
+    }
+  }
+
+  function startAntigravityOverlay() {
+    return setPetMode('window');
+  }
+
+  function stopAntigravityOverlayAndDock() {
+    return setPetMode('panel');
+  }
+
+  const petWidget = createPetCompanion({
+    onPat: () => {
+      persistPet({
+        patCount: (state.pet.patCount || 0) + 1,
+        affinity: (state.pet.affinity || 0) + 5
+      }, false);
+    },
+    onToggleEnabled: (enabled) => {
+      setPetEnabled(enabled);
+    },
+    onToggleBubble: () => {
+      persistPet({ showBubble: !state.pet.showBubble }, true);
+    },
+    onConfigChange: (patch) => {
+      persistPet(patch, true);
+      if (state.studioOpen) renderStudioDrawer();
+      if (state.tab === 'pricing') render();
+    },
+    onStartOverlay: () => {
+      startAntigravityOverlay();
+    },
+    onOpenSettings: () => {
+      captureTabRect();
+      state.tab = 'pricing';
+      render();
+      root.querySelector('#pet-studio-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
 
   function sampleImageLuminance(dataUrl) {
     if (!dataUrl) { wallpaperLum = null; return; }
@@ -581,8 +817,11 @@ export function mountDashboard(root, bridge) {
     box.className = 'studio-drawer';
     box.innerHTML = `
       <div class="studio-head">
-        <span class="studio-title">${ICONS.palette} ${isVi ? 'Studio Giao diện Trực tiếp' : 'Live Appearance Studio'}</span>
-        <button type="button" class="btn icon-only" id="st-close" aria-label="Close">${ICONS.x}</button>
+        <span class="studio-title">${ICONS.palette} ${isVi ? 'Studio Giao diện' : 'Appearance Studio'}</span>
+        <div class="studio-head-actions">
+          <button type="button" class="btn" style="padding:3px 9px;font-size:11px;" id="st-reset">${isVi ? 'Đặt lại' : 'Reset'}</button>
+          <button type="button" class="btn icon-only" id="st-close" aria-label="Close">${ICONS.x}</button>
+        </div>
       </div>
       <div class="studio-scroll">
       <div class="studio-sec">
@@ -676,6 +915,41 @@ export function mountDashboard(root, bridge) {
           </div>
         </div>
       </div>
+
+      <div class="studio-sec">
+        <div class="studio-label">
+          <span>${isVi ? 'Đội hình Bot Chibi' : 'Chibi Companion'}</span>
+          <label class="check-inline" style="font-size:11px;">
+            <input class="ios-switch" type="checkbox" id="st-pet-on" ${state.pet.enabled ? 'checked' : ''}/>
+            ${state.pet.enabled ? (isVi ? 'Bật' : 'On') : (isVi ? 'Ẩn' : 'Off')}
+          </label>
+        </div>
+        <div class="studio-pet-pills">
+          ${PET_ROSTER.map((c) => {
+            const isAct = (PET_ROSTER_MAP[state.pet.skin] ? state.pet.skin : DEFAULT_PET_ID) === c.id;
+            return `
+              <button type="button" class="studio-pet-pill ${isAct ? 'active' : ''}" data-st-pet-skin="${esc(c.id)}" title="${esc(isVi ? c.titleVi : c.titleEn)}">
+                <span class="studio-pet-dot" style="background:${c.accent};"></span>
+                <span>${esc(c.name)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:8px;">
+          <label class="check-inline" style="font-size:11px;white-space:nowrap;">
+            <input class="ios-switch" type="checkbox" id="st-pet-roam" ${state.pet.roamEnabled !== false ? 'checked' : ''}/>
+            ${isVi ? 'Chạy đợi AI' : 'Run on AI'}
+          </label>
+          <input type="range" class="ios-range" id="st-pet-scale" min="60" max="150" value="${Math.round((state.pet.scale || 1) * 100)}" style="flex:1;"/>
+          <strong class="tabular" id="st-v-pscale" style="font-size:11px;min-width:34px;text-align:right;">${Math.round((state.pet.scale || 1) * 100)}%</strong>
+        </div>
+        ${state.capabilities?.windowOverlaySupported !== false ? `
+        <div class="seg" style="margin-top:8px;width:100%;">
+          <button type="button" class="seg-btn ${state.pet.mode !== 'window' ? 'active' : ''}" data-st-pet-mode="panel" style="flex:1;">${isVi ? 'Trong Token Cost' : 'In Token Cost'}</button>
+          <button type="button" class="seg-btn ${state.pet.mode === 'window' ? 'active' : ''}" data-st-pet-mode="window" style="flex:1;">${ICONS.popout} ${isVi ? 'Khắp Antigravity' : 'Across App'}</button>
+        </div>
+        ` : ''}
+      </div>
       </div>
     `;
 
@@ -683,11 +957,13 @@ export function mountDashboard(root, bridge) {
     const r = anchor ? anchor.getBoundingClientRect() : { right: window.innerWidth - 14, bottom: 56 };
     const boxW = box.offsetWidth || 360;
     const left = Math.max(12, Math.min(window.innerWidth - boxW - 12, r.right - boxW));
-    const top = Math.min(window.innerHeight - 180, r.bottom + 8);
+    const top = Math.max(12, Math.min(window.innerHeight - 240, r.bottom + 8));
     box.style.left = `${Math.round(left)}px`;
     box.style.top = `${Math.round(top)}px`;
+    box.style.maxHeight = `${Math.max(220, window.innerHeight - Math.round(top) - 14)}px`;
 
     box.querySelector('#st-close')?.addEventListener('click', closeStudioDrawer);
+    box.querySelector('#st-reset')?.addEventListener('click', resetAppearanceToDefault);
     box.querySelectorAll('[data-st-acc]').forEach((orb) => {
       orb.addEventListener('click', () => {
         const hex = orb.getAttribute('data-st-acc');
@@ -763,6 +1039,33 @@ export function mountDashboard(root, bridge) {
       const lb = box.querySelector('#st-v-dim');
       if (lb) lb.textContent = `${v}%`;
       persistAppearance({ bgDim: v }, false);
+    });
+    box.querySelector('#st-pet-on')?.addEventListener('change', (e) => {
+      setPetEnabled(e.target.checked);
+    });
+    box.querySelectorAll('[data-st-pet-skin]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sk = btn.getAttribute('data-st-pet-skin');
+        await persistPet({ skin: sk }, true);
+        if (state.pet.enabled && state.pet.mode === 'window') {
+          bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+        }
+        renderStudioDrawer();
+        if (state.tab === 'pricing') render();
+      });
+    });
+    box.querySelector('#st-pet-roam')?.addEventListener('change', (e) => {
+      persistPet({ roamEnabled: Boolean(e.target.checked) }, true);
+      if (state.tab === 'pricing') render();
+    });
+    box.querySelector('#st-pet-scale')?.addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      const lb = box.querySelector('#st-v-pscale');
+      if (lb) lb.textContent = `${pct}%`;
+      persistPet({ scale: pct / 100 }, false);
+    });
+    box.querySelectorAll('[data-st-pet-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => setPetMode(btn.getAttribute('data-st-pet-mode')));
     });
   }
 
@@ -887,39 +1190,21 @@ export function mountDashboard(root, bridge) {
     const sceneSvg = document.getElementById('scene-svg');
 
     docEl.dataset.customThemeLock = '1';
+    const hasPhoto = a.bgType === 'image' && Boolean(state.wallpaperDataUrl);
+    docEl.dataset.hasPhoto = hasPhoto ? '1' : '0';
+
     const blurPx = Math.max(4, Math.min(44, Number(a.glassBlur) || 26));
-    const alpha = Math.max(0.15, Math.min(0.90, (Number(a.glassOpacity) || 52) / 100));
-    const alphaLow = Math.max(0.10, alpha - 0.18);
+    const rawAlpha = Math.max(0.15, Math.min(0.90, (Number(a.glassOpacity) || 52) / 100));
+    const effAlpha = hasPhoto ? Math.max(0.54, rawAlpha) : rawAlpha;
+    const alphaLow = hasPhoto ? Math.max(0.46, effAlpha - 0.06) : Math.max(0.14, effAlpha - 0.14);
     const rimAlpha = Math.max(0, Math.min(0.85, ((Number(a.glassBorder) || 0) / 100) * 0.85));
     const dim = Math.max(0, Math.min(0.70, (Number(a.bgDim) || 0) / 100));
 
-    // Apply custom button & highlight accent color across the entire UI (including SVG chart!)
-    const pal = deriveAccentPalette(a.accentColor);
-    docEl.style.setProperty('--accent', pal.hex);
-    docEl.style.setProperty('--accent-hi', pal.hi);
-    docEl.style.setProperty('--accent-lo', pal.lo);
-    docEl.style.setProperty('--accent-rgb', pal.rgb);
-    docEl.style.setProperty('--accent-fg', pal.fg);
-
-    // Live-update 3D Daily Spend chart accent gradient & glow without full DOM re-render
-    const barGrad = document.getElementById('lg-bar-blue');
-    if (barGrad) {
-      const stops = barGrad.querySelectorAll('stop');
-      if (stops[0]) stops[0].setAttribute('stop-color', pal.hi);
-      if (stops[1]) stops[1].setAttribute('stop-color', pal.hex);
-      if (stops[2]) stops[2].setAttribute('stop-color', pal.lo);
-    }
-    const barGlow = document.querySelector('#lg-bar-glow feDropShadow');
-    if (barGlow) barGlow.setAttribute('flood-color', pal.hex);
-
     docEl.style.setProperty('--glass-blur', `${blurPx}px`);
-    docEl.style.setProperty('--glass-alpha', alpha.toFixed(2));
+    docEl.style.setProperty('--glass-alpha', effAlpha.toFixed(2));
     docEl.style.setProperty('--glass-alpha-low', alphaLow.toFixed(2));
     docEl.style.setProperty('--rim-alpha', rimAlpha.toFixed(2));
     docEl.style.setProperty('--scene-dim', dim.toFixed(2));
-
-    const hasPhoto = a.bgType === 'image' && Boolean(state.wallpaperDataUrl);
-    docEl.dataset.hasPhoto = hasPhoto ? '1' : '0';
 
     let autoTheme = 'light';
     if (hasPhoto) {
@@ -965,6 +1250,16 @@ export function mountDashboard(root, bridge) {
 
     const finalTheme = a.textTone === 'light' ? 'light' : a.textTone === 'dark' ? 'dark' : autoTheme;
     docEl.setAttribute('data-theme', finalTheme);
+
+    // Apply custom accent color with dark/light legibility guard (--accent-text)
+    const pal = deriveAccentPalette(a.accentColor, finalTheme === 'dark');
+    docEl.style.setProperty('--accent', pal.hex);
+    docEl.style.setProperty('--accent-hi', pal.hi);
+    docEl.style.setProperty('--accent-lo', pal.lo);
+    docEl.style.setProperty('--accent-text', pal.text);
+    docEl.style.setProperty('--accent-rgb', pal.rgb);
+    docEl.style.setProperty('--accent-fg', pal.fg);
+
     if (scene) scene.style.background = getComputedStyle(docEl).getPropertyValue('--scene-base');
   }
 
@@ -1118,6 +1413,13 @@ export function mountDashboard(root, bridge) {
       liveTickCount++;
       const forceFallback = liveTickCount % 5 === 0; // fallback scan every ~10s for subagents/CLI
       const stamp = await bridge.callTool('get_live_stamp', {});
+      if (stamp?.pet) {
+        applyIncomingPetSettings(stamp.pet);
+      }
+      if (stamp?.petState) {
+        state.petLive = { ...state.petLive, ...stamp.petState };
+        syncPetWidget();
+      }
       const key = `${stamp?.liveMtime || 0}:${stamp?.liveSteps || 0}`;
       const hookChanged = key !== lastLiveStamp;
       if (hookChanged) lastLiveStamp = key;
@@ -1163,6 +1465,13 @@ export function mountDashboard(root, bridge) {
       if (!data || !state.autoRefresh) return;
       if (data.quota) state.quota = data.quota;
       if (data.activeSession) state.activeSession = data.activeSession;
+      if (data.catalog?.settings?.pet) {
+        applyIncomingPetSettings(data.catalog.settings.pet);
+      }
+      if (data.petState) {
+        state.petLive = { ...state.petLive, ...data.petState };
+        syncPetWidget();
+      }
       if (state.project === 'all' && state.days === 30 && state.surface === 'all') {
         if (data.summary) state.summary = data.summary;
         if (data.todayTotals) state.todayTotals = data.todayTotals;
@@ -1175,10 +1484,25 @@ export function mountDashboard(root, bridge) {
   }
 
   if (!bridge.isLivePush) {
-    setInterval(refreshLiveSilent, 2000);
+    setInterval(refreshLiveSilent, 1400);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refreshLiveSilent();
     });
+  } else {
+    // Lightweight pet live-state poller inside Antigravity IDE so Shin reacts crisply to thinking/coding turns
+    setInterval(async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const stamp = await bridge.callTool('get_live_stamp', {});
+        if (stamp?.pet) {
+          applyIncomingPetSettings(stamp.pet);
+        }
+        if (state.pet.enabled && stamp?.petState) {
+          state.petLive = { ...state.petLive, ...stamp.petState };
+          syncPetWidget();
+        }
+      } catch {}
+    }, 1500);
   }
   document.addEventListener('focusout', () => {
     if (deferredLiveRender && !isEditingNow()) {
@@ -1278,6 +1602,9 @@ export function mountDashboard(root, bridge) {
     if (!data) return;
     if (data.initialTab) state.tab = data.initialTab;
     if (data.detectedProjectId) state.detectedProjectId = data.detectedProjectId;
+    if (data.capabilities && typeof data.capabilities === 'object') {
+      state.capabilities = data.capabilities;
+    }
     if (data.summary) {
       state.summary = data.summary;
       state.days = data.summary.filter?.days ?? state.days;
@@ -1296,10 +1623,16 @@ export function mountDashboard(root, bridge) {
         state.optCtxTokens = data.quota.latestActiveSession.peakContextTokens;
       }
     }
+    if (data.petState) {
+      state.petLive = { ...state.petLive, ...data.petState };
+    }
     if (data.catalog) {
       state.catalog = data.catalog;
       if (data.catalog.settings?.appearance) {
         state.appearance = { ...state.appearance, ...data.catalog.settings.appearance };
+      }
+      if (data.catalog.settings?.pet) {
+        state.pet = { ...state.pet, ...data.catalog.settings.pet };
       }
     }
     hostThemeFallback = document.documentElement.dataset.hostTheme || document.documentElement.getAttribute('data-theme') || 'light';
@@ -1308,6 +1641,10 @@ export function mountDashboard(root, bridge) {
     ensureWallpaperLoaded();
     state.loading = false;
     render();
+    syncPetWidget();
+    if (state.pet.enabled && state.pet.mode === 'window') {
+      bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+    }
     if (!state.calcResult) runCompare();
   });
   if (typeof bridge.onCapabilitiesReady === 'function') {
@@ -1346,77 +1683,102 @@ export function mountDashboard(root, bridge) {
       if (sliced[i].totalCostUsd > sliced[peakIdx].totalCostUsd) peakIdx = i;
     }
 
-    const W = 880, H = 192, padL = 52, padR = 14, padT = 18, padB = 28;
-    const chartW = W - padL - padR;
-    const chartH = H - padT - padB;
-    const gap = 8;
-    const barW = Math.min(34, Math.max(10, Math.floor((chartW - gap * (sliced.length - 1)) / sliced.length)));
-    const totalW = barW * sliced.length + gap * (sliced.length - 1);
-    const startX = padL + Math.max(0, (chartW - totalW) / 2);
+    const fmtAxis = (valUsd) => {
+      if (valUsd <= 0) return '0';
+      if (state.currency === 'VND') {
+        const v = valUsd * vndRate;
+        if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+        if (v >= 1e3) return `${Math.round(v / 1e3)}K`;
+        return `${Math.round(v)}₫`;
+      }
+      if (valUsd >= 1000) return `$${(valUsd / 1e3).toFixed(1)}K`;
+      if (valUsd >= 10) return `$${valUsd.toFixed(0)}`;
+      return `$${valUsd.toFixed(2)}`;
+    };
 
-    const grid = [0, 0.5, 1].map((frac) => {
-      const y = padT + chartH * (1 - frac);
-      const valUsd = maxUsd * frac;
-      const lbl = state.currency === 'VND'
-        ? (valUsd * vndRate >= 1e6 ? `${((valUsd * vndRate) / 1e6).toFixed(1)}M` : `${Math.round((valUsd * vndRate) / 1e3)}K`)
-        : fmtUsd(valUsd);
-      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--hairline-white)" stroke-width="1"/>
-              <text x="${padL - 10}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--fg-2)" class="tabular">${esc(lbl)}</text>`;
-    }).join('');
-
-    const pal = deriveAccentPalette(state.appearance?.accentColor);
+    const yTicks = [1, 0.5, 0].map((frac) => fmtAxis(maxUsd * frac));
     const totalSliceUsd = sliced.reduce((acc, d) => acc + (d.totalCostUsd || 0), 0) || 1;
-    const bars = sliced.map((d, idx) => {
-      const h = Math.max(8, (d.totalCostUsd / maxUsd) * chartH);
-      const x = startX + idx * (barW + gap);
-      const y = padT + chartH - h;
+    const densityClass = sliced.length >= 12 ? 'dense' : sliced.length <= 5 ? 'sparse' : '';
+
+    const colsHtml = sliced.map((d, idx) => {
+      const pct = Math.max(4, Math.min(100, ((d.totalCostUsd || 0) / maxUsd) * 100));
       const lbl = d.day.slice(5);
-      const showLbl = sliced.length <= 10 || idx % Math.ceil(sliced.length / 8) === 0 || idx === sliced.length - 1;
-      const r = Math.min(7, barW / 2, h / 2);
-      const delay = Math.min(280, idx * 14);
+      const showLbl = sliced.length <= 8 || idx % Math.ceil(sliced.length / 7) === 0 || idx === sliced.length - 1;
+      const delay = Math.min(260, idx * 14);
       const isPeak = idx === peakIdx && d.totalCostUsd > 0;
       const sharePct = ((d.totalCostUsd || 0) / totalSliceUsd * 100).toFixed(1);
-      const pathD = `M ${x} ${y + h} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} L ${x + barW - r} ${y} Q ${x + barW} ${y} ${x + barW} ${y + r} L ${x + barW} ${y + h} Z`;
-      return `<g>
-        <path class="chart-bar ${animateBarsNext ? 'bar-reveal' : ''}" style="--bar-delay:${delay}ms" d="${pathD}"
-          fill="${isPeak ? 'url(#lg-bar-blue)' : 'url(#lg-bar-glass)'}"
-          stroke="${isPeak ? 'var(--rim-inner-top)' : 'var(--rim-outer)'}"
-          stroke-width="1.2"
-          ${isPeak ? 'filter="url(#lg-bar-glow)"' : ''}
+      const peakVal = isPeak ? fmtAxis(d.totalCostUsd) + (state.currency === 'VND' && d.totalCostUsd * vndRate >= 1000 ? '₫' : '') : '';
+      return `
+        <div class="bchart-col"
           data-tip-day="${esc(d.day)}"
           data-tip-pri="${esc(moneyPrimary(d.totalCostUsd, vndRate))}"
           data-tip-sec="${esc(moneySecondary(d.totalCostUsd, vndRate))}"
           data-tip-tok="${esc(fmtTok(d.totalTokens))}"
           data-tip-steps="${d.steps}"
-          data-tip-share="${sharePct}"/>
-        ${showLbl ? `<text x="${x + barW / 2}" y="${H - 7}" text-anchor="middle" font-size="11" fill="var(--fg-2)" class="tabular">${esc(lbl)}</text>` : ''}
-      </g>`;
+          data-tip-share="${sharePct}">
+          ${isPeak ? `<span class="bchart-peak-tag">${esc(peakVal)}</span>` : ''}
+          <div class="bchart-bar ${isPeak ? 'peak' : ''} ${animateBarsNext ? 'bar-reveal' : ''}" style="height:${pct.toFixed(1)}%;--bar-delay:${delay}ms;"></div>
+          ${showLbl ? `<span class="bchart-x-lbl">${esc(lbl)}</span>` : ''}
+        </div>
+      `;
     }).join('');
 
     return `
-      <div class="chart-container" id="daily-chart-box">
+      <div class="bchart-wrap" id="daily-chart-box">
         <div class="chart-tooltip" id="chart-tip"></div>
-        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="lg-bar-glass" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="var(--bar-glass-top)"/>
-              <stop offset="55%" stop-color="var(--bar-glass-mid)"/>
-              <stop offset="100%" stop-color="var(--bar-glass-bot)"/>
-            </linearGradient>
-            <linearGradient id="lg-bar-blue" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="${pal.hi}" stop-opacity="0.98"/>
-              <stop offset="45%" stop-color="${pal.hex}" stop-opacity="0.94"/>
-              <stop offset="100%" stop-color="${pal.lo}" stop-opacity="0.88"/>
-            </linearGradient>
-            <filter id="lg-bar-glow" x="-40%" y="-30%" width="180%" height="160%">
-              <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="${pal.hex}" flood-opacity="0.58"/>
-            </filter>
-          </defs>
-          ${grid}
-          ${bars}
-        </svg>
+        <div class="bchart-body">
+          <div class="bchart-yaxis">
+            ${yTicks.map((lbl) => `<span class="bchart-y-lbl">${esc(lbl)}</span>`).join('')}
+          </div>
+          <div class="bchart-plot">
+            <div class="bchart-gridlines">
+              <div class="bchart-gridline"></div>
+              <div class="bchart-gridline"></div>
+              <div class="bchart-gridline"></div>
+            </div>
+            <div class="bchart-bars ${densityClass}">
+              ${colsHtml}
+            </div>
+          </div>
+        </div>
       </div>
     `;
+  }
+
+  function renderModelDistRowsHtml(rows, vndRate, t, isSplitVariant) {
+    if (!rows || rows.length === 0) {
+      return `<tr><td colspan="7" class="empty">${t.noData}</td></tr>`;
+    }
+    return rows.map((m) => {
+      const baseName = isSplitVariant ? (m.baseLabel || m.label) : m.label;
+      const effBadge = isSplitVariant && m.matched
+        ? (m.effortLabel
+            ? `<span class="tag ${m.effort === 'xhigh' || m.effort === 'max' ? 'accent' : ''}" style="margin-left:7px;">${esc(m.effortLabel)}</span>`
+            : `<span class="tag" style="margin-left:7px;">Standard</span>`)
+        : '';
+      return `
+        <tr>
+          <td>
+            <span style="font-weight:500;">${esc(baseName)}</span>${effBadge}
+            ${!m.matched ? `<span class="tag" style="margin-left:6px;">unpriced</span>` : ''}
+          </td>
+          <td class="num muted">${m.steps.toLocaleString('en-US')}</td>
+          <td class="num muted col-hide-sm">${fmtTok(m.inputTokens)}</td>
+          <td class="num muted col-hide-sm">${fmtTok(m.cacheReadTokens)}</td>
+          <td class="num muted col-hide-sm">${fmtTok(m.outputTokens)}</td>
+          <td class="num">
+            <div style="font-weight:600;">${moneyPrimary(m.totalCostUsd, vndRate)}</div>
+            <div class="subtle" style="font-size:11px;">${moneySecondary(m.totalCostUsd, vndRate)}</div>
+          </td>
+          <td class="num">
+            <span class="bar-cell">
+              <span class="track"><span class="fill" style="width:${Math.min(100, m.costSharePct || 0).toFixed(1)}%"></span></span>
+              <span style="min-width:38px;">${(m.costSharePct || 0).toFixed(1)}%</span>
+            </span>
+          </td>
+        </tr>
+      `;
+    }).join('');
   }
 
   function renderOverview() {
@@ -1538,36 +1900,15 @@ export function mountDashboard(root, bridge) {
               <tr>
                 <th>${t.colModel}</th>
                 <th class="num">${t.colSteps}</th>
-                <th class="num">${t.colIn}</th>
-                <th class="num">${t.colCache}</th>
-                <th class="num">${t.colOut}</th>
+                <th class="num col-hide-sm">${t.colIn}</th>
+                <th class="num col-hide-sm">${t.colCache}</th>
+                <th class="num col-hide-sm">${t.colOut}</th>
                 <th class="num">${t.colCost}</th>
                 <th class="num">${t.colShare}</th>
               </tr>
             </thead>
-            <tbody>
-              ${rows.length === 0 ? `<tr><td colspan="7" class="empty">${t.noData}</td></tr>` : rows.map((m) => `
-                <tr>
-                  <td>
-                    <span style="font-weight:500;">${esc(m.label)}</span>
-                    ${!m.matched ? `<span class="tag" style="margin-left:6px;">unpriced</span>` : ''}
-                  </td>
-                  <td class="num muted">${m.steps.toLocaleString('en-US')}</td>
-                  <td class="num muted">${fmtTok(m.inputTokens)}</td>
-                  <td class="num muted">${fmtTok(m.cacheReadTokens)}</td>
-                  <td class="num muted">${fmtTok(m.outputTokens)}</td>
-                  <td class="num">
-                    <div style="font-weight:600;">${moneyPrimary(m.totalCostUsd, vndRate)}</div>
-                    <div class="subtle" style="font-size:11px;">${moneySecondary(m.totalCostUsd, vndRate)}</div>
-                  </td>
-                  <td class="num">
-                    <span class="bar-cell">
-                      <span class="track"><span class="fill" style="width:${Math.min(100, m.costSharePct || 0).toFixed(1)}%"></span></span>
-                      <span style="min-width:38px;">${(m.costSharePct || 0).toFixed(1)}%</span>
-                    </span>
-                  </td>
-                </tr>
-              `).join('')}
+            <tbody id="model-dist-tbody">
+              ${renderModelDistRowsHtml(rows, vndRate, t, state.groupByVariant)}
             </tbody>
           </table>
         </div>
@@ -1581,35 +1922,38 @@ export function mountDashboard(root, bridge) {
     const w5 = q.window5h;
     const w7 = q.window7d;
     const pct5 = w5.enabled && w5.pct != null ? w5.pct : null;
-    const pct7 = w7.pct != null ? w7.pct : 0;
-    const relTxt = w5.enabled && w5.nextReleaseInMinutes != null
+    const rem5 = w5.remainingPct != null ? w5.remainingPct : (pct5 != null ? Math.max(0, 100 - pct5) : null);
+    const hasPct7 = w7.pct != null && Number.isFinite(w7.pct);
+    const pct7 = hasPct7 ? w7.pct : 0;
+    const rem7 = w7.remainingPct != null ? w7.remainingPct : (hasPct7 ? Math.max(0, 100 - pct7) : null);
+    const relTxt = w5.enabled && w5.nextReleaseInMinutes != null && w5.nextReleaseInMinutes > 0
       ? (state.lang === 'vi' ? `nhả sau ${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}` : `relief in ${fmtMinutes(w5.nextReleaseInMinutes, 'en')}`)
       : '';
     return `
       <div class="quota-strip">
-        <div class="quota-strip-meters">
-          <div class="quota-plan-cluster">
-            <span class="quota-plan-icon">${ICONS.gauge}</span>
-            <strong>${esc(q.plan.label)}</strong>
-            ${q.overallStatus === 'critical' || q.overallStatus === 'exceeded'
-              ? `<span class="tag accent">${state.lang === 'vi' ? 'Gần chạm trần' : 'Near limit'}</span>`
-              : ''}
-          </div>
+        <div class="quota-plan-cluster">
+          <span class="quota-plan-icon">${ICONS.gauge}</span>
+          <strong>${esc(q.plan.label)}</strong>
+          ${q.overallStatus === 'critical' || q.overallStatus === 'exceeded' || q.isLowQuota30
+            ? `<span class="tag accent">${state.lang === 'vi' ? 'Quota <= 30%' : 'Low quota'}</span>`
+            : ''}
+        </div>
+        <div class="quota-strip-bars ${pct5 == null ? 'single' : ''}">
           ${pct5 != null ? `
             <div class="meter-inline">
               <div class="meter-head">
                 <span class="meter-title">${t.quota5h}${relTxt ? ` · ${esc(relTxt)}` : ''}</span>
-                <span class="meter-num">${pct5.toFixed(0)}%</span>
+                <span class="meter-num">${pct5.toFixed(0)}% · ${state.lang === 'vi' ? `còn ${rem5.toFixed(0)}%` : `${rem5.toFixed(0)}% left`}</span>
               </div>
-              <div class="track wide"><div class="fill ${pct5 >= 75 ? 'accent' : 'navy'}" style="width:${Math.min(100, pct5).toFixed(1)}%"></div></div>
+              <div class="track wide"><div class="fill ${pct5 >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, pct5).toFixed(1)}%"></div></div>
             </div>
           ` : ''}
           <div class="meter-inline">
             <div class="meter-head">
               <span class="meter-title">${t.quota7d}</span>
-              <span class="meter-num">${pct7.toFixed(0)}%</span>
+              <span class="meter-num">${hasPct7 ? `${pct7.toFixed(0)}% · ${state.lang === 'vi' ? `còn ${rem7.toFixed(0)}%` : `${rem7.toFixed(0)}% left`}` : moneyPrimary(w7.usedUsd, vndRate)}</span>
             </div>
-            <div class="track wide"><div class="fill accent" style="width:${Math.min(100, pct7).toFixed(1)}%"></div></div>
+            <div class="track wide"><div class="fill ${pct7 >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, pct7).toFixed(1)}%"></div></div>
           </div>
         </div>
         <button class="btn" id="btn-goto-quota">${t.quotaManageBtn} ${ICONS.arrowUpRight}</button>
@@ -1627,6 +1971,9 @@ export function mountDashboard(root, bridge) {
     const models = state.catalog?.models || [];
     const activeCtx = q.latestActiveSession?.peakContextTokens || state.activeSession?.peakContextTokens || 0;
     const opt = state.optResult;
+    const isLiveAg = q.quotaSource === 'antigravity_live';
+    const rem5 = w5.remainingPct != null ? w5.remainingPct : Math.max(0, 100 - (w5.pct || 0));
+    const rem7 = w7.remainingPct != null ? w7.remainingPct : Math.max(0, 100 - (w7.pct || 0));
 
     const statusLabel = (st) => {
       if (state.lang === 'vi') {
@@ -1643,8 +1990,8 @@ export function mountDashboard(root, bridge) {
             <div class="panel-sub">${esc(state.lang === 'vi' ? q.plan.summaryVi : q.plan.summaryEn)}</div>
           </div>
           <div class="seg">
-            ${['free', 'plus', 'pro', 'ultra5x', 'ultra20x'].map((pid) => {
-              const lbl = pid === 'free' ? 'Free' : pid === 'plus' ? 'Plus' : pid === 'pro' ? 'Pro' : pid === 'ultra5x' ? 'Ultra 5x' : 'Ultra 20x';
+            ${['free', 'plus', 'pro', 'ultra', 'enterprise'].map((pid) => {
+              const lbl = pid === 'free' ? 'Free' : pid === 'plus' ? 'Plus' : pid === 'pro' ? 'Pro' : pid === 'ultra' ? 'Ultra' : 'Enterprise';
               return `<button class="seg-btn ${q.plan.id === pid ? 'active' : ''}" data-qplan="${pid}">${lbl}</button>`;
             }).join('')}
           </div>
@@ -1671,17 +2018,17 @@ export function mountDashboard(root, bridge) {
                     <div class="quota-pct">${moneyPrimary(w5.usedUsd, vndRate)}</div>
                   </div>
                   <div class="num">
-                    <div style="font-weight:600;">${(w5.pct || 0).toFixed(1)}% <span class="subtle" style="font-weight:400;">/ ${moneyPrimary(w5.limitUsd, vndRate)}</span></div>
+                    <div style="font-weight:600;">${w5.pct != null ? `${w5.pct.toFixed(1)}% <span class="subtle" style="font-weight:400;">· ${state.lang === 'vi' ? `còn ${rem5.toFixed(0)}%` : `${rem5.toFixed(0)}% left`}</span>` : '—'}</div>
                     <div class="subtle" style="font-size:11px;">${moneySecondary(w5.usedUsd, vndRate)} · ${statusLabel(w5.status)}</div>
                   </div>
                 </div>
-                <div class="track wide"><div class="fill ${(w5.pct || 0) >= 75 ? 'accent' : 'navy'}" style="width:${Math.min(100, w5.pct || 0).toFixed(1)}%"></div></div>
+                <div class="track wide"><div class="fill ${(w5.pct || 0) >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, w5.pct || 0).toFixed(1)}%"></div></div>
                 <div class="quota-foot">
                   <span>${w5.nextReleaseInMinutes != null
                     ? (state.lang === 'vi'
-                        ? `Mốc cũ nhất nhả sau <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}</strong> (+${moneyPrimary(w5.releasingNextHourUsd, vndRate)} trong 1h tới)`
-                        : `Oldest block clears in <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'en')}</strong> (+${moneyPrimary(w5.releasingNextHourUsd, vndRate)} next 1h)`)
-                    : (state.lang === 'vi' ? 'Chưa có lượt gọi nào trong 5 giờ qua.' : 'No steps in the last 5 hours.')}</span>
+                        ? `Làm mới sau <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}</strong>`
+                        : `Resets in <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'en')}</strong>`)
+                    : (state.lang === 'vi' ? 'Đầy hạn mức (100%).' : 'Full capacity (100%).')}</span>
                   <span class="subtle tabular">${w5.steps} ${t.stepsUnit}</span>
                 </div>
               </div>
@@ -1694,15 +2041,15 @@ export function mountDashboard(root, bridge) {
                   <div class="quota-pct">${moneyPrimary(w7.usedUsd, vndRate)}</div>
                 </div>
                 <div class="num">
-                  <div style="font-weight:600;">${(w7.pct || 0).toFixed(1)}% <span class="subtle" style="font-weight:400;">/ ${moneyPrimary(w7.limitUsd, vndRate)}</span></div>
+                  <div style="font-weight:600;">${w7.pct != null ? `${w7.pct.toFixed(1)}% <span class="subtle" style="font-weight:400;">· ${state.lang === 'vi' ? `còn ${rem7.toFixed(0)}%` : `${rem7.toFixed(0)}% left`}</span>` : '—'}</div>
                   <div class="subtle" style="font-size:11px;">${moneySecondary(w7.usedUsd, vndRate)} · ${statusLabel(w7.status)}</div>
                 </div>
               </div>
-              <div class="track wide"><div class="fill accent" style="width:${Math.min(100, w7.pct || 0).toFixed(1)}%"></div></div>
+              <div class="track wide"><div class="fill ${(w7.pct || 0) >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, w7.pct || 0).toFixed(1)}%"></div></div>
               <div class="quota-foot">
                 <span>${state.lang === 'vi'
-                  ? `Mức tham chiếu: <strong>${moneyPrimary(w7.safeDailyUsd, vndRate)}/ngày</strong> · Thực tế: ${moneyPrimary(w7.avgDailyUsd, vndRate)}/ngày`
-                  : `Ref pace: <strong>${moneyPrimary(w7.safeDailyUsd, vndRate)}/day</strong> · Actual: ${moneyPrimary(w7.avgDailyUsd, vndRate)}/day`}</span>
+                  ? `Thực tế trung bình: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/ngày</strong>`
+                  : `Avg pace: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/day</strong>`}</span>
                 <span class="subtle tabular">${w7.sessions} ${t.sessionsUnit}</span>
               </div>
             </div>
@@ -1736,8 +2083,12 @@ export function mountDashboard(root, bridge) {
           <div class="callout" style="margin-bottom:0;">
             ${ICONS.info}
             <span>${state.lang === 'vi'
-              ? 'Số tiền & token đo chính xác 100% từ log sử dụng trên máy bạn (và tự bắt lỗi chạm giới hạn 429 nếu có). Antigravity hiện chưa mở local API trả về % quota gốc từ máy chủ Google — xem % server trực tiếp bằng lệnh /usage trong agy hoặc mục Settings của Antigravity.'
-              : 'Spend & tokens are measured 100% from local transcripts (with automatic 429 limit detection). Antigravity does not yet expose a local API for server-side % quota — check /usage in agy or Antigravity Settings for server-side balance.'}</span>
+              ? (isLiveAg
+                  ? 'Phần trăm quota & thời gian làm mới được đồng bộ trực tiếp từ máy chủ Antigravity, tách biệt hoàn toàn với chi phí token quy đổi API.'
+                  : 'Số tiền & token đo chính xác 100% từ log sử dụng trên máy bạn.')
+              : (isLiveAg
+                  ? 'Quota percentages & reset timers are synced directly from Antigravity, kept separate from API-equivalent token spend.'
+                  : 'Spend & tokens are measured 100% from local transcripts.')}</span>
           </div>
         </div>
       </div>
@@ -1912,11 +2263,11 @@ export function mountDashboard(root, bridge) {
             <tr>
               <th>${t.colProject}</th>
               <th class="num">${t.colSessions}</th>
-              <th>${t.colPrimaryModel}</th>
+              <th class="col-hide-sm">${t.colPrimaryModel}</th>
               <th class="num">${t.colTokens}</th>
               <th class="num">${t.colCost}</th>
               <th class="num">${t.colShare}</th>
-              <th class="num">${t.colLastActive}</th>
+              <th class="num col-hide-sm">${t.colLastActive}</th>
             </tr>
           </thead>
           <tbody>
@@ -1935,7 +2286,7 @@ export function mountDashboard(root, bridge) {
                     ${p.folderPath ? `<div class="subtle mono" style="font-size:11px;padding-left:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.folderPath)}</div>` : ''}
                   </td>
                   <td class="num muted">${esc(sessLbl)}</td>
-                  <td class="muted">${esc(p.primaryModelLabel)}</td>
+                  <td class="muted col-hide-sm">${esc(p.primaryModelLabel)}</td>
                   <td class="num muted">${fmtTok(p.totalTokens)}</td>
                   <td class="num">
                     <div style="font-weight:600;">${moneyPrimary(p.totalCostUsd, vndRate)}</div>
@@ -1947,7 +2298,7 @@ export function mountDashboard(root, bridge) {
                       <span style="min-width:38px;">${(p.costSharePct || 0).toFixed(1)}%</span>
                     </span>
                   </td>
-                  <td class="num subtle" style="font-size:11.5px;">${timeAgo(p.lastActiveAt, state.lang)}</td>
+                  <td class="num subtle col-hide-sm" style="font-size:11.5px;">${timeAgo(p.lastActiveAt, state.lang)}</td>
                 </tr>
               `;
             }).join('')}
@@ -2041,19 +2392,19 @@ export function mountDashboard(root, bridge) {
               <button class="btn icon-only" id="btn-close-detail" aria-label="Close">${ICONS.x}</button>
             </div>
           </div>
-          <div class="table-scroll" style="max-height:260px;overflow-y:auto;">
+          <div class="table-scroll sticky-head" style="max-height:260px;overflow-y:auto;">
             <table>
               <thead>
-                <tr><th>#</th><th>Type</th><th>Model</th><th class="num">Input</th><th class="num">Cache</th><th class="num">Output</th><th class="num">${t.colCost}</th></tr>
+                <tr><th>#</th><th class="col-hide-sm">Type</th><th>Model</th><th class="num">Input</th><th class="num col-hide-sm">Cache</th><th class="num">Output</th><th class="num">${t.colCost}</th></tr>
               </thead>
               <tbody>
                 ${(d.steps || []).slice().reverse().slice(0, 60).map((st) => `
                   <tr>
                     <td class="mono muted">${st.stepIndex}</td>
-                    <td><span class="tag">${st.type === 'CHECKPOINT' ? 'COMPACT' : 'STEP'}</span></td>
+                    <td class="col-hide-sm"><span class="tag">${st.type === 'CHECKPOINT' ? 'COMPACT' : 'STEP'}</span></td>
                     <td class="mono">${esc(st.model)}${st.longContextTierApplied ? ' <span class="tag">&gt;200K</span>' : ''}</td>
                     <td class="num muted">${fmtTok(st.inputTokens)}</td>
-                    <td class="num muted">${fmtTok(st.cacheReadTokens)}</td>
+                    <td class="num muted col-hide-sm">${fmtTok(st.cacheReadTokens)}</td>
                     <td class="num muted">${fmtTok(st.outputTokens)}</td>
                     <td class="num" style="font-weight:600;">${moneyPrimary(st.totalCostUsd, vndRate)}</td>
                   </tr>
@@ -2071,9 +2422,9 @@ export function mountDashboard(root, bridge) {
               <tr>
                 <th>${state.lang === 'vi' ? 'Phiên' : 'Session'}</th>
                 ${state.project === 'all' ? `<th>${t.colProject}</th>` : ''}
-                <th>Surface</th>
+                <th class="col-hide-sm">Surface</th>
                 <th>Model</th>
-                <th class="num">${t.colSteps}</th>
+                <th class="num col-hide-sm">${t.colSteps}</th>
                 <th class="num">${t.colTokens}</th>
                 <th class="num">${t.colCost}</th>
               </tr>
@@ -2089,9 +2440,9 @@ export function mountDashboard(root, bridge) {
                     <div class="subtle mono" style="font-size:11px;">${esc(x.conversationId.slice(0, 8))}${x.parentConversationId ? ' · parent ' + esc(x.parentConversationId.slice(0, 8)) : ''} · ${timeAgo(x.updatedAt, state.lang)}</div>
                   </td>
                   ${state.project === 'all' ? `<td><span class="tag">${esc(x.projectName || 'Outside')}</span></td>` : ''}
-                  <td><span class="tag">${esc(x.surface === 'antigravity-ide' ? 'IDE' : x.surface === 'antigravity-cli' ? 'CLI' : 'App')}</span></td>
+                  <td class="col-hide-sm"><span class="tag">${esc(x.surface === 'antigravity-ide' ? 'IDE' : x.surface === 'antigravity-cli' ? 'CLI' : 'App')}</span></td>
                   <td class="muted">${esc(x.primaryModelLabel)}</td>
-                  <td class="num muted">${x.stepCount}</td>
+                  <td class="num muted col-hide-sm">${x.stepCount}</td>
                   <td class="num muted">${fmtTok(x.totalTokens)}</td>
                   <td class="num">
                     <div style="font-weight:600;">${moneyPrimary(x.totalCostUsd, vndRate)}</div>
@@ -2138,7 +2489,7 @@ export function mountDashboard(root, bridge) {
               <div class="field"><label>Output + Thinking tokens</label><input class="input mono" type="number" id="calc-out" min="0" step="500" value="${state.calcOut}"/></div>
             </div>
           ` : `
-            <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+            <div class="form-grid-2">
               <div class="field">
                 <label>Input (~${fmtTok(estTokensClient(state.calcTextIn))} tok)</label>
                 <textarea id="calc-text-in" placeholder="${state.lang === 'vi' ? 'Dán prompt hoặc mã nguồn...' : 'Paste prompt or source code...'}">${esc(state.calcTextIn)}</textarea>
@@ -2150,7 +2501,7 @@ export function mountDashboard(root, bridge) {
             </div>
           `}
           <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
-            <div class="field" style="min-width:220px;">
+            <div class="field" style="min-width:180px;flex:1 1 190px;max-width:300px;">
               <label>${t.baselineLabel}</label>
               ${renderGlassSelect({
                 id: 'calc-baseline',
@@ -2174,9 +2525,9 @@ export function mountDashboard(root, bridge) {
               <thead>
                 <tr>
                   <th>${t.colModel}</th>
-                  <th class="num">Input</th>
-                  <th class="num">Cache</th>
-                  <th class="num">Output</th>
+                  <th class="num col-hide-sm">Input</th>
+                  <th class="num col-hide-sm">Cache</th>
+                  <th class="num col-hide-sm">Output</th>
                   <th class="num">${t.colCost}</th>
                   <th class="num">vs Baseline</th>
                 </tr>
@@ -2193,9 +2544,9 @@ export function mountDashboard(root, bridge) {
                         ${idx === 0 ? `<span class="tag accent" style="margin-left:6px;">${t.lowest}</span>` : ''}
                         ${m.longContextTierApplied ? `<span class="tag" style="margin-left:5px;">&gt;200K</span>` : ''}
                       </td>
-                      <td class="num muted">${fmtUsd(m.inputCostUsd)}</td>
-                      <td class="num muted">${fmtUsd(m.cacheReadCostUsd)}</td>
-                      <td class="num muted">${fmtUsd(m.outputCostUsd)}</td>
+                      <td class="num muted col-hide-sm">${fmtUsd(m.inputCostUsd)}</td>
+                      <td class="num muted col-hide-sm">${fmtUsd(m.cacheReadCostUsd)}</td>
+                      <td class="num muted col-hide-sm">${fmtUsd(m.outputCostUsd)}</td>
                       <td class="num">
                         <div style="font-weight:600;">${moneyPrimary(m.totalCostUsd, vndRate)}</div>
                         <div class="subtle" style="font-size:11px;">${moneySecondary(m.totalCostUsd, vndRate)}</div>
@@ -2228,23 +2579,132 @@ export function mountDashboard(root, bridge) {
     const fxTime = st.fxFetchedAt ? timeAgo(st.fxFetchedAt, state.lang) : (st.fxUpdatedUtc || 'default');
 
     const planOptions = [
-      { value: 'free', label: 'Free ($0/mo)' },
-      { value: 'plus', label: 'Google AI Plus ($4.99/mo)' },
-      { value: 'pro', label: 'Google AI Pro ($19.99/mo)' },
-      { value: 'ultra5x', label: 'Google AI Ultra 5x ($99.99/mo)' },
-      { value: 'ultra20x', label: 'Google AI Ultra 20x ($199.99/mo)' },
-      { value: 'enterprise', label: 'Enterprise ($30/mo)' },
-      { value: 'api', label: 'Pay-as-you-go API' }
+      { value: 'free', label: 'Individual (Free)' },
+      { value: 'plus', label: 'Google AI Plus' },
+      { value: 'pro', label: 'Google AI Pro' },
+      { value: 'ultra', label: 'Google AI Ultra' },
+      { value: 'enterprise', label: 'Gemini Enterprise' },
+      { value: 'api', label: 'Direct Gemini API' }
     ];
 
+    const pet = state.pet || {};
+    const activeRosterId = PET_ROSTER_MAP[pet.skin] ? pet.skin : DEFAULT_PET_ID;
+    const activeSheetUrl = PET_SHEETS[activeRosterId] || PET_SHEETS[DEFAULT_PET_ID];
+    const poseLabels = state.lang === 'vi'
+      ? {
+          idle: 'Đứng chờ',
+          walk1: 'Chạy trái',
+          walk2: 'Chạy phải',
+          typing: 'Gõ phím',
+          peek: 'Ngó prompt',
+          thinking: 'Suy nghĩ',
+          working: 'Chạy tool',
+          happy: 'Cười tít mắt',
+          alert: 'Hoảng quota',
+          sleep: 'Ngủ khò',
+          butt: 'Chổng mông',
+          shy: 'Ngại ngùng'
+        }
+      : {
+          idle: 'Idle',
+          walk1: 'Run A',
+          walk2: 'Run B',
+          typing: 'Typing',
+          peek: 'Peek',
+          thinking: 'Thinking',
+          working: 'Working',
+          happy: 'Happy',
+          alert: 'Alert',
+          sleep: 'Sleep',
+          butt: 'Wiggle',
+          shy: 'Shy'
+        };
+
     return `
+      <div class="panel" id="pet-studio-panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${state.lang === 'vi' ? 'Shinnosuke — Bộ 4 Bot Cậu Bé Bút Chì (Antigravity App + IDE)' : 'Shinnosuke — 4 Crayon Shin-chan Bots (Antigravity App + IDE)'}</h2>
+            <div class="panel-sub">${state.lang === 'vi' ? 'Chạy gọn trong Antigravity (0 tốn token) · Bấm vào từng ô dáng bên dưới để xem thử trực tiếp.' : 'Runs cleanly inside Antigravity (0 token cost) · Click any pose below to preview live.'}</div>
+          </div>
+          <div class="studio-head-actions">
+            <span class="tag">${state.lang === 'vi' ? 'Thân mật' : 'Affinity'}: ${pet.affinity || 0}</span>
+            ${state.capabilities?.windowOverlaySupported !== false ? `
+            <div class="seg">
+              <button type="button" class="seg-btn ${pet.mode !== 'window' ? 'active' : ''}" id="btn-stop-ag-overlay" data-pet-mode="panel">${state.lang === 'vi' ? 'Trong Token Cost' : 'In Token Cost'}</button>
+              <button type="button" class="seg-btn ${pet.mode === 'window' ? 'active' : ''}" id="btn-start-ag-overlay" data-pet-mode="window">${ICONS.popout} ${state.lang === 'vi' ? 'Khắp Antigravity' : 'Across Antigravity'}</button>
+            </div>
+            ` : ''}
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="pet-roster-grid">
+            ${PET_ROSTER.map((c) => {
+              const isSelected = activeRosterId === c.id;
+              return `
+                <button type="button" class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}">
+                  <div class="pet-roster-top">
+                    <div class="pet-roster-thumb" style="background-color:${esc(c.chipBg)};background-image:url('${PET_SHEETS[c.id]}');background-position:0% 0%;"></div>
+                    <div class="pet-roster-meta">
+                      <div class="pet-roster-name-row">
+                        <strong>${esc(c.name)}</strong>
+                        ${isSelected ? `<span class="tag accent">${state.lang === 'vi' ? 'Đang chọn' : 'Active'}</span>` : ''}
+                      </div>
+                      <div class="pet-roster-theme">${esc(state.lang === 'vi' ? c.titleVi : c.titleEn)}</div>
+                    </div>
+                  </div>
+                  <div class="pet-roster-tagline">${esc(state.lang === 'vi' ? c.taglineVi : c.taglineEn)}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="pet-preview-strip">
+            ${PET_STATES.map((stName, i) => `
+              <button type="button" class="pet-pose-card" data-pet-preview="${esc(stName)}" title="${state.lang === 'vi' ? 'Bấm để xem thử hoạt ảnh này' : 'Click to preview this pose'}">
+                <div class="pet-pose-thumb" style="background-image:url('${activeSheetUrl}');background-position:${(i / (PET_STATES.length - 1)) * 100}% 0%;"></div>
+                <span class="pet-pose-name">${esc(poseLabels[stName] || stName)}</span>
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="accent-bar" style="margin-bottom:0;">
+            <div>
+              <div class="setting-title" style="font-size:12.5px;">${state.lang === 'vi' ? 'Hiển thị, chạy theo hook AI & kích thước Shinnosuke' : 'Companion visibility, AI hook motion & scale'}</div>
+              <div class="setting-desc">${state.lang === 'vi' ? 'Bật/tắt Shin trong Antigravity, bong bóng thoại dữ liệu thực, chạy khi AI đang thực thi tool hoặc phóng to nhỏ.' : 'Toggle Shin inside Antigravity, live-telemetry speech bubble, running while AI executes tools, or scale size.'}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <label class="check-inline">
+                <input class="ios-switch" type="checkbox" id="set-pet-enabled" ${pet.enabled ? 'checked' : ''}/>
+                ${state.lang === 'vi' ? 'Hiện chibi' : 'Show pet'}
+              </label>
+              <label class="check-inline">
+                <input class="ios-switch" type="checkbox" id="set-pet-bubble" ${pet.showBubble ? 'checked' : ''}/>
+                ${state.lang === 'vi' ? 'Bong bóng chat' : 'Speech bubble'}
+              </label>
+              <label class="check-inline">
+                <input class="ios-switch" type="checkbox" id="set-pet-roam" ${pet.roamEnabled !== false ? 'checked' : ''}/>
+                ${state.lang === 'vi' ? 'Chạy khi đợi AI' : 'Run while AI codes'}
+              </label>
+              <div style="display:inline-flex;align-items:center;gap:7px;min-width:130px;">
+                <input type="range" class="ios-range" id="rng-pet-scale" min="60" max="150" value="${Math.round((pet.scale || 1) * 100)}"/>
+                <strong class="tabular" id="val-pet-scale" style="font-size:11.5px;min-width:36px;">${Math.round((pet.scale || 1) * 100)}%</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="panel" id="bg-studio-panel">
         <div class="panel-head">
           <div>
             <h2 class="panel-title">${state.lang === 'vi' ? 'Tuỳ chỉnh nền & hiệu ứng Liquid Glass' : 'Background & Liquid Glass Customizer'}</h2>
             <div class="panel-sub">${state.lang === 'vi' ? 'Chọn bộ nền sẵn, tự pha màu gradient, hoặc tải ảnh nền riêng từ máy — đồng bộ tự động giữa App và IDE.' : 'Pick a preset, custom colors, or upload your own wallpaper — synced across App & IDE.'}</div>
           </div>
-          <span class="tag accent">${ICONS.palette} ${state.lang === 'vi' ? 'Tự tuỳ biến' : 'Customizable'}</span>
+          <div class="studio-head-actions">
+            <button type="button" class="btn" id="btn-reset-appearance">${state.lang === 'vi' ? 'Đặt lại mặc định' : 'Reset defaults'}</button>
+            <span class="tag accent">${ICONS.palette} ${state.lang === 'vi' ? 'Tự tuỳ biến' : 'Customizable'}</span>
+          </div>
         </div>
         <div class="panel-body">
           <div class="accent-bar">
@@ -2379,10 +2839,10 @@ export function mountDashboard(root, bridge) {
               <div class="setting-title">${t.planLabel}</div>
               <div class="setting-desc">${t.planHint}</div>
             </div>
-            <div style="min-width:220px;">
+            <div class="setting-select-wrap">
               ${renderGlassSelect({
                 id: 'set-plan',
-                value: st.subscriptionPlan || 'pro',
+                value: normalizePlanClient(st.subscriptionPlan),
                 options: planOptions
               })}
             </div>
@@ -2419,11 +2879,11 @@ export function mountDashboard(root, bridge) {
             <thead>
               <tr>
                 <th>Model</th>
-                <th>Provider</th>
+                <th class="col-hide-sm">Provider</th>
                 <th class="num">Input ($/1M)</th>
                 <th class="num">Cache ($/1M)</th>
                 <th class="num">Output ($/1M)</th>
-                <th>${state.lang === 'vi' ? 'Ghi chú' : 'Notes'}</th>
+                <th class="col-hide-sm">${state.lang === 'vi' ? 'Ghi chú' : 'Notes'}</th>
               </tr>
             </thead>
             <tbody>
@@ -2433,11 +2893,11 @@ export function mountDashboard(root, bridge) {
                     <div style="font-weight:500;">${esc(m.displayName)}</div>
                     <div class="subtle mono" style="font-size:11px;">${esc(m.id)}</div>
                   </td>
-                  <td class="muted">${esc(m.provider || '')}</td>
+                  <td class="muted col-hide-sm">${esc(m.provider || '')}</td>
                   <td class="num mono">$${Number(m.inputPer1M).toFixed(2)}</td>
                   <td class="num mono muted">$${Number(m.cacheReadPer1M).toFixed(3)}</td>
                   <td class="num mono">$${Number(m.outputPer1M).toFixed(2)}</td>
-                  <td class="muted" style="font-size:11.5px;">${esc(m.notes || '')}</td>
+                  <td class="muted col-hide-sm" style="font-size:11.5px;">${esc(m.notes || '')}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -2454,6 +2914,7 @@ export function mountDashboard(root, bridge) {
     const showFilters = state.tab === 'overview' || state.tab === 'projects' || state.tab === 'sessions';
     const projList = state.summary?.byProject || [];
     const tabChanged = lastRenderedTab !== state.tab;
+    const prevScrollY = !tabChanged && typeof window !== 'undefined' ? window.scrollY : 0;
     lastRenderedTab = state.tab;
 
     const projOptions = [{ value: 'all', label: t.allProjects }];
@@ -2491,11 +2952,11 @@ export function mountDashboard(root, bridge) {
                 <button class="seg-btn ${state.currency === 'VND' ? 'active' : ''}" data-curr="VND">VND</button>
                 <button class="seg-btn ${state.currency === 'USD' ? 'active' : ''}" data-curr="USD">USD</button>
               </div>
-              <span class="brand-sep">/</span>
               <div class="seg">
                 <button class="seg-btn ${state.lang === 'vi' ? 'active' : ''}" data-lang="vi">VI</button>
                 <button class="seg-btn ${state.lang === 'en' ? 'active' : ''}" data-lang="en">EN</button>
               </div>
+              <button class="btn icon-only ${state.pet.enabled ? 'active-studio' : ''}" id="btn-pet-toggle" title="${state.lang === 'vi' ? 'Bật / Ẩn bot Chibi đồng hành' : 'Toggle Chibi Companion'}">${ICONS.sparkles}</button>
               <button class="btn icon-only ${state.studioOpen ? 'active-studio' : ''}" id="btn-open-bg" title="${state.lang === 'vi' ? 'Studio Giao diện (Màu nút & Nền)' : 'Live Appearance Studio'}">${ICONS.palette}</button>
             </div>
           </div>
@@ -2539,6 +3000,10 @@ export function mountDashboard(root, bridge) {
     animateBarsNext = false;
     positionTabIndicator();
     bindEvents();
+    syncPetWidget();
+    if (!tabChanged && prevScrollY > 0 && typeof window !== 'undefined') {
+      window.scrollTo(0, prevScrollY);
+    }
   }
 
   function bindEvents() {
@@ -2625,6 +3090,13 @@ export function mountDashboard(root, bridge) {
       });
     }
 
+    const btnPetToggle = root.querySelector('#btn-pet-toggle');
+    if (btnPetToggle) {
+      btnPetToggle.addEventListener('click', () => {
+        setPetEnabled(!state.pet.enabled);
+      });
+    }
+
     const btnOpenBg = root.querySelector('#btn-open-bg');
     if (btnOpenBg) {
       btnOpenBg.addEventListener('click', (e) => {
@@ -2668,6 +3140,24 @@ export function mountDashboard(root, bridge) {
         captureTabRect();
         state.tab = 'quota';
         render();
+      });
+    }
+
+    const btnRefreshAgQuota = root.querySelector('#btn-refresh-ag-quota');
+    if (btnRefreshAgQuota) {
+      btnRefreshAgQuota.addEventListener('click', async () => {
+        state.quotaRefreshing = true;
+        render();
+        try {
+          state.quota = await bridge.callTool('get_quota_status', { refresh: true });
+          syncPetWidget();
+          showToast(state.lang === 'vi' ? 'Đã đồng bộ % quota mới nhất từ Antigravity.' : 'Synced latest quota from Antigravity.');
+        } catch (err) {
+          showToast('Error: ' + (err?.message || err));
+        } finally {
+          state.quotaRefreshing = false;
+          render();
+        }
       });
     }
 
@@ -2779,7 +3269,20 @@ export function mountDashboard(root, bridge) {
     if (btnRefresh) btnRefresh.addEventListener('click', refreshSummary);
 
     const chkVar = root.querySelector('#chk-variant');
-    if (chkVar) chkVar.addEventListener('change', () => { state.groupByVariant = chkVar.checked; render(); });
+    if (chkVar) {
+      chkVar.addEventListener('change', () => {
+        state.groupByVariant = chkVar.checked;
+        try { localStorage.setItem('ag-token-cost-effort-split', state.groupByVariant ? '1' : '0'); } catch {}
+        const tbody = root.querySelector('#model-dist-tbody');
+        if (tbody && state.summary) {
+          const vndRate = state.summary.settings?.vndPerUsd || state.catalog?.settings?.vndPerUsd || 26075;
+          const rows = state.groupByVariant ? (state.summary.byRawModel || []) : (state.summary.byModel || []);
+          tbody.innerHTML = renderModelDistRowsHtml(rows, vndRate, COPY[state.lang], state.groupByVariant);
+        } else {
+          render();
+        }
+      });
+    }
 
     root.querySelector('#kpi-spend')?.addEventListener('click', () => {
       if (state.project === 'all') {
@@ -2818,11 +3321,11 @@ export function mountDashboard(root, bridge) {
       }
     }
 
-    // Hover tooltip on Daily Spend 3D glass bars
+    // Hover tooltip on responsive HTML/CSS Daily Spend glass bars
     const chartBox = root.querySelector('#daily-chart-box');
     const tipEl = root.querySelector('#chart-tip');
     if (chartBox && tipEl) {
-      chartBox.querySelectorAll('.chart-bar').forEach((bar) => {
+      chartBox.querySelectorAll('.bchart-col').forEach((bar) => {
         bar.addEventListener('mouseenter', () => {
           const day = bar.getAttribute('data-tip-day');
           const pri = bar.getAttribute('data-tip-pri');
@@ -2899,7 +3402,55 @@ export function mountDashboard(root, bridge) {
     const btnCalc = root.querySelector('#btn-calc');
     if (btnCalc) btnCalc.addEventListener('click', () => { syncCalc(); runCompare(); });
 
+    // Chibi Companion Studio events (4-bot Shinnosuke Roster + 1-click Panel/Window mode + 12-pose live preview)
+    root.querySelector('#btn-start-ag-overlay')?.addEventListener('click', startAntigravityOverlay);
+    root.querySelector('#btn-stop-ag-overlay')?.addEventListener('click', stopAntigravityOverlayAndDock);
+    root.querySelectorAll('[data-pet-preview]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const poseName = btn.getAttribute('data-pet-preview');
+        if (!state.pet.enabled) {
+          showToast(state.lang === 'vi' ? 'Bật "Hiện Shin Chibi" bên dưới để xem thử hoạt ảnh trực tiếp.' : 'Turn on "Show Shin Chibi" below to preview poses live.');
+          return;
+        }
+        if (state.pet.mode === 'window') {
+          await bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+          await bridge.callTool('control_ag_overlay', { action: 'preview', pose: poseName, durationMs: 5000 }).catch(() => {});
+        } else {
+          petWidget.previewPose(poseName, 5000);
+        }
+      });
+    });
+    root.querySelector('#set-pet-enabled')?.addEventListener('change', (e) => {
+      setPetEnabled(e.target.checked);
+    });
+    root.querySelector('#set-pet-bubble')?.addEventListener('change', (e) => {
+      persistPet({ showBubble: Boolean(e.target.checked) }, true);
+    });
+    root.querySelector('#set-pet-roam')?.addEventListener('change', (e) => {
+      persistPet({ roamEnabled: Boolean(e.target.checked) }, true);
+    });
+    const rngPetScale = root.querySelector('#rng-pet-scale');
+    if (rngPetScale) {
+      rngPetScale.addEventListener('input', () => {
+        const pct = Number(rngPetScale.value);
+        const lb = root.querySelector('#val-pet-scale');
+        if (lb) lb.textContent = `${pct}%`;
+        persistPet({ scale: pct / 100 }, false);
+      });
+    }
+    root.querySelectorAll('[data-pet-skin]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sk = btn.getAttribute('data-pet-skin');
+        await persistPet({ skin: sk }, true);
+        if (state.pet.enabled && state.pet.mode === 'window') {
+          bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+        }
+        render();
+      });
+    });
+
     // Settings panel Appearance Studio events (accent color, text tone, backdrop, sliders)
+    root.querySelector('#btn-reset-appearance')?.addEventListener('click', resetAppearanceToDefault);
     root.querySelectorAll('[data-accent-hex]').forEach((orb) => {
       orb.addEventListener('click', () => {
         const hex = orb.getAttribute('data-accent-hex');
@@ -3064,6 +3615,17 @@ export function mountDashboard(root, bridge) {
     const chkLeg = root.querySelector('#set-legacy-default');
     if (chkLeg) chkLeg.addEventListener('change', () => savePrefsAuto({ includeLegacyEstimated: Boolean(chkLeg.checked) }));
   }
+
+  // Typing reaction strictly scoped to the Prompt Optimizer textarea (#opt-input) — never on search/number fields!
+  const handleUiTyping = (e) => {
+    const target = e.target;
+    if (!target || target.id !== 'opt-input') return;
+    petWidget.notifyTyping({
+      text: target.value || '',
+      modelId: state.optModel
+    });
+  };
+  document.addEventListener('input', handleUiTyping);
 
   applyAppearanceToDom();
   render();

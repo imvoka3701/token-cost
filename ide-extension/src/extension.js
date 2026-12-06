@@ -9,6 +9,11 @@ const {
   refreshLiveFxRate,
   loadWallpaper,
   saveWallpaper,
+  getLivePetState,
+  getPlatformCapabilities,
+  launchAntigravityOverlay,
+  stopAntigravityOverlay,
+  triggerOverlayPreview,
   compareModels,
   estimateTokensFromText,
   getPricingConfigPath,
@@ -17,6 +22,7 @@ const {
   getUsageSummary,
   getConversationCost,
   getQuotaStatus,
+  refreshLiveAntigravityUsage,
   updateQuotaCalibration,
   analyzeAndOptimizePrompt,
   formatUsd,
@@ -51,11 +57,21 @@ function buildTooltip(today, month, latest, projectInfo, projectSummary, quota) 
 
   if (quota) {
     md.appendMarkdown(`**Quota (${quota.plan.label})**\n`);
-    if (quota.window5h.enabled) {
-      const rel = quota.window5h.nextReleaseInMinutes != null ? ` · relief in ${quota.window5h.nextReleaseInMinutes}m` : '';
-      md.appendMarkdown(`- 5h Rolling: **${quota.window5h.pct.toFixed(0)}%** (${formatUsd(quota.window5h.usedUsd)} / ${formatUsd(quota.window5h.limitUsd)})${rel}\n`);
+    if (quota.window5h.enabled && quota.window5h.pct != null) {
+      const rel = quota.window5h.nextReleaseInMinutes != null ? ` · resets in ${quota.window5h.nextReleaseInMinutes}m` : '';
+      const cap5 = quota.window5h.remainingPct != null
+        ? `${quota.window5h.remainingPct.toFixed(0)}% left`
+        : (quota.window5h.limitUsd != null ? `${formatUsd(quota.window5h.usedUsd)} / ${formatUsd(quota.window5h.limitUsd)}` : formatUsd(quota.window5h.usedUsd));
+      md.appendMarkdown(`- 5h Limit: **${quota.window5h.pct.toFixed(0)}% used** (${cap5})${rel}\n`);
     }
-    md.appendMarkdown(`- Weekly (7d): **${quota.window7d.pct.toFixed(0)}%** (${formatUsd(quota.window7d.usedUsd)} / ${formatUsd(quota.window7d.limitUsd)})\n\n`);
+    if (quota.window7d.pct != null) {
+      const cap7 = quota.window7d.remainingPct != null
+        ? `${quota.window7d.remainingPct.toFixed(0)}% left`
+        : (quota.window7d.limitUsd != null ? `${formatUsd(quota.window7d.usedUsd)} / ${formatUsd(quota.window7d.limitUsd)}` : formatUsd(quota.window7d.usedUsd));
+      md.appendMarkdown(`- Weekly (7d): **${quota.window7d.pct.toFixed(0)}% used** (${cap7})\n\n`);
+    } else {
+      md.appendMarkdown(`- Weekly (7d): **${formatUsd(quota.window7d.usedUsd)}**\n\n`);
+    }
   }
 
   if (projectInfo && projectSummary) {
@@ -109,8 +125,9 @@ function updateStatusBar() {
     const warnIcon = quota.overallStatus === 'critical' || quota.overallStatus === 'exceeded' ? '$(warning)' : '$(graph-line)';
 
     if (period === 'quota') {
-      const q5 = quota.window5h.enabled ? `5h ${quota.window5h.pct.toFixed(0)}% · ` : '';
-      statusBarItem.text = `${warnIcon} ${quota.plan.label}: ${q5}7d ${quota.window7d.pct.toFixed(0)}%`;
+      const q5 = quota.window5h.enabled && quota.window5h.pct != null ? `5h ${quota.window5h.pct.toFixed(0)}% · ` : '';
+      const q7 = quota.window7d.pct != null ? `7d ${quota.window7d.pct.toFixed(0)}%` : `7d ${formatUsd(quota.window7d.usedUsd)}`;
+      statusBarItem.text = `${warnIcon} ${quota.plan.label}: ${q5}${q7}`;
       statusBarItem.tooltip = buildTooltip(today, month, latest, openProj, projectSummary, quota);
       statusBarItem.show();
       return;
@@ -139,7 +156,9 @@ function updateStatusBar() {
     }
 
     const vndPart = showVnd ? ` (${formatCompactVnd(vnd)})` : '';
-    const qChip = quota.window5h.enabled ? ` · 5h ${quota.window5h.pct.toFixed(0)}%` : ` · 7d ${quota.window7d.pct.toFixed(0)}%`;
+    const qChip = quota.window5h.enabled && quota.window5h.pct != null
+      ? ` · 5h ${quota.window5h.pct.toFixed(0)}%`
+      : (quota.window7d.pct != null ? ` · 7d ${quota.window7d.pct.toFixed(0)}%` : '');
     statusBarItem.text = `${warnIcon} ${label}: ${formatUsd(usd)}${vndPart}${qChip}`;
     statusBarItem.tooltip = buildTooltip(today, month, latest, openProj, projectSummary, quota);
     statusBarItem.show();
@@ -170,14 +189,29 @@ function buildInitialPayload(initialTab = 'overview') {
   const today = getUsageSummary({ days: 1, surface: 'all', project: initialProject, limitSessions: 10 });
   const activeSession = getConversationCost({ includeSteps: false });
   const quota = getQuotaStatus({ summary30d: summary });
+  const petState = getLivePetState({ includeQuota: false });
+  petState.quotaSource = quota.quotaSource;
+  petState.reset5hMinutes = quota.window5h?.nextReleaseInMinutes ?? null;
+  petState.quota5hPct = quota.window5h.enabled && quota.window5h.pct != null ? Number(quota.window5h.pct.toFixed(1)) : null;
+  petState.quota7dPct = quota.window7d.pct != null ? Number(quota.window7d.pct.toFixed(1)) : null;
+  petState.quota5hRemainingPct = quota.window5h.enabled && quota.window5h.remainingPct != null ? Number(quota.window5h.remainingPct.toFixed(1)) : null;
+  petState.quota7dRemainingPct = quota.window7d.remainingPct != null ? Number(quota.window7d.remainingPct.toFixed(1)) : null;
+  petState.minRemainingPct = quota.minRemainingPct != null ? Number(quota.minRemainingPct.toFixed(1)) : null;
+  petState.quotaLow30 = Boolean(quota.isLowQuota30);
+  petState.planLabel = quota.plan.label;
+  if (petState.promptPeek && (petState.state === 'alert' || petState.quotaLow30)) {
+    petState.promptPeek.bubbleKind = 'jagged';
+  }
   const catalog = loadPricingConfig();
   return {
     initialTab,
     detectedProjectId: openProj ? openProj.id : null,
+    capabilities: getPlatformCapabilities(),
     summary,
     todayTotals: today.totals,
     activeSession,
     quota,
+    petState,
     catalog: {
       models: Object.values(catalog.models),
       settings: catalog.settings,
@@ -252,6 +286,7 @@ async function handleWebviewToolCall(name, args = {}) {
       };
     }
     case 'get_quota_status':
+      await refreshLiveAntigravityUsage({ force: Boolean(args.refresh) }).catch(() => {});
       return getQuotaStatus({ plan: args.plan || null });
     case 'calibrate_quota': {
       const q = updateQuotaCalibration(args);
@@ -272,6 +307,26 @@ async function handleWebviewToolCall(name, args = {}) {
         configPath: cfg.configPath
       };
     }
+    case 'get_live_stamp': {
+      const pet = getLivePetState({ includeQuota: false });
+      const catalog = loadPricingConfig();
+      return {
+        liveMtime: pet.liveMtime,
+        liveSteps: pet.todaySteps,
+        liveAt: pet.liveAt,
+        transcriptMtime: pet.transcriptMtime,
+        petState: pet,
+        pet: catalog.settings.pet
+      };
+    }
+    case 'control_ag_overlay': {
+      const action = args.action === 'stop' ? 'stop' : (args.action === 'preview' ? 'preview' : 'start');
+      let res;
+      if (action === 'stop') res = stopAntigravityOverlay();
+      else if (action === 'preview') res = triggerOverlayPreview(args.pose, args.durationMs || 5000);
+      else res = launchAntigravityOverlay({ force: true });
+      return { action, ...res };
+    }
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
@@ -281,7 +336,10 @@ function wireWebviewMessages(webview, initialTab) {
   webview.onDidReceiveMessage(async (msg) => {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'ready') {
-      await refreshLiveFxRate({ force: false });
+      await Promise.all([
+        refreshLiveFxRate({ force: false }),
+        refreshLiveAntigravityUsage({ force: false }).catch(() => {})
+      ]);
       sendInitialPayload(webview, initialTab);
     } else if (msg.type === 'callTool') {
       try {
@@ -374,7 +432,7 @@ function setupWatchers() {
   if (fs.existsSync(configDir)) {
     try {
       const w = fs.watch(configDir, (ev, fname) => {
-        if (fname === 'token-cost-live.json' || fname === 'token-cost-pricing.json') {
+        if (fname === 'live.json' || fname === 'phase.json' || fname === 'pricing.json' || fname === 'ag-usage.json' || fname === 'overlay-intent.json' || fname === 'token-cost-live.json' || fname === 'token-cost-pricing.json') {
           scheduleRefresh();
         }
       });

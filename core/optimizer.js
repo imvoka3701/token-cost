@@ -4,19 +4,20 @@ const {
   loadPricingConfig,
   calculateStepCost,
   estimateTokensFromText,
-  resolveModel
+  resolveModel,
+  normalizePlanId
 } = require('./pricing');
 const { PLAN_PROFILES } = require('./quota');
 
 const FILLER_PREFIX_RE = /^(?:(?:chào|xin chào|hello|hi|hey|mày ơi|bạn ơi|anh ơi|em ơi|ad ơi|please|kindly|can you please|could you please|i want you to|tao muốn mày|mình muốn bạn|giúp mình|hãy giúp tôi|giúp tôi)\s*[,.!?:;-]*\s*)+/i;
 const FILE_ANCHOR_RE = /@[a-zA-Z0-9_.\-\/]+|(?:[a-zA-Z0-9_\-]+\/)+[a-zA-Z0-9_.\-]+|\b[a-zA-Z0-9_\-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|cpp|c|h|cs|php|rb|css|scss|html|json|md|sql|yaml|yml|vue|svelte)\b|`[^`]+`/;
-const BROAD_SCOPE_RE = /\b(toàn bộ|tất cả các file|cả dự án|cả repo|hết lỗi|tất cả lỗi|làm lại từ đầu|viết lại toàn bộ|entire codebase|whole project|all files|every file|fix all bugs|refactor everything|rewrite everything|audit everything)\b/i;
-const SUBAGENT_TRIGGER_RE = /\b(từng trang|mỗi trang|mở trình duyệt kiểm tra|spawn|subagent|nhiều agent|check all pages|verify every page|audit every|each page separately|run browser on)\b/i;
-const OUTPUT_GUARD_RE = /\b(ngắn gọn|không giải thích|chỉ trả về|chỉ sửa code|không lặp lại|diff|concise|brief|code only|no explanation|patch only|only output|tối đa \d+ dòng)\b/i;
+const BROAD_SCOPE_RE = /(?<![\p{L}\p{N}_])(?:toàn bộ|tất cả các file|cả dự án|cả repo|hết lỗi|tất cả lỗi|làm lại từ đầu|viết lại toàn bộ|entire codebase|whole project|all files|every file|fix all bugs|refactor everything|rewrite everything|audit everything)(?![\p{L}\p{N}_])/iu;
+const SUBAGENT_TRIGGER_RE = /(?<![\p{L}\p{N}_])(?:từng trang|mỗi trang|mở trình duyệt kiểm tra|spawn|subagent|nhiều agent|check all pages|verify every page|audit every|each page separately|run browser on)(?![\p{L}\p{N}_])/iu;
+const OUTPUT_GUARD_RE = /(?<![\p{L}\p{N}_])(?:ngắn gọn|không giải thích|chỉ trả về|chỉ sửa code|không lặp lại|diff|concise|brief|code only|no explanation|patch only|only output|tối đa \d+ dòng)(?![\p{L}\p{N}_])/iu;
 
-const DEEP_COMPLEX_RE = /\b(kiến trúc|architecture|race condition|deadlock|memory leak|security audit|bảo mật|exploit|kernel|syscall|compiler|concurrency|distributed|migration|schema redesign|performance bottleneck|tối ưu thuật toán|reverse engineer)\b/i;
-const SIMPLE_TASK_RE = /\b(đổi màu|đổi chữ|sửa text|đổi tên|rename|css|padding|margin|spacing|typo|comment|format|lint|sửa nhỏ|nút bấm|button|label|title|copy|dịch|translate|giải thích|explain|what is|là gì|tại sao|why does)\b/i;
-const FEATURE_TASK_RE = /\b(tạo|xây dựng|build|implement|thêm tính năng|add feature|crud|api|endpoint|component|dashboard|trang|page|form|modal|table|unit test|viết test|tích hợp|integrate)\b/i;
+const DEEP_COMPLEX_RE = /(?<![\p{L}\p{N}_])(?:kiến trúc|architecture|race condition|deadlock|memory leak|security audit|bảo mật|exploit|kernel|syscall|compiler|concurrency|distributed|migration|schema redesign|performance bottleneck|tối ưu thuật toán|reverse engineer)(?![\p{L}\p{N}_])/iu;
+const SIMPLE_TASK_RE = /(?<![\p{L}\p{N}_])(?:đổi màu|đổi chữ|sửa text|đổi tên|rename|css|padding|margin|spacing|typo|comment|format|lint|sửa nhỏ|nút bấm|button|label|title|copy|dịch|translate|giải thích|explain|what is|là gì|tại sao|why does)(?![\p{L}\p{N}_])/iu;
+const FEATURE_TASK_RE = /(?<![\p{L}\p{N}_])(?:tạo|xây dựng|build|implement|thêm tính năng|add feature|crud|api|endpoint|component|dashboard|trang|page|form|modal|table|unit test|viết test|tích hợp|integrate)(?![\p{L}\p{N}_])/iu;
 
 function classifyTask(prompt) {
   const s = String(prompt || '').trim();
@@ -24,7 +25,7 @@ function classifyTask(prompt) {
   if (DEEP_COMPLEX_RE.test(s)) return 'deep_complex';
   if (SIMPLE_TASK_RE.test(s) && !FEATURE_TASK_RE.test(s)) return 'simple_edit';
   if (FEATURE_TASK_RE.test(s)) return 'feature_impl';
-  if (s.length < 120 && /\?|tại sao|như thế nào|how |what |why /i.test(s)) return 'qa_explain';
+  if (s.length < 120 && /(?:\?|(?<![\p{L}\p{N}_])(?:tại sao|như thế nào|how|what|why)(?![\p{L}\p{N}_]))/iu.test(s)) return 'qa_explain';
   return 'general_code';
 }
 
@@ -152,7 +153,7 @@ function analyzeAndOptimizePrompt({
 } = {}) {
   const catalog = loadPricingConfig(configPath);
   const vndRate = Number(catalog.settings?.vndPerUsd) || 26075;
-  const planId = plan || catalog.settings?.subscriptionPlan || 'pro';
+  const planId = normalizePlanId(plan || catalog.settings?.subscriptionPlan || 'pro');
   const profile = PLAN_PROFILES[planId] || PLAN_PROFILES.pro;
   const raw = String(prompt || '').trim();
   const promptTokens = raw ? estimateTokensFromText(raw) : 0;

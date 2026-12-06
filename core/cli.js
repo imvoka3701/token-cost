@@ -16,6 +16,7 @@ const {
 const { getUsageSummary, getConversationCost } = require('./scanner');
 const { getQuotaStatus, updateQuotaCalibration } = require('./quota');
 const { analyzeAndOptimizePrompt } = require('./optimizer');
+const { getLivePetState } = require('./pet');
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -260,6 +261,12 @@ function main() {
       );
     }
     console.log('');
+    return;
+  }
+
+  if (cmd === 'pet-state') {
+    const st = getLivePetState({ plan: args.plan || null });
+    console.log(JSON.stringify(st, null, jsonMode ? 2 : 0));
     return;
   }
 

@@ -1,5 +1,5 @@
 # Antigravity Token Cost Tracker (IDE Extension)
 
-Live Status Bar token counter, USD/VND cost analytics dashboard, active-file/selection token cost estimator, and all-model pricing comparator for Antigravity IDE and VS Code.
+Live Status Bar token counter, real Antigravity `/usage` quota monitor, USD/VND cost analytics dashboard, active-file/selection token cost estimator, all-model pricing comparator, and Shinnosuke Chibi companion for Antigravity IDE and VS Code.
 
-Shares configuration (`~/.gemini/config/token-cost-pricing.json`) and live hook state (`~/.gemini/config/token-cost-live.json`) with the Antigravity `token-cost` plugin.
+Shares unified storage (`~/.gemini/plugin_data/token-cost/`) and live hook state (`phase.json`, `live.json`, `ag-usage.json`) with the native Antigravity `token-cost` plugin.

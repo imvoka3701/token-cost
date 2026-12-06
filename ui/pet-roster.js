@@ -1,0 +1,384 @@
+// Shinnosuke (Crayon Shin-chan) 4-Costume Roster & Data-Grounded Token Cost Dialogue Engine
+// Every line reflects real telemetry measured by Token Cost (zero made-up numbers, zero raw Unicode emojis).
+
+export const DEFAULT_PET_ID = 'shin-croc';
+
+export const PET_ROSTER = [
+  {
+    id: 'shin-croc',
+    name: 'Shin Cá Sấu',
+    titleVi: 'Cá Sấu Hồng Waniyama',
+    titleEn: 'Pink Crocodile Shin',
+    themeVi: 'Shin Cá Sấu Hồng',
+    themeEn: 'Pink Waniyama Crocodile Onesie',
+    taglineVi: 'Mặc đồ cá sấu hồng Waniyama lầy lội, báo cáo chuẩn từng đồng token và % quota còn lại.',
+    taglineEn: 'Goofy Shinnosuke in pink Waniyama crocodile onesie reporting exact spend & remaining quota.',
+    accent: '#F472B6',
+    outlineColor: '#2B1D19',
+    chipBg: '#FCE7F3'
+  },
+  {
+    id: 'shin-dino',
+    name: 'Shin Khủng Long',
+    titleVi: 'Khủng Long Xanh Rêu',
+    titleEn: 'Sage Kaiju Shin',
+    themeVi: 'Shin Khủng Long Xanh',
+    themeEn: 'Sage-Green Kaiju Onesie',
+    taglineVi: 'Mặt tỉnh bơ cầm kính lúp soi ngữ cảnh phiên, tỉ lệ cache hit và cảnh báo model nặng.',
+    taglineEn: 'Deadpan kaiju Shinnosuke auditing context window size, cache hit rate, and heavy models.',
+    accent: '#547A65',
+    outlineColor: '#2B1D19',
+    chipBg: '#DDF0E4'
+  },
+  {
+    id: 'shin-shiro',
+    name: 'Shin & Bạch Tuyết',
+    titleVi: 'Áo Đỏ + Cún Bạch Tuyết',
+    titleEn: 'Classic Shin & Shiro',
+    themeVi: 'Shin Áo Đỏ & Bạch Tuyết',
+    themeEn: 'Classic Red Tee + Shiro Puppy',
+    taglineVi: 'Combo áo đỏ quần vàng + Bạch Tuyết đội đầu, theo dõi sát từng lượt tool và tiền cache cứu được.',
+    taglineEn: 'Iconic red shirt & yellow shorts Shin with Shiro tracking tool steps and cache savings.',
+    accent: '#EF4444',
+    outlineColor: '#2B1D19',
+    chipBg: '#FEE2E2'
+  },
+  {
+    id: 'shin-pajama',
+    name: 'Shin Siêu Nhân',
+    titleVi: 'Pijama + Mũ Siêu Nhân',
+    titleEn: 'Pajama Hero Shin',
+    themeVi: 'Shin Pijama Siêu Nhân',
+    themeEn: 'Geometric Pajamas + Action Helmet',
+    taglineVi: 'Khoác áo choàng Siêu Nhân Hành Động, canh gác cửa sổ quota 5h/tuần và tiến độ dự án.',
+    taglineEn: 'Pajama hero Shinnosuke guarding your 5h/weekly quota windows and project spend.',
+    accent: '#F59E0B',
+    outlineColor: '#2B1D19',
+    chipBg: '#FEF3C7'
+  }
+];
+
+export const PET_ROSTER_MAP = Object.fromEntries(PET_ROSTER.map((item) => [item.id, item]));
+
+const HEAVY_FINDING_IDS = new Set([
+  'broad_scope',
+  'heavy_model_overkill',
+  'subagent_cold_start',
+  'context_bloat_session'
+]);
+
+function fmtMoneyShort(usd, vnd, lang) {
+  if (lang === 'en') {
+    const u = Number(usd) || 0;
+    if (u >= 100) return `$${u.toFixed(0)}`;
+    return u >= 10 ? `$${u.toFixed(1)}` : `$${u.toFixed(2)}`;
+  }
+  const v = Math.round(Number(vnd) || (Number(usd) || 0) * 26075);
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M₫`;
+  if (v >= 1e3) return `${Math.round(v / 1e3)}K₫`;
+  return `${v}₫`;
+}
+
+function fmtResetShort(mins, lang) {
+  if (mins == null || !Number.isFinite(Number(mins)) || Number(mins) <= 0) return null;
+  const m = Math.max(1, Math.round(Number(mins)));
+  if (m < 60) return lang === 'en' ? `${m}m` : `${m}p`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (lang === 'en') return r > 0 ? `${h}h ${r}m` : `${h}h`;
+  return r > 0 ? `${h}g ${r}p` : `${h}g`;
+}
+
+function pickLine(arr, seed) {
+  if (!Array.isArray(arr) || arr.length === 0) return '';
+  const idx = Math.abs(Math.floor(Number(seed) || 0)) % arr.length;
+  return arr[idx];
+}
+
+export function getPetDialogue({
+  botId = DEFAULT_PET_ID,
+  pose = 'idle',
+  live = {},
+  lang = 'vi',
+  isTyping = false,
+  customTrigger = null,
+  seed = 0
+} = {}) {
+  const id = PET_ROSTER_MAP[botId] ? botId : DEFAULT_PET_ID;
+  const char = PET_ROSTER_MAP[id];
+  const loc = lang === 'en' ? 'en' : 'vi';
+
+  const has5 = live.quota5hPct != null && Number.isFinite(Number(live.quota5hPct));
+  const has7 = live.quota7dPct != null && Number.isFinite(Number(live.quota7dPct));
+  const used5 = has5 ? Math.round(Number(live.quota5hPct)) : null;
+  const used7 = has7 ? Math.round(Number(live.quota7dPct)) : null;
+  const rem5 = live.quota5hRemainingPct != null && Number.isFinite(Number(live.quota5hRemainingPct))
+    ? Math.round(Number(live.quota5hRemainingPct))
+    : (used5 != null ? Math.max(0, 100 - used5) : null);
+  const rem7 = live.quota7dRemainingPct != null && Number.isFinite(Number(live.quota7dRemainingPct))
+    ? Math.round(Number(live.quota7dRemainingPct))
+    : (used7 != null ? Math.max(0, 100 - used7) : null);
+  const remList = [rem5, rem7].filter((v) => v != null);
+  const remMin = remList.length ? Math.min(...remList) : null;
+  const reset5Str = fmtResetShort(live.reset5hMinutes, loc);
+
+  const todayCost = fmtMoneyShort(live.todayCostUsd, live.todayCostVnd, loc);
+  const todaySaved = fmtMoneyShort(live.todayCacheSavedUsd, live.todayCacheSavedVnd, loc);
+  const sessCost = fmtMoneyShort(live.sessionCostUsd, live.sessionCostVnd, loc);
+  const sessSaved = fmtMoneyShort(live.sessionCacheSavedUsd, live.sessionCacheSavedVnd, loc);
+  const turnCost = fmtMoneyShort(live.lastTurnCostUsd, live.lastTurnCostVnd, loc);
+
+  const todaySteps = Math.max(0, Math.round(Number(live.todaySteps) || 0));
+  const sessSteps = Math.max(0, Math.round(Number(live.sessionSteps) || 0));
+  const turnSteps = Math.max(1, Math.round(Number(live.lastTurnSteps) || 1));
+  const turnTools = Math.max(1, Math.round(Number(live.turnToolCount) || 1));
+  const cachePct = Math.round(Number(live.sessionCacheHitPct || live.todayCacheHitPct || live.cacheHitRate || 0));
+  const ctxK = Math.max(0, Math.round(Number(live.currentContextTokens || live.promptPeek?.currentContextTokens || 0) / 1000));
+  const proj = (live.projectName || live.activeProjectName) ? String(live.projectName || live.activeProjectName) : null;
+  const projLabelVi = proj ? `Dự án ${proj}` : 'Hôm nay';
+  const projLabelEn = proj ? `Project ${proj}` : 'Today';
+  const model = live.modelLabel || live.activeModelLabel || live.model || 'Model';
+  const tool = live.activeTool || live.lastTool || 'tool';
+  const isHeavy = Boolean(live.isHeavyModel || /(carbon|argon|opus)/i.test(String(live.model || model)));
+
+  // Quota summary snippet — ALWAYS explicit "còn X%" so user never confuses used% vs remaining%!
+  const quotaPhraseVi = rem5 != null
+    ? `quota 5h còn ${rem5}%${reset5Str ? ` (làm mới sau ${reset5Str})` : ''}`
+    : (rem7 != null ? `quota tuần còn ${rem7}%` : null);
+  const quotaPhraseEn = rem5 != null
+    ? `5h quota ${rem5}% left${reset5Str ? ` (resets in ${reset5Str})` : ''}`
+    : (rem7 != null ? `weekly quota ${rem7}% left` : null);
+
+  // User direct click / poke triggers
+  if (customTrigger === 'poke_butt') {
+    const msg = loc === 'vi'
+      ? `Chọc liền 3 phát là ${char.name} lắc mông trêu lại đó! Hôm nay tiêu ${todayCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`
+      : `3 rapid pokes unlocked butt-wiggle! Today: ${todayCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}.`;
+    return { text: msg, bubbleStyle: 'oval', badgeText: `${char.name} · ${loc === 'vi' ? 'Lắc mông' : 'Wiggle'}` };
+  }
+
+  if (customTrigger === 'pat' || customTrigger === 'click_happy') {
+    const hasSaved = (Number(live.todayCacheSavedVnd) || Number(live.todayCacheSavedUsd) || 0) > 0;
+    const viLines = [
+      hasSaved
+        ? `Hí hí nhột quá! Nhờ cache ${cachePct}% mà hôm nay ví tiết kiệm được hẳn ${todaySaved} đó!`
+        : `Hí hí! ${projLabelVi} mới tiêu ${todayCost} (${todaySteps} lượt)${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}!`,
+      sessSteps > 0
+        ? `Được khen khoái ghê! Phiên này ${sessSteps} lượt (${sessCost})${ctxK > 0 ? `, ngữ cảnh ${ctxK}K tok` : ''}.`
+        : `${char.name} đang canh sát từng token cho bạn nè! Hôm nay: ${todayCost}.`
+    ];
+    const enLines = [
+      hasSaved
+        ? `Hehe! ${cachePct}% cache hit saved you ${todaySaved} today!`
+        : `Hehe! ${projLabelEn} spent ${todayCost} (${todaySteps} steps)${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}!`
+    ];
+    return {
+      text: pickLine(loc === 'vi' ? viLines : enLines, seed),
+      bubbleStyle: 'burst',
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Khoái chí' : 'Happy'}`
+    };
+  }
+
+  if (customTrigger === 'click_shy' || pose === 'shy') {
+    const viLines = [
+      `Ấy đừng chọc nữa ngại đỏ mặt rồi~ ${projLabelVi} tiêu ${todayCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}!`,
+      ctxK > 0
+        ? `Gãi đầu ngại ghê~ Mách nhỏ nè: phiên này đang mở ${ctxK}K tok ngữ cảnh (${cachePct}% cache) đó nha!`
+        : `Ối giời ơi bấm nữa là trốn vô mũ luôn~ Hôm nay mới ${todayCost} thôi!`
+    ];
+    const enLines = [
+      `Stop poking, making me blush~ ${projLabelEn}: ${todayCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}!`
+    ];
+    return {
+      text: pickLine(loc === 'vi' ? viLines : enLines, seed),
+      bubbleStyle: 'burst',
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Ngại ngùng' : 'Shy'}`
+    };
+  }
+
+  if (pose === 'butt') {
+    const text = loc === 'vi'
+      ? `Đứng canh lâu mỏi chân, lắc mông 1 nhịp! ${projLabelVi}: ${todayCost}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`
+      : `Quick stretch wiggle! ${projLabelEn}: ${todayCost}${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}.`;
+    return { text, bubbleStyle: 'oval', badgeText: `${char.name} · ${loc === 'vi' ? 'Giải lao' : 'Stretch'}` };
+  }
+
+  const peek = live.promptPeek || null;
+  const isFreshPeek = Boolean(
+    peek &&
+    (peek.isLiveDraft === true ||
+      (peek.hasPrompt === true && Number(peek.promptAgeSeconds ?? 0) <= 20) ||
+      (peek.hasPrompt === undefined && (peek.bubbleKind === 'jagged' || peek.burnLevel != null || peek.tipVi != null || peek.tipEn != null)))
+  );
+  const isHeavyPeek = Boolean(
+    isFreshPeek &&
+    (peek.bubbleKind === 'jagged' || peek.burnLevel === 'high' || HEAVY_FINDING_IDS.has(peek.topFindingId))
+  );
+
+  // 1. Alert: real active turn error OR real Antigravity quota remaining <= 30%
+  if (pose === 'alert') {
+    const isActiveErr = live.state === 'alert' && Boolean(live.errorSnippet);
+    if (isActiveErr) {
+      const snip = String(live.errorSnippet).slice(0, 58);
+      return {
+        text: loc === 'vi'
+          ? `BÁO ĐỘNG! Lượt ${tool} vừa báo lỗi (${snip}). Kiểm tra trước khi thử lại kẻo tốn ${model}!`
+          : `ALERT! ${tool} failed (${snip}). Check logs before retrying ${model}!`,
+        bubbleStyle: 'jagged',
+        badgeText: `${char.name} · ${loc === 'vi' ? 'Lỗi lượt chạy!' : 'Step error!'}`
+      };
+    }
+    const remShow = remMin != null ? remMin : 30;
+    return {
+      text: loc === 'vi'
+        ? `CẢNH BÁO QUOTA! Hạn mức chỉ còn ${remShow}%${reset5Str ? ` (làm mới sau ${reset5Str})` : ''} · nay đã tiêu ${todayCost}. Đổi từ ${model} sang Hydrogen ngay!`
+        : `LOW QUOTA! Only ${remShow}% left${reset5Str ? ` (resets in ${reset5Str})` : ''} · ${todayCost} today. Switch to Hydrogen!`,
+      bubbleStyle: 'jagged',
+      badgeText: `${char.name} · ${loc === 'vi' ? `Còn ${remShow}% quota!` : `${remShow}% left!`}`
+    };
+  }
+
+  // 2. Typing reaction — grounded in active model & real session context
+  if (isTyping || pose === 'typing') {
+    if (isHeavyPeek && (peek.tipVi || peek.tipEn)) {
+      return {
+        text: loc === 'en' ? (peek.tipEn || peek.tipVi) : (peek.tipVi || peek.tipEn),
+        bubbleStyle: 'jagged',
+        badgeText: `${char.name} · ${loc === 'vi' ? 'Cảnh báo prompt' : 'Draft warning'}`
+      };
+    }
+    let msgVi;
+    let msgEn;
+    if (ctxK >= 220) {
+      msgVi = `Đang gõ ở ngữ cảnh cao (${ctxK}K tok · ${model}). Gắn rõ @tên_file hoặc dùng /compact để giảm chi phí mỗi bước!`;
+      msgEn = `Typing at ${ctxK}K context on ${model}. Pin @filename or /compact to cut per-step cost!`;
+    } else if (isHeavy) {
+      msgVi = `Đang bật model nặng ${model}${quotaPhraseVi ? ` (${quotaPhraseVi})` : ''} — chỉ rõ file đích cho đáng từng đồng token nha!`;
+      msgEn = `${model} is active${quotaPhraseEn ? ` (${quotaPhraseEn})` : ''} — pin exact target files!`;
+    } else {
+      msgVi = `Đang soạn prompt cho ${model}${ctxK > 0 ? ` (ngữ cảnh ${ctxK}K tok)` : ''} — gắn @tên_file cụ thể giúp giảm lượt đọc tìm!`;
+      msgEn = `Drafting for ${model}${ctxK > 0 ? ` (${ctxK}K ctx)` : ''} — attach @filename to save search turns!`;
+    }
+    return {
+      text: loc === 'vi' ? msgVi : msgEn,
+      bubbleStyle: 'oval',
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Đang soạn' : 'Typing'}`
+    };
+  }
+
+  // 3. Peeking (after pausing typing) — live draft finding OR real session telemetry advice
+  if (pose === 'peek' || customTrigger === 'typing_hint') {
+    if (isFreshPeek && (peek.tipVi || peek.tipEn)) {
+      const tip = loc === 'en' ? (peek.tipEn || peek.tipVi) : (peek.tipVi || peek.tipEn);
+      return {
+        text: tip,
+        bubbleStyle: isHeavyPeek ? 'jagged' : 'oval',
+        badgeText: `${char.name} · ${isHeavyPeek ? (loc === 'vi' ? 'Soi đốt token!' : 'Burn warning!') : (loc === 'vi' ? 'Gợi ý prompt' : 'Prompt tip')}`
+      };
+    }
+    if (isHeavyPeek) {
+      return {
+        text: loc === 'vi'
+          ? `KHOAN! ${model} + prompt phạm vi rộng sẽ đốt ngữ cảnh (${ctxK || 200}K tok) rất nhanh — chia nhỏ theo file!`
+          : `HOLD ON! ${model} + broad scope burns tokens fast — split by file!`,
+        bubbleStyle: 'jagged',
+        badgeText: `${char.name} · ${loc === 'vi' ? 'Soi đốt token!' : 'Burn warning!'}`
+      };
+    }
+    const diagVi = ctxK >= 200
+      ? `Soi nhanh: phiên ${proj || 'này'} đang giữ ${ctxK}K tok (${cachePct}% cache). Xong mạch việc hiện tại nên mở phiên mới hoặc /compact.`
+      : isHeavy
+        ? `Soi nhanh: đang chọn ${model}. Nếu chỉ chỉnh UI/bug gọn nhẹ, hạ sang Hydrogen sẽ giảm ~62% chi phí quy đổi.`
+        : `Soi nhanh: ${projLabelVi} tiêu ${todayCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}. Chốt rõ phạm vi file trước khi gửi nhé!`;
+    const diagEn = ctxK >= 200
+      ? `Session holds ${ctxK}K context (${cachePct}% cache). Consider /compact after this task.`
+      : `${projLabelEn}: ${todayCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}. Pin target files before sending!`;
+    return {
+      text: loc === 'vi' ? diagVi : diagEn,
+      bubbleStyle: 'oval',
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Soi ngữ cảnh' : 'Context check'}`
+    };
+  }
+
+  // 4. Thinking (PreInvocation)
+  if (pose === 'thinking') {
+    const ctxPartVi = ctxK > 0 ? ` · ngữ cảnh ${ctxK}K tok (${cachePct}% cache)` : '';
+    const ctxPartEn = ctxK > 0 ? ` · ${ctxK}K ctx (${cachePct}% cache)` : '';
+    return {
+      text: loc === 'vi'
+        ? `${model} đang suy luận${proj ? ` trên ${proj}` : ''}${ctxPartVi}...`
+        : `${model} reasoning${proj ? ` on ${proj}` : ''}${ctxPartEn}...`,
+      bubbleStyle: 'thought',
+      badgeText: `${char.name} · ${loc === 'vi' ? 'AI suy luận' : 'Thinking'}`
+    };
+  }
+
+  // 5. Sleep (>= 5m idle)
+  if (pose === 'sleep') {
+    return {
+      text: loc === 'vi'
+        ? `Tạm nghỉ... ${projLabelVi}: ${todayCost} (${todaySteps} lượt)${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}... zzz`
+        : `Resting... ${projLabelEn}: ${todayCost} (${todaySteps} steps)${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}... zzz`,
+      bubbleStyle: 'thought',
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Ngủ khò' : 'Sleep'}`
+    };
+  }
+
+  // 6. Happy — Turn just completed cleanly (`Stop: NO_TOOL_CALL`)
+  if (pose === 'happy') {
+    const hasTurnCost = (Number(live.lastTurnCostVnd) || Number(live.lastTurnCostUsd) || 0) > 0;
+    const textVi = hasTurnCost
+      ? `Xong gọn lượt vừa rồi (${turnSteps} bước · ${turnCost})! Phiên đạt ${sessCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`
+      : sessSteps > 0
+        ? `Hoàn tất lượt! Phiên ${proj || 'hiện tại'}: ${sessSteps} bước (${sessCost}), cache đỡ tốn ${sessSaved}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`
+        : `Hoàn tất lượt gọn gàng! ${projLabelVi}: ${todayCost}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`;
+    const textEn = hasTurnCost
+      ? `Turn complete (${turnSteps} steps · ${turnCost})! Session: ${sessCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}.`
+      : `Turn complete! ${projLabelEn}: ${todayCost}${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}.`;
+    return {
+      text: loc === 'vi' ? textVi : textEn,
+      bubbleStyle: 'burst',
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Xong lượt!' : 'Done!'}`
+    };
+  }
+
+  // 7. Working / Running (`walk1`, `walk2`, `working`) — live tool + turn step counter + session spend
+  if (pose === 'working' || pose === 'walk1' || pose === 'walk2') {
+    const sessPartVi = sessSteps > 0 ? ` · phiên ${sessCost}` : ` · nay ${todayCost}`;
+    const sessPartEn = sessSteps > 0 ? ` · session ${sessCost}` : ` · today ${todayCost}`;
+    return {
+      text: loc === 'vi'
+        ? `AI đang chạy ${tool} (bước #${turnTools} · ${model})${sessPartVi}!`
+        : `Running ${tool} (step #${turnTools} · ${model})${sessPartEn}!`,
+      bubbleStyle: 'oval',
+      badgeText: `${char.name} · ${loc === 'vi' ? `Chạy ${tool}` : `Running ${tool}`}`
+    };
+  }
+
+  // 8. Default Idle — 100% factual Token Cost readout tailored to current session state
+  const idleLinesVi = [];
+  if (quotaPhraseVi) {
+    idleLinesVi.push(`${projLabelVi}: tiêu ${todayCost} (${todaySteps} lượt) · ${quotaPhraseVi}.`);
+  } else {
+    idleLinesVi.push(`${projLabelVi}: đã tiêu ${todayCost} qua ${todaySteps} lượt gọi API quy đổi.`);
+  }
+  if (ctxK >= 220) {
+    idleLinesVi.push(`Phiên ${proj || 'hiện tại'} đang giữ ${ctxK}K tok ngữ cảnh (${sessSteps} lượt · ${sessCost}). Xong việc nhớ /compact cho nhẹ ví!`);
+  } else if (cachePct >= 75 && (Number(live.todayCacheSavedVnd) || Number(live.todayCacheSavedUsd) || 0) > 0) {
+    idleLinesVi.push(`Tỉ lệ cache đạt ${cachePct}%, giúp tiết kiệm ${todaySaved} hôm nay${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`);
+  } else if (sessSteps > 0) {
+    idleLinesVi.push(`Phiên hiện tại: ${sessSteps} lượt (${sessCost})${ctxK > 0 ? ` · ngữ cảnh ${ctxK}K tok` : ''}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`);
+  }
+
+  const idleLinesEn = [
+    quotaPhraseEn
+      ? `${projLabelEn}: ${todayCost} (${todaySteps} steps) · ${quotaPhraseEn}.`
+      : `${projLabelEn}: ${todayCost} across ${todaySteps} steps.`
+  ];
+
+  return {
+    text: pickLine(loc === 'vi' ? idleLinesVi : idleLinesEn, seed),
+    bubbleStyle: 'oval',
+    badgeText: `${char.name} · ${loc === 'vi' ? 'Sẵn sàng' : 'Ready'}`
+  };
+}

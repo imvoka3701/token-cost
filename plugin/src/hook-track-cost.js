@@ -2,9 +2,12 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+const { readJsonSafe, writeJsonAtomic } = require('../../core/storage');
 const {
   loadPricingConfig,
   getLiveStatePath,
+  getPhaseStatePath,
   formatUsd,
   formatVnd,
   formatTokens
@@ -14,7 +17,8 @@ const {
   getConversationCost,
   recordConversationWorkspace
 } = require('../../core/scanner');
-const { getQuotaStatus } = require('../../core/quota');
+const { getQuotaStatus, refreshLiveAntigravityUsage } = require('../../core/quota');
+const { launchAntigravityOverlay } = require('../../core/pet');
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -29,11 +33,236 @@ function readStdin() {
   });
 }
 
+/**
+ * Normalize Antigravity hook transcriptPath (`transcript_full.jsonl` -> compact `transcript.jsonl`)
+ * so tail readers never hit multi-MB un-truncated tool result lines.
+ */
+function normalizeCompactTranscriptPath(rawPath) {
+  if (!rawPath || typeof rawPath !== 'string') return null;
+  const compact = rawPath.replace(/transcript_full\.jsonl$/i, 'transcript.jsonl');
+  if (compact !== rawPath) {
+    try {
+      if (fs.existsSync(compact)) return compact;
+    } catch {}
+  }
+  return rawPath;
+}
+
+function inspectLatestTranscriptToolCall(tp) {
+  if (!tp) return null;
+  try {
+    if (!fs.existsSync(tp)) return null;
+    const st = fs.statSync(tp);
+    if (st.size <= 0) return null;
+    const readSize = Math.min(st.size, 32768);
+    const buf = Buffer.alloc(readSize);
+    const fd = fs.openSync(tp, 'r');
+    let bytesRead = 0;
+    try {
+      bytesRead = fs.readSync(fd, buf, 0, readSize, st.size - readSize);
+    } finally {
+      fs.closeSync(fd);
+    }
+    let text = buf.subarray(0, bytesRead).toString('utf8');
+    if (st.size > readSize) {
+      const nl = text.indexOf('\n');
+      if (nl !== -1) text = text.slice(nl + 1);
+    }
+    const lines = text.trim().split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i];
+      if (!line || line[0] !== '{') continue;
+      try {
+        const obj = JSON.parse(line);
+        if (obj.type === 'PLANNER_RESPONSE' || obj.type === 'USER_INPUT') {
+          if (obj.type === 'PLANNER_RESPONSE' && Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0) {
+            const tc = obj.tool_calls[obj.tool_calls.length - 1];
+            return tc?.name || tc?.function?.name || 'tool';
+          }
+          return null;
+        }
+      } catch {}
+    }
+  } catch {}
+  return null;
+}
+
+function readPhaseDoc(pp) {
+  const parsed = readJsonSafe(pp, { retries: 2 }).data;
+  return parsed && typeof parsed === 'object' ? parsed : {};
+}
+
+function writePhaseDoc(pp, patch) {
+  const prev = readPhaseDoc(pp);
+  const nowMs = Date.now();
+  const next = {
+    ...prev,
+    ...patch,
+    seq: (Number(prev.seq) || 0) + 1,
+    updatedAt: new Date(nowMs).toISOString(),
+    updatedAtMs: nowMs
+  };
+  if (next.previewUntilMs && Number(next.previewUntilMs) <= nowMs) {
+    delete next.previewPose;
+    delete next.previewUntilMs;
+    delete next.previewNonce;
+  }
+  writeJsonAtomic(pp, next, { keepBackup: false });
+  return next;
+}
+
+function spawnDetachedQuotaRefresh() {
+  if (process.env.TOKEN_COST_NO_BG_USAGE === '1') return;
+  try {
+    const child = spawn(process.execPath, [__filename, '--bg-refresh-usage'], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    });
+    child.unref();
+  } catch {
+    // non-fatal
+  }
+}
+
+function ensureWindowOverlayAlive(cfg) {
+  if (process.platform !== 'win32' || process.env.TOKEN_COST_NO_AUTO_OVERLAY === '1') return;
+  if (cfg?.settings?.pet?.enabled && cfg?.settings?.pet?.mode === 'window') {
+    try { launchAntigravityOverlay(); } catch { /* non-fatal */ }
+  }
+}
+
 async function main() {
+  if (process.argv.includes('--bg-refresh-usage')) {
+    await refreshLiveAntigravityUsage({ force: true }).catch(() => {});
+    return;
+  }
+
   try {
     const raw = await readStdin();
     const payload = raw && raw.trim() ? JSON.parse(raw) : {};
+    const eventName = payload.hookEventName || 'unknown';
+    const phasePath = getPhaseStatePath();
+    const prev = readPhaseDoc(phasePath);
+    const nowMs = Date.now();
+    const normTp = normalizeCompactTranscriptPath(payload.transcriptPath) || normalizeCompactTranscriptPath(prev.transcriptPath) || null;
+
+    if (eventName === 'SessionStart') {
+      writePhaseDoc(phasePath, {
+        phase: 'idle',
+        turnActive: false,
+        stoppedAtMs: nowMs,
+        happyUntilMs: 0,
+        alertUntilMs: 0,
+        event: 'SessionStart',
+        invocationNum: 0,
+        turnToolCount: 0,
+        conversationId: payload.conversationId || prev.conversationId || null,
+        transcriptPath: normTp,
+        modelName: payload.modelName || null,
+        activeTool: null,
+        error: null
+      });
+      const cfgFast = loadPricingConfig();
+      ensureWindowOverlayAlive(cfgFast);
+      spawnDetachedQuotaRefresh();
+      process.stdout.write('{}');
+      return;
+    }
+
+    if (eventName === 'PreInvocation') {
+      const invNum = Number(payload.invocationNum || 1);
+      const isSameConv = Boolean(payload.conversationId && prev.conversationId && payload.conversationId === prev.conversationId);
+      const isNewTurn = !prev.turnActive || !isSameConv || invNum <= 1;
+      writePhaseDoc(phasePath, {
+        phase: 'thinking',
+        turnActive: true,
+        turnStartedAtMs: isNewTurn ? nowMs : (Number(prev.turnStartedAtMs) || nowMs),
+        stoppedAtMs: 0,
+        happyUntilMs: 0,
+        alertUntilMs: 0,
+        event: 'PreInvocation',
+        invocationNum: invNum,
+        turnToolCount: isNewTurn ? 0 : (Number(prev.turnToolCount) || 0),
+        turnStartSessionCostUsd: isNewTurn ? (isSameConv ? (Number(prev.lastSessionCostUsd) || 0) : 0) : (Number(prev.turnStartSessionCostUsd) || 0),
+        turnStartSessionSteps: isNewTurn ? (isSameConv ? (Number(prev.lastSessionSteps) || 0) : 0) : (Number(prev.turnStartSessionSteps) || 0),
+        conversationId: payload.conversationId || prev.conversationId || null,
+        transcriptPath: normTp,
+        modelName: payload.modelName || prev.modelName || null,
+        activeTool: null,
+        error: null
+      });
+      process.stdout.write('{}');
+      return;
+    }
+
+    if (eventName === 'PostToolUse') {
+      const toolName =
+        (payload.toolCall && payload.toolCall.name) ||
+        payload.toolName ||
+        payload.tool_name ||
+        prev.activeTool ||
+        null;
+      writePhaseDoc(phasePath, {
+        phase: 'working',
+        turnActive: true,
+        stoppedAtMs: 0,
+        happyUntilMs: 0,
+        event: 'PostToolUse',
+        turnToolCount: (Number(prev.turnToolCount) || 0) + 1,
+        conversationId: payload.conversationId || prev.conversationId || null,
+        transcriptPath: normTp,
+        modelName: payload.modelName || prev.modelName || null,
+        activeTool: toolName,
+        error: payload.error ? String(payload.error).slice(0, 120) : null
+      });
+      process.stdout.write('{}');
+      return;
+    }
+
+    const termReason = String(payload.terminationReason || payload.stopReason || '');
+    const isStopErr = eventName === 'Stop' && (termReason === 'ERROR' || termReason === 'MAX_TOKEN_BUDGET_EXCEEDED' || Boolean(payload.error));
+    const isStopCanceled = eventName === 'Stop' && termReason === 'USER_CANCELED';
+
+    if (eventName === 'Stop') {
+      // Immediate <2ms phase transition so Chibi reacts instantaneously when turn completes
+      writePhaseDoc(phasePath, {
+        phase: isStopErr ? 'alert' : (isStopCanceled ? 'idle' : 'done_happy'),
+        turnActive: false,
+        stoppedAtMs: nowMs,
+        happyUntilMs: (!isStopErr && !isStopCanceled) ? (nowMs + 4200) : 0,
+        alertUntilMs: isStopErr ? (nowMs + 10000) : 0,
+        terminationReason: termReason || 'NO_TOOL_CALL',
+        event: 'Stop',
+        conversationId: payload.conversationId || prev.conversationId || null,
+        transcriptPath: normTp,
+        modelName: payload.modelName || prev.modelName || null,
+        activeTool: null,
+        error: isStopErr ? String(payload.error || termReason || 'error').slice(0, 120) : null
+      });
+    } else if (eventName === 'PostInvocation') {
+      const detectedTool = inspectLatestTranscriptToolCall(normTp);
+      const nextWorking = Boolean(detectedTool) || prev.phase === 'working';
+      writePhaseDoc(phasePath, {
+        phase: nextWorking ? 'working' : 'thinking',
+        turnActive: true,
+        stoppedAtMs: 0,
+        event: 'PostInvocation',
+        turnToolCount: Number(prev.turnToolCount) || 0,
+        conversationId: payload.conversationId || prev.conversationId || null,
+        transcriptPath: normTp,
+        modelName: payload.modelName || prev.modelName || null,
+        activeTool: detectedTool || (prev.phase === 'working' ? (prev.activeTool || null) : null),
+        error: null
+      });
+    }
+
     const cfg = loadPricingConfig();
+    const vndRate = Number(cfg.settings?.vndPerUsd) || 26075;
+    if (eventName === 'Stop') {
+      ensureWindowOverlayAlive(cfg);
+      spawnDetachedQuotaRefresh();
+    }
 
     const activeProject = recordConversationWorkspace({
       conversationId: payload.conversationId || null,
@@ -43,7 +272,7 @@ async function main() {
 
     const session = getConversationCost({
       conversationId: payload.conversationId || null,
-      transcriptPath: payload.transcriptPath || null,
+      transcriptPath: normTp,
       includeSteps: false
     });
 
@@ -55,18 +284,62 @@ async function main() {
 
     const quota = getQuotaStatus();
 
+    let lastTurnSteps = Number(prev.lastTurnSteps) || 0;
+    let lastTurnCostUsd = Number(prev.lastTurnCostUsd) || 0;
+    let lastTurnCostVnd = Number(prev.lastTurnCostVnd) || 0;
+
+    if (eventName === 'Stop' && session) {
+      const startSteps = Math.max(0, Number(prev.turnStartSessionSteps) || 0);
+      const startUsd = Math.max(0, Number(prev.turnStartSessionCostUsd) || 0);
+      if (session.stepCount > startSteps) {
+        lastTurnSteps = Math.max(1, session.stepCount - startSteps);
+        lastTurnCostUsd = Math.max(0, session.totalCostUsd - startUsd);
+      } else {
+        lastTurnSteps = Math.max(1, Number(prev.turnToolCount) || 1);
+        lastTurnCostUsd = session.stepCount === startSteps && startUsd > 0 ? 0 : Math.max(0, session.totalCostUsd - startUsd);
+      }
+      lastTurnCostVnd = Math.round(lastTurnCostUsd * vndRate);
+
+      writePhaseDoc(phasePath, {
+        lastSessionCostUsd: session.totalCostUsd,
+        lastSessionSteps: session.stepCount,
+        lastTurnSteps,
+        lastTurnCostUsd,
+        lastTurnCostVnd
+      });
+    } else if (session && !prev.lastSessionSteps) {
+      writePhaseDoc(phasePath, {
+        lastSessionCostUsd: session.totalCostUsd,
+        lastSessionSteps: session.stepCount
+      });
+    }
+
     const liveState = {
       updatedAt: new Date().toISOString(),
-      event: payload.hookEventName || 'unknown',
+      event: eventName,
       modelName: payload.modelName || (session && session.models[0]?.id) || null,
       activeProject: activeProject || (session ? { id: session.projectId, name: session.projectName, folderPath: session.projectPath } : null),
+      lastTurn: {
+        steps: lastTurnSteps,
+        costUsd: lastTurnCostUsd,
+        costVnd: lastTurnCostVnd
+      },
       quota: {
         planId: quota.plan.id,
         planLabel: quota.plan.label,
+        quotaSource: quota.quotaSource,
+        activeGroupId: quota.liveUsage?.activeGroupId || 'gemini',
+        activeGroupName: quota.liveUsage?.activeGroupName || 'Gemini Models',
         overallStatus: quota.overallStatus,
         pct5h: quota.window5h.pct,
         pct7d: quota.window7d.pct,
-        nextReleaseInMinutes: quota.window5h.nextReleaseInMinutes
+        rem5hPct: quota.window5h.remainingPct,
+        rem7dPct: quota.window7d.remainingPct,
+        minRemainingPct: quota.minRemainingPct,
+        isLowQuota30: quota.isLowQuota30,
+        nextReleaseInMinutes: quota.window5h.nextReleaseInMinutes,
+        remainingCredits: quota.liveUsage?.remainingCredits ?? null,
+        groups: quota.liveUsage?.groups || []
       },
       activeSession: session
         ? {
@@ -74,6 +347,7 @@ async function main() {
             surface: session.surface,
             title: session.title,
             stepCount: session.stepCount,
+            peakContextTokens: session.peakContextTokens || 0,
             inputTokens: session.inputTokens,
             cacheReadTokens: session.cacheReadTokens,
             outputTokens: session.outputTokens,
@@ -82,6 +356,7 @@ async function main() {
             totalCostUsd: session.totalCostUsd,
             totalCostVnd: session.totalCostVnd,
             cacheSavingsUsd: session.cacheSavingsUsd,
+            cacheSavingsVnd: Math.round((session.cacheSavingsUsd || 0) * vndRate),
             models: session.models.slice(0, 5)
           }
         : null,
@@ -96,18 +371,15 @@ async function main() {
         totalCostUsd: today.totals.totalCostUsd,
         totalCostVnd: today.totals.totalCostVnd,
         cacheSavingsUsd: today.totals.cacheSavingsUsd,
+        cacheSavingsVnd: Math.round((today.totals.cacheSavingsUsd || 0) * vndRate),
         byModel: today.byModel.slice(0, 6)
       }
     };
 
-    const livePath = getLiveStatePath();
-    fs.mkdirSync(path.dirname(livePath), { recursive: true });
-    const tmp = `${livePath}.tmp.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(liveState, null, 2) + '\n', 'utf8');
-    fs.renameSync(tmp, livePath);
+    writeJsonAtomic(getLiveStatePath(), liveState, { keepBackup: false });
 
     if (
-      payload.hookEventName === 'PostInvocation' &&
+      eventName === 'PostInvocation' &&
       cfg.settings.inlineHookBadge &&
       session &&
       session.stepCount > 0

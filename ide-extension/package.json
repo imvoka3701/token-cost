@@ -2,7 +2,7 @@
   "name": "antigravity-token-cost",
   "displayName": "Antigravity Token Cost Tracker",
   "description": "Live status bar token counter, USD/VND cost dashboard, active-file token estimator, and all-model pricing comparator for Antigravity IDE & Antigravity App.",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "publisher": "spraxys",
   "license": "MIT",
   "engines": {

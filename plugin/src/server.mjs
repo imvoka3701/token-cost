@@ -12,12 +12,18 @@ const {
   getLiveStatePath,
   loadWallpaper,
   saveWallpaper,
+  getLivePetState,
+  getPlatformCapabilities,
+  launchAntigravityOverlay,
+  stopAntigravityOverlay,
+  triggerOverlayPreview,
   calculateStepCost,
   compareModels,
   estimateTokensFromText,
   getUsageSummary,
   getConversationCost,
   getQuotaStatus,
+  refreshLiveAntigravityUsage,
   updateQuotaCalibration,
   analyzeAndOptimizePrompt,
   formatUsd,
@@ -81,7 +87,7 @@ function summarizeText(summary, label) {
 
 export function createTokenCostServer() {
   const server = new McpServer(
-    { name: 'token-cost', version: '1.0.0' },
+    { name: 'token-cost', version: '2.1.0' },
     { capabilities: { tools: {}, resources: {} } }
   );
 
@@ -127,7 +133,7 @@ export function createTokenCostServer() {
         project: z
           .string()
           .optional()
-          .describe('Filter to a specific project ID, project name (e.g. "skill-cost", "netflix"), or folder path. Default "all".'),
+          .describe('Filter to a specific project ID, project name, or folder path. Default "all".'),
         tab: z
           .enum(['overview', 'quota', 'projects', 'sessions', 'calculator', 'pricing'])
           .optional()
@@ -148,7 +154,26 @@ export function createTokenCostServer() {
       }
     },
     async (args = {}) => {
-      await refreshLiveFxRate({ force: false });
+      const waitLiveUsage = () => {
+        if (process.env.TOKEN_COST_NO_BG_USAGE === '1') return Promise.resolve();
+        return new Promise((resolve) => {
+          let timer = setTimeout(() => {
+            timer = null;
+            resolve();
+          }, 2500);
+          if (typeof timer.unref === 'function') timer.unref();
+          refreshLiveAntigravityUsage({ force: false })
+            .catch(() => {})
+            .finally(() => {
+              if (timer) clearTimeout(timer);
+              resolve();
+            });
+        });
+      };
+      await Promise.all([
+        refreshLiveFxRate({ force: false }),
+        waitLiveUsage()
+      ]);
       const days = args.days != null ? args.days : 30;
       const surface = args.surface || 'all';
       const project = args.project || 'all';
@@ -160,15 +185,37 @@ export function createTokenCostServer() {
         includeSteps: false
       });
       const quota = getQuotaStatus({ summary30d: days === 30 && surface === 'all' ? summary : null });
+      const petState = getLivePetState({ includeQuota: false });
+      petState.quotaSource = quota.quotaSource;
+      petState.reset5hMinutes = quota.window5h?.nextReleaseInMinutes ?? null;
+      petState.quota5hPct = quota.window5h.enabled && quota.window5h.pct != null ? Number(quota.window5h.pct.toFixed(1)) : null;
+      petState.quota7dPct = quota.window7d.pct != null ? Number(quota.window7d.pct.toFixed(1)) : null;
+      petState.quota5hRemainingPct = quota.window5h.enabled && quota.window5h.remainingPct != null ? Number(quota.window5h.remainingPct.toFixed(1)) : null;
+      petState.quota7dRemainingPct = quota.window7d.remainingPct != null ? Number(quota.window7d.remainingPct.toFixed(1)) : null;
+      petState.minRemainingPct = quota.minRemainingPct != null ? Number(quota.minRemainingPct.toFixed(1)) : null;
+      petState.quotaLow30 = Boolean(quota.isLowQuota30);
+      petState.planLabel = quota.plan.label;
+      if (petState.promptPeek && (petState.state === 'alert' || petState.quotaLow30)) {
+        petState.promptPeek.bubbleKind = 'jagged';
+      }
       const catalog = loadPricingConfig();
+      if (
+        process.env.TOKEN_COST_NO_AUTO_OVERLAY !== '1' &&
+        catalog.settings?.pet?.enabled &&
+        catalog.settings?.pet?.mode === 'window'
+      ) {
+        try { launchAntigravityOverlay(); } catch { /* non-fatal */ }
+      }
 
       const payload = {
         initialTab: tab,
         detectedProjectId: readDetectedProjectId(),
+        capabilities: getPlatformCapabilities(),
         summary,
         todayTotals: today.totals,
         activeSession,
         quota,
+        petState,
         catalog: {
           models: Object.values(catalog.models),
           settings: catalog.settings,
@@ -366,7 +413,8 @@ export function createTokenCostServer() {
         structuredContent: {
           models,
           settings: cfg.settings,
-          configPath: cfg.configPath
+          configPath: cfg.configPath,
+          capabilities: getPlatformCapabilities()
         }
       };
     }
@@ -381,7 +429,7 @@ export function createTokenCostServer() {
       inputSchema: {
         settings: z
           .object({
-            subscriptionPlan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional(),
+            subscriptionPlan: z.string().optional().describe('Official Antigravity plan: free, plus, pro, ultra, enterprise, or api.'),
             inlineHookBadge: z.boolean().optional(),
             includeLegacyEstimated: z.boolean().optional(),
             appearance: z
@@ -397,6 +445,18 @@ export function createTokenCostServer() {
                 glassBorder: z.number().min(0).max(100).optional(),
                 bgDim: z.number().min(0).max(70).optional(),
                 showRibbons: z.boolean().optional()
+              })
+              .optional(),
+            pet: z
+              .object({
+                enabled: z.boolean().optional(),
+                mode: z.enum(['panel', 'window']).optional(),
+                skin: z.string().optional().describe('Shinnosuke costume: shin-croc, shin-dino, shin-shiro, or shin-pajama.'),
+                scale: z.number().min(0.6).max(1.6).optional(),
+                showBubble: z.boolean().optional(),
+                roamEnabled: z.boolean().optional(),
+                affinity: z.number().min(0).max(99999).optional(),
+                patCount: z.number().min(0).max(999999).optional()
               })
               .optional()
           })
@@ -432,18 +492,25 @@ export function createTokenCostServer() {
       description:
         'Compute 5-hour rolling window usage, 7-day weekly ceiling, next quota release countdown, burn rate, subagent/heavy-model drivers, and per-project budget status for Free, Plus, Pro, Ultra 5x, Ultra 20x, Enterprise, or API plans.',
       inputSchema: {
-        plan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional()
+        plan: z.string().optional().describe('free, plus, pro, ultra, enterprise, or api.'),
+        refresh: z.boolean().optional()
       },
       _meta: { ui: { visibility: ['model', 'app'] } }
     },
     async (args = {}) => {
+      if (process.env.TOKEN_COST_NO_BG_USAGE !== '1') {
+        await refreshLiveAntigravityUsage({ force: Boolean(args.refresh) }).catch(() => {});
+      }
       const q = getQuotaStatus({ plan: args.plan || null });
+      const srcTag = q.quotaSource === 'antigravity_live' ? 'live Antigravity' : 'local est';
       const lines = [
-        `Antigravity Quota (${q.plan.label} · status=${q.overallStatus}):`,
-        q.window5h.enabled
-          ? `- 5h Rolling: ${q.window5h.pct.toFixed(1)}% (${formatUsd(q.window5h.usedUsd)} / ${formatUsd(q.window5h.limitUsd)}${q.calibrated.fiveHour ? ' calibrated' : ' ref'})${q.window5h.nextReleaseInMinutes != null ? ` · relief in ${q.window5h.nextReleaseInMinutes}m` : ''}`
-          : '- 5h Rolling: N/A (weekly reset plan)',
-        `- Weekly (7d): ${q.window7d.pct.toFixed(1)}% (${formatUsd(q.window7d.usedUsd)} / ${formatUsd(q.window7d.limitUsd)}${q.calibrated.weekly ? ' calibrated' : ' ref'})`,
+        `Antigravity Quota (${q.plan.label} · ${srcTag} · status=${q.overallStatus}):`,
+        q.window5h.enabled && q.window5h.remainingPct != null
+          ? `- 5h Limit: ${q.window5h.remainingPct.toFixed(0)}% left (${q.window5h.pct.toFixed(1)}% used · API-equiv ${formatUsd(q.window5h.usedUsd)})${q.window5h.nextReleaseInMinutes != null ? ` · resets in ${q.window5h.nextReleaseInMinutes}m` : ''}`
+          : '- 5h Limit: N/A (weekly reset plan)',
+        q.window7d.remainingPct != null
+          ? `- Weekly Limit: ${q.window7d.remainingPct.toFixed(0)}% left (${q.window7d.pct.toFixed(1)}% used · API-equiv ${formatUsd(q.window7d.usedUsd)})`
+          : `- Weekly (7d): ${formatUsd(q.window7d.usedUsd)}`,
         `- Burn rate: ${formatUsd(q.burnRate.lastHourUsd)}/h · Drivers (7d): Heavy models ${q.window7d.heavyModelSharePct.toFixed(0)}%, Subagents ${q.window7d.subagentSharePct.toFixed(0)}%`
       ];
       return {
@@ -467,7 +534,7 @@ export function createTokenCostServer() {
           'set_project_budget',
           'clear_project_budget'
         ]),
-        plan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional(),
+        plan: z.string().optional().describe('free, plus, pro, ultra, enterprise, or api.'),
         customLimitUsd: z.number().positive().optional(),
         projectId: z.string().optional(),
         budgetLimitUsd: z.number().min(0).optional()
@@ -498,7 +565,7 @@ export function createTokenCostServer() {
         'Analyze a draft prompt locally (zero API tokens) to detect quota traps (broad scope, missing file anchors, unbounded output, heavy model overkill, subagent cold starts, heavy session context), recommend the optimal model for the user plan, and return a tightened copy-ready prompt.',
       inputSchema: {
         prompt: z.string().describe('Draft user prompt to analyze and optimize.'),
-        plan: z.enum(['free', 'plus', 'pro', 'ultra5x', 'ultra20x', 'enterprise', 'api']).optional(),
+        plan: z.string().optional().describe('free, plus, pro, ultra, enterprise, or api.'),
         currentModel: z.string().optional(),
         currentContextTokens: z.number().min(0).optional(),
         lang: z.enum(['vi', 'en']).optional()
@@ -523,32 +590,54 @@ export function createTokenCostServer() {
     }
   );
 
-  // App-only tool for low-overhead (<1ms) live-change detection in Side Pane polling
+  // App-only tool for low-overhead (<2ms) live-change & pet-state detection in Side Pane polling
   server.registerTool(
     'get_live_stamp',
     {
-      title: 'Check Live Usage Stamp',
-      description: 'Return lightweight timestamp of latest hook write and transcript activity for silent auto-refresh.',
+      title: 'Check Live Usage Stamp & Pet State',
+      description: 'Return lightweight timestamp of latest hook write, transcript activity, and live chibi companion state.',
       inputSchema: {},
       _meta: { ui: { visibility: ['app'] } }
     },
     async () => {
-      let liveMtime = 0;
-      let liveSteps = 0;
-      let liveAt = '';
-      try {
-        const lp = getLiveStatePath();
-        const st = fs.statSync(lp);
-        liveMtime = Math.round(st.mtimeMs);
-        const live = JSON.parse(fs.readFileSync(lp, 'utf8'));
-        liveAt = live?.updatedAt || '';
-        liveSteps = Number(live?.today?.steps || 0);
-      } catch {
-        // ignore if hook hasn't written yet
-      }
+      const pet = getLivePetState({ includeQuota: false });
+      const catalog = loadPricingConfig();
       return {
-        content: [{ type: 'text', text: `${liveMtime}:${liveSteps}` }],
-        structuredContent: { liveMtime, liveSteps, liveAt }
+        content: [{ type: 'text', text: `${pet.liveMtime}:${pet.todaySteps}:${pet.state}` }],
+        structuredContent: {
+          liveMtime: pet.liveMtime,
+          liveSteps: pet.todaySteps,
+          liveAt: pet.liveAt,
+          transcriptMtime: pet.transcriptMtime,
+          petState: pet,
+          pet: catalog.settings.pet
+        }
+      };
+    }
+  );
+
+  // App-only Shinnosuke window overlay control
+  server.registerTool(
+    'control_ag_overlay',
+    {
+      title: 'Start, Stop, or Preview Antigravity-Scoped Shinnosuke Overlay',
+      description: 'Attach, detach, or preview a pose on the transparent Shinnosuke overlay clipped strictly inside the Antigravity window (never visible on Desktop or other apps).',
+      inputSchema: {
+        action: z.enum(['start', 'stop', 'preview']).optional(),
+        pose: z.string().optional(),
+        durationMs: z.number().int().min(1000).max(15000).optional()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const action = args.action === 'stop' ? 'stop' : (args.action === 'preview' ? 'preview' : 'start');
+      let res;
+      if (action === 'stop') res = stopAntigravityOverlay();
+      else if (action === 'preview') res = triggerOverlayPreview(args.pose, args.durationMs || 5000);
+      else res = launchAntigravityOverlay({ force: true });
+      return {
+        content: [{ type: 'text', text: `${action}:${res.launched || res.stopped || res.ok ? 'ok' : (res.error || 'err')}` }],
+        structuredContent: { action, ...res }
       };
     }
   );

@@ -1,8 +1,8 @@
 {
   "name": "token-cost",
   "displayName": "Token Cost Tracker",
-  "version": "1.0.0",
-  "description": "Track real input, cached-read, and output tokens and calculate USD/VND costs across all Antigravity models (App, IDE, CLI) with an interactive dashboard and model cost comparator.",
+  "version": "2.1.0",
+  "description": "Track real input, cached-read, and output tokens, live Antigravity quota, USD/VND costs across all models (App, IDE, CLI), and Shinnosuke Chibi companion.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Show my token usage and USD/VND cost today and this month across all models",

@@ -1,0 +1,815 @@
+import { PET_STATES, PET_SHEETS } from './pet-sprites.js';
+import { PET_ROSTER, PET_ROSTER_MAP, DEFAULT_PET_ID, getPetDialogue } from './pet-roster.js';
+
+const PET_ICONS = {
+  spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+  bubble: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  popout: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
+  close: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+};
+
+const FILE_ANCHOR_RE = /@[a-zA-Z0-9_.\-\/]+|(?:[a-zA-Z0-9_\-]+\/)+[a-zA-Z0-9_.\-]+|\b[a-zA-Z0-9_\-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|cpp|c|h|cs|php|rb|css|scss|html|json|md|sql|yaml|yml|vue|svelte)\b|`[^`]+`/;
+const BROAD_SCOPE_RE = /(?<![\p{L}\p{N}_])(?:toàn bộ|tất cả các file|cả dự án|cả repo|hết lỗi|tất cả lỗi|làm lại từ đầu|viết lại toàn bộ|entire codebase|whole project|all files|every file|fix all|refactor everything|rewrite everything|audit everything)(?![\p{L}\p{N}_])/iu;
+const SUBAGENT_TRIGGER_RE = /(?<![\p{L}\p{N}_])(?:từng trang|mỗi trang|mở trình duyệt kiểm tra|spawn|subagent|nhiều agent|check all pages|verify every page|audit every|each page separately|run browser on)(?![\p{L}\p{N}_])/iu;
+const OUTPUT_GUARD_RE = /(?<![\p{L}\p{N}_])(?:ngắn gọn|không giải thích|chỉ trả về|chỉ sửa code|không lặp lại|diff|concise|brief|code only|no explanation|patch only|only output|tối đa \d+ dòng|<=\s*\d+)(?![\p{L}\p{N}_])/iu;
+const HEAVY_MODEL_RE = /(carbon|argon|opus)/i;
+
+function fmtCompactMoney(usd, vndRate, currency) {
+  const u = Number(usd) || 0;
+  if (currency === 'VND') {
+    const v = Math.round(u * (vndRate || 26075));
+    if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M₫`;
+    if (v >= 1e3) return `${Math.round(v / 1e3)}K₫`;
+    return `${v}₫`;
+  }
+  return u >= 10 ? `$${u.toFixed(1)}` : `$${u.toFixed(2)}`;
+}
+
+function evaluateLocalDraftHint(text, modelId, lang) {
+  const s = String(text || '').trim();
+  const isVi = lang !== 'en';
+  if (s.length < 10) return null;
+
+  const words = s.split(/\s+/).length;
+  if (BROAD_SCOPE_RE.test(s)) {
+    return {
+      isLiveDraft: true,
+      bubbleKind: 'jagged',
+      topFindingId: 'broad_scope',
+      burnLevel: 'high',
+      tipVi: 'KHOAN! Gõ "toàn bộ / fix hết" dễ đốt token gấp 3-4 lần! Chỉ định 1-2 file cụ thể thôi!',
+      tipEn: 'WAIT! "Entire codebase / fix all" burns 3-4x tokens! Pin 1-2 target files!'
+    };
+  }
+  if (SUBAGENT_TRIGGER_RE.test(s)) {
+    return {
+      isLiveDraft: true,
+      bubbleKind: 'jagged',
+      topFindingId: 'subagent_cold_start',
+      burnLevel: 'high',
+      tipVi: 'Đừng tách nhiều subagent lẻ! Gom chung vào 1 lượt để tái sử dụng prompt cache!',
+      tipEn: 'Batch into one pass instead of separate subagents to preserve prompt cache!'
+    };
+  }
+  if (modelId && HEAVY_MODEL_RE.test(modelId) && words < 45) {
+    return {
+      isLiveDraft: true,
+      bubbleKind: 'jagged',
+      topFindingId: 'heavy_model_overkill',
+      burnLevel: 'high',
+      tipVi: `Đang chọn ${modelId.toUpperCase()} cho tác vụ ngắn — hạ sang Hydrogen tiết kiệm ~62% chi phí!`,
+      tipEn: `Using ${modelId.toUpperCase()} for a short task — switch to Hydrogen to save ~62%!`
+    };
+  }
+  if (words >= 6 && !FILE_ANCHOR_RE.test(s)) {
+    return {
+      isLiveDraft: true,
+      bubbleKind: 'oval',
+      topFindingId: 'missing_file_anchor',
+      burnLevel: 'medium',
+      tipVi: 'Thiếu @tên_file đích — gắn đường dẫn file giúp giảm đáng kể số lượt agent đọc dò!',
+      tipEn: 'Attach @filename so the agent skips repo-wide search turns!'
+    };
+  }
+  if (words >= 6 && !OUTPUT_GUARD_RE.test(s)) {
+    return {
+      isLiveDraft: true,
+      bubbleKind: 'oval',
+      topFindingId: 'unbounded_output',
+      burnLevel: 'medium',
+      tipVi: 'Thêm "sửa trực tiếp, tóm tắt <= 3 dòng" vào cuối để tiết kiệm output token đắt đỏ!',
+      tipEn: 'Add "apply edits directly, summarize <= 3 lines" to cut output tokens!'
+    };
+  }
+  return {
+    isLiveDraft: true,
+    bubbleKind: 'oval',
+    topFindingId: null,
+    burnLevel: 'low',
+    tipVi: isVi ? 'Prompt gọn chuẩn! Đã có file đích + giới hạn đầu ra rõ ràng.' : 'Clean prompt! Clear file target and output cap.',
+    tipEn: 'Clean prompt! Clear file target and output cap.'
+  };
+}
+
+function buildMangaBubbleSvg(style, wRaw, hRaw) {
+  const w = Math.max(166, Math.round(wRaw || 220));
+  const h = Math.max(56, Math.round(hRaw || 76));
+  const tailY = h + 13;
+  const cx = Math.round(w * 0.5);
+
+  if (style === 'jagged') {
+    const pts = [
+      [Math.round(w * 0.26), 3],
+      [Math.round(w * 0.78), 5],
+      [w - 4, Math.round(h * 0.26)],
+      [w - 2, Math.round(h * 0.74)],
+      [Math.round(w * 0.76), h - 3],
+      [cx + 8, h - 2],
+      [cx - 5, tailY],
+      [cx - 10, h - 3],
+      [Math.round(w * 0.16), h - 5],
+      [3, Math.round(h * 0.66)],
+      [6, Math.round(h * 0.24)]
+    ];
+    const d = `M ${pts.map((p) => `${p[0]} ${p[1]}`).join(' L ')} Z`;
+    return `
+      <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 4}" width="${w}" height="${tailY + 4}" aria-hidden="true">
+        <path d="${d}" fill="rgba(17,24,39,0.18)" transform="translate(2.5, 3.5)"/>
+        <path d="${d}" fill="#FFFFFF" stroke="#111111" stroke-width="2.9" stroke-linejoin="miter" stroke-miterlimit="6"/>
+      </svg>
+    `;
+  }
+
+  if (style === 'thought') {
+    const r = Math.min(20, Math.round(h * 0.32));
+    const d = [
+      `M ${r + 8} 4`,
+      `Q ${Math.round(w * 0.34)} -2 ${cx} 4`,
+      `Q ${Math.round(w * 0.68)} -2 ${w - r - 8} 4`,
+      `Q ${w - 2} 6 ${w - 4} ${Math.round(h * 0.5)}`,
+      `Q ${w - 2} ${h - 4} ${w - r - 8} ${h - 3}`,
+      `Q ${Math.round(w * 0.66)} ${h + 2} ${cx} ${h - 3}`,
+      `Q ${Math.round(w * 0.32)} ${h + 2} ${r + 8} ${h - 3}`,
+      `Q 2 ${h - 4} 4 ${Math.round(h * 0.5)}`,
+      `Q 2 6 ${r + 8} 4 Z`
+    ].join(' ');
+    return `
+      <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 6}" width="${w}" height="${tailY + 6}" aria-hidden="true">
+        <path d="${d}" fill="#FFFFFF" stroke="#1F2937" stroke-width="2.3" stroke-linejoin="round"/>
+        <circle cx="${cx - 4}" cy="${h + 5}" r="4.5" fill="#FFFFFF" stroke="#1F2937" stroke-width="2"/>
+        <circle cx="${cx - 10}" cy="${h + 13}" r="2.8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+      </svg>
+    `;
+  }
+
+  if (style === 'burst') {
+    const rx = Math.min(26, Math.round(w * 0.16));
+    const d = [
+      `M ${rx} 3`,
+      `Q ${cx} -1 ${w - rx} 3`,
+      `Q ${w - 2} 6 ${w - 3} ${Math.round(h * 0.5)}`,
+      `Q ${w - 2} ${h - 6} ${w - rx} ${h - 3}`,
+      `L ${cx + 9} ${h - 3}`,
+      `L ${cx - 4} ${tailY}`,
+      `L ${cx - 8} ${h - 3}`,
+      `L ${rx} ${h - 3}`,
+      `Q 2 ${h - 6} 3 ${Math.round(h * 0.5)}`,
+      `Q 2 6 ${rx} 3 Z`
+    ].join(' ');
+    return `
+      <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
+        <path d="${d}" fill="rgba(17,24,39,0.16)" transform="translate(2, 3)"/>
+        <path d="${d}" fill="#FFFBEB" stroke="#111111" stroke-width="2.7" stroke-linejoin="round"/>
+      </svg>
+    `;
+  }
+
+  const rx = Math.min(46, Math.round(w * 0.28));
+  const cy = Math.round(h * 0.5);
+  const d = [
+    `M ${rx} 2.5`,
+    `Q ${cx} 0.5 ${w - rx} 2.5`,
+    `C ${w - 4} 5 ${w - 2} ${Math.round(h * 0.25)} ${w - 2} ${cy}`,
+    `C ${w - 2} ${Math.round(h * 0.75)} ${w - 4} ${h - 5} ${w - rx} ${h - 2.5}`,
+    `L ${cx + 7} ${h - 2}`,
+    `Q ${cx} ${h + 6} ${cx - 8} ${tailY}`,
+    `Q ${cx - 5} ${h + 3} ${cx - 10} ${h - 2.5}`,
+    `L ${rx} ${h - 2.5}`,
+    `C 4 ${h - 5} 2 ${Math.round(h * 0.75)} 2 ${cy}`,
+    `C 2 ${Math.round(h * 0.25)} 4 5 ${rx} 2.5 Z`
+  ].join(' ');
+  return `
+    <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
+      <path d="${d}" fill="rgba(17,24,39,0.16)" transform="translate(2, 3)"/>
+      <path d="${d}" fill="#FFFFFF" stroke="#111111" stroke-width="2.8" stroke-linejoin="round"/>
+    </svg>
+  `;
+}
+
+export function createPetCompanion({
+  onPat,
+  onToggleEnabled,
+  onToggleBubble,
+  onStartOverlay,
+  onOpenSettings,
+  onConfigChange
+}) {
+  const host = document.getElementById('pet-root');
+  if (!host) {
+    return { update() {}, notifyTyping() {}, previewPose() {}, destroy() {} };
+  }
+
+  let cfg = {
+    enabled: true,
+    skin: DEFAULT_PET_ID,
+    scale: 1.0,
+    showBubble: true,
+    roamEnabled: true,
+    affinity: 0,
+    patCount: 0
+  };
+  let live = {
+    state: 'idle',
+    modelLabel: null,
+    lastTool: null,
+    todayCostUsd: 0,
+    quota5hPct: null,
+    quota7dPct: null,
+    errorSnippet: null,
+    promptPeek: null
+  };
+  let lang = 'vi';
+  let currency = 'VND';
+  let vndRate = 26075;
+
+  // Deterministic FSM state — zero random chatter, strictly driven by hooks & user interaction!
+  let manualPose = null;
+  let manualTimer = null;
+  let clickPose = null; // 'happy' | 'shy' | 'butt'
+  let clickCount = 0;
+  let recentPokeTimes = [];
+  let patTimer = null;
+  let typingOverride = false;
+  let typingTimer = null;
+  let typingPeekTimer = null;
+  let typingHint = null;
+  let peekOverride = false;
+  let peekTimer = null;
+  let peekCooldownUntil = 0;
+  let buttOverride = false;
+  let buttTimer = null;
+  let nextButtAt = Date.now() + 150_000; // Calm: at most once every 2.5-3 minutes of pure idle
+  let customTrigger = null;
+  let triggerTimer = null;
+  let dialogueSeed = 0;
+
+  let hovered = false;
+  let dragging = false;
+  let walkDir = -1;
+  let walkFrame = 0;
+  let lastStepMs = 0;
+  let lastFrameMs = 0;
+  let rafId = null;
+
+  let pos = { right: 20, bottom: 16 };
+  try {
+    const raw = localStorage.getItem('ag-token-cost-pet-pos');
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (Number.isFinite(p?.right) && Number.isFinite(p?.bottom)) pos = p;
+    }
+  } catch {}
+
+  const wrap = document.createElement('div');
+  wrap.className = 'pet-stage';
+  wrap.dataset.dir = walkDir < 0 ? 'left' : 'right';
+  wrap.dataset.state = 'idle';
+  wrap.dataset.pose = 'idle';
+  wrap.innerHTML = `
+    <div class="pet-bubble" id="pet-bubble" data-bubble-style="oval">
+      <div class="pet-bubble-bg" id="pet-bubble-bg"></div>
+      <div class="pet-bubble-pill" id="pet-bubble-pill">
+        <span class="pet-status-dot" id="pet-dot"></span>
+        <span class="pet-status-lbl" id="pet-status-lbl">Shin</span>
+        <span class="pet-cost-chip tabular" id="pet-cost-chip"></span>
+      </div>
+      <div class="pet-bubble-inner">
+        <div class="pet-bubble-msg" id="pet-msg"></div>
+      </div>
+    </div>
+    <div class="pet-avatar-shell" id="pet-avatar" title="Bấm để tương tác · Kéo để di chuyển">
+      <div class="pet-aura" id="pet-aura"></div>
+      <div class="pet-flip" id="pet-flip">
+        <div class="pet-sprite chibi-sheet" id="pet-sprite"></div>
+      </div>
+      <div class="pet-fx" id="pet-fx"></div>
+    </div>
+    <div class="pet-dock" id="pet-dock">
+      <button type="button" class="pet-mini-btn" id="pet-btn-bubble" title="Bật/tắt bong bóng thoại">${PET_ICONS.bubble}</button>
+      <button type="button" class="pet-mini-btn accent" id="pet-btn-overlay" title="Chạy khắp cửa sổ Antigravity (ẩn khi ra Desktop)">${PET_ICONS.popout}</button>
+      <button type="button" class="pet-mini-btn" id="pet-btn-hide" title="Ẩn bot chibi">${PET_ICONS.close}</button>
+    </div>
+  `;
+  host.innerHTML = '';
+  host.appendChild(wrap);
+
+  const elBubble = wrap.querySelector('#pet-bubble');
+  const elBubbleBg = wrap.querySelector('#pet-bubble-bg');
+  const elStatusLbl = wrap.querySelector('#pet-status-lbl');
+  const elCostChip = wrap.querySelector('#pet-cost-chip');
+  const elMsg = wrap.querySelector('#pet-msg');
+  const elAvatar = wrap.querySelector('#pet-avatar');
+  const elSprite = wrap.querySelector('#pet-sprite');
+  const elFx = wrap.querySelector('#pet-fx');
+
+  let lastBubbleRenderKey = '';
+  let lastSpriteRenderKey = '';
+  let lastBubbleContentKey = '';
+
+  function activeBotId() {
+    return PET_ROSTER_MAP[cfg.skin] ? cfg.skin : DEFAULT_PET_ID;
+  }
+
+  function isErrorAlertLive() {
+    return live?.state === 'alert';
+  }
+
+  function isActiveQuotaLow30() {
+    if (live?.quotaSource === 'unavailable') return false;
+    if (typeof live?.quotaLow30 === 'boolean') return live.quotaLow30;
+    const rems = [];
+    if (live?.quota5hPct != null && Number.isFinite(Number(live.quota5hPct))) {
+      rems.push(Math.max(0, 100 - Number(live.quota5hPct)));
+    }
+    if (live?.quota7dPct != null && Number.isFinite(Number(live.quota7dPct))) {
+      rems.push(Math.max(0, 100 - Number(live.quota7dPct)));
+    }
+    return rems.length > 0 && Math.min(...rems) <= 30;
+  }
+
+  function resolvePoseAndStatus() {
+    const liveSt = live?.state || 'idle';
+    if (manualPose) {
+      return { pose: manualPose, status: manualPose === 'walk1' || manualPose === 'walk2' ? 'working' : manualPose };
+    }
+    // 1. Direct user click / poke combo
+    if (clickPose) {
+      return { pose: clickPose, status: clickPose === 'butt' ? 'idle' : 'happy' };
+    }
+    // 2. AI executing tools: run (walk1/walk2) when roamEnabled & not hovered; stand at desk ('working') when hovered or roam off!
+    if (liveSt === 'working') {
+      const shouldRun = cfg.roamEnabled !== false && !hovered;
+      return { pose: shouldRun ? (walkFrame === 0 ? 'walk1' : 'walk2') : 'working', status: 'working' };
+    }
+    // 3. AI reasoning (PreInvocation)
+    if (liveSt === 'thinking') {
+      return { pose: 'thinking', status: 'thinking' };
+    }
+    // 4. Turn just completed cleanly (Stop: NO_TOOL_CALL -> 4.2s celebration)
+    if (liveSt === 'happy') {
+      return { pose: 'happy', status: 'happy' };
+    }
+    // 5. User typing in Prompt Optimizer
+    if (typingOverride) {
+      return { pose: 'typing', status: 'working' };
+    }
+    if (peekOverride) {
+      return { pose: 'peek', status: 'idle' };
+    }
+    // 6. Active turn error OR verified live quota <= 30%
+    if (isErrorAlertLive() || isActiveQuotaLow30()) {
+      return { pose: 'alert', status: 'alert' };
+    }
+    // 7. Quiet >= 5 minutes
+    if (liveSt === 'sleep') {
+      return { pose: 'sleep', status: 'sleep' };
+    }
+    // 8. Rare stretch butt-wiggle during long idle
+    if (buttOverride) {
+      return { pose: 'butt', status: 'idle' };
+    }
+    return { pose: 'idle', status: 'idle' };
+  }
+
+  function clampPos() {
+    const w = 248;
+    const h = Math.max(168, wrap.offsetHeight || 190);
+    const maxR = Math.max(12, window.innerWidth - w - 12);
+    const maxB = Math.max(12, window.innerHeight - h - 12);
+    pos.right = Math.max(12, Math.min(maxR, pos.right));
+    pos.bottom = Math.max(12, Math.min(maxB, pos.bottom));
+    wrap.style.right = `${Math.round(pos.right)}px`;
+    wrap.style.bottom = `${Math.round(pos.bottom)}px`;
+  }
+
+  function spawnParticles(kind = 'heart') {
+    const count = kind === 'heart' ? 5 : 4;
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement('span');
+      p.className = `pet-particle ${kind}`;
+      p.innerHTML = kind === 'heart' ? PET_ICONS.heart : PET_ICONS.spark;
+      const dx = (Math.random() - 0.5) * 76;
+      const dy = -40 - Math.random() * 44;
+      p.style.setProperty('--dx', `${dx.toFixed(0)}px`);
+      p.style.setProperty('--dy', `${dy.toFixed(0)}px`);
+      p.style.left = `${44 + (Math.random() - 0.5) * 28}%`;
+      p.style.top = `${26 + (Math.random() - 0.5) * 16}%`;
+      p.style.animationDelay = `${i * 55}ms`;
+      elFx.appendChild(p);
+      setTimeout(() => p.remove(), 950);
+    }
+  }
+
+  function updateBubbleGeometry(style) {
+    if (!elBubbleBg) return;
+    const w = elBubble.offsetWidth || 216;
+    const h = elBubble.offsetHeight || 70;
+    const key = `${style}:${w}x${h}`;
+    if (key === lastBubbleRenderKey) return;
+    lastBubbleRenderKey = key;
+    elBubbleBg.innerHTML = buildMangaBubbleSvg(style, w, h);
+  }
+
+  function paint() {
+    if (!cfg.enabled) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+
+    const { pose, status } = resolvePoseAndStatus();
+    const botId = activeBotId();
+    const charMeta = PET_ROSTER_MAP[botId] || PET_ROSTER[0];
+    const idx = Math.max(0, PET_STATES.indexOf(pose));
+    const scale = Math.max(0.6, Math.min(1.6, Number(cfg.scale) || 1));
+    const px = Math.round(138 * scale);
+
+    if (wrap.dataset.state !== status) wrap.dataset.state = status;
+    if (wrap.dataset.pose !== pose) wrap.dataset.pose = pose;
+    const dirStr = walkDir < 0 ? 'left' : 'right';
+    if (wrap.dataset.dir !== dirStr) wrap.dataset.dir = dirStr;
+    if (wrap.dataset.bot !== botId) wrap.dataset.bot = botId;
+    if (elAvatar.style.width !== `${px}px`) {
+      elAvatar.style.width = `${px}px`;
+      elAvatar.style.height = `${px}px`;
+    }
+
+    const spriteKey = `${botId}:${pose}:${px}`;
+    if (spriteKey !== lastSpriteRenderKey) {
+      lastSpriteRenderKey = spriteKey;
+      const sheetUrl = PET_SHEETS[botId] || PET_SHEETS[DEFAULT_PET_ID];
+      elSprite.className = 'pet-sprite chibi-sheet';
+      elSprite.style.backgroundImage = `url("${sheetUrl}")`;
+      elSprite.style.backgroundSize = `${PET_STATES.length * 100}% 100%`;
+      elSprite.style.backgroundPosition = `${(idx / (PET_STATES.length - 1)) * 100}% 0%`;
+    }
+
+    const effectiveLive = typingHint
+      ? { ...live, promptPeek: { ...(live.promptPeek || {}), ...typingHint, hasPrompt: true } }
+      : live;
+
+    let dlg;
+    if (manualPose && customTrigger === 'preview') {
+      dlg = getPetDialogue({
+        botId,
+        pose,
+        live: effectiveLive,
+        lang,
+        isTyping: pose === 'typing',
+        customTrigger: pose === 'happy' ? 'click_happy' : pose === 'shy' ? 'click_shy' : null,
+        seed: dialogueSeed
+      });
+    } else {
+      dlg = getPetDialogue({
+        botId,
+        pose,
+        live: effectiveLive,
+        lang,
+        isTyping: typingOverride,
+        customTrigger,
+        seed: dialogueSeed
+      });
+    }
+
+    const bStyle = dlg?.bubbleStyle || 'oval';
+    const badgeText = dlg?.badgeText || charMeta.name;
+    const costText = fmtCompactMoney(live.todayCostUsd, vndRate, currency);
+    const msgText = dlg?.text || '';
+
+    // Respect user's `showBubble: false` during background butt-wiggle; only override on direct click, live typing/peek, turn finish, or critical alert
+    const showBub =
+      cfg.showBubble ||
+      Boolean(customTrigger) ||
+      Boolean(clickPose) ||
+      typingOverride ||
+      peekOverride ||
+      live.state === 'happy' ||
+      bStyle === 'jagged' ||
+      pose === 'alert';
+
+    const contentKey = `${bStyle}|${badgeText}|${costText}|${msgText}|${showBub ? 1 : 0}`;
+    if (contentKey !== lastBubbleContentKey) {
+      lastBubbleContentKey = contentKey;
+      elBubble.dataset.bubbleStyle = bStyle;
+      elStatusLbl.textContent = badgeText;
+      elCostChip.textContent = costText;
+      elMsg.textContent = msgText;
+      elBubble.classList.toggle('visible', showBub);
+      wrap.querySelector('#pet-btn-bubble')?.classList.toggle('active', cfg.showBubble !== false);
+      updateBubbleGeometry(bStyle);
+      if (showBub && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => updateBubbleGeometry(bStyle));
+      }
+    }
+    clampPos();
+  }
+
+  function schedulePeek(durationMs = 3600) {
+    peekOverride = true;
+    peekCooldownUntil = Date.now() + 12_000;
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => {
+      peekOverride = false;
+      typingHint = null;
+      paint();
+    }, durationMs);
+  }
+
+  function triggerButtWiggle(durationMs = 2800) {
+    buttOverride = true;
+    clearTimeout(buttTimer);
+    buttTimer = setTimeout(() => {
+      buttOverride = false;
+      paint();
+    }, durationMs);
+  }
+
+  function tickRoam(nowMs) {
+    rafId = requestAnimationFrame(tickRoam);
+    if (!lastFrameMs) lastFrameMs = nowMs;
+    const dt = Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) / 1000));
+    lastFrameMs = nowMs;
+
+    if (!cfg.enabled || dragging) return;
+
+    const nowWall = Date.now();
+    const liveSt = live?.state || 'idle';
+    const userInteracting = Boolean(manualPose) || Boolean(clickPose) || typingOverride || peekOverride;
+
+    if (!userInteracting && liveSt === 'working') {
+      if (buttOverride) {
+        buttOverride = false;
+        clearTimeout(buttTimer);
+      }
+      if (!hovered && cfg.roamEnabled !== false) {
+        const w = 248;
+        const maxR = Math.max(12, window.innerWidth - w - 12);
+        const speedPx = 68;
+        pos.right -= walkDir * speedPx * dt;
+
+        let dirFlipped = false;
+        if (pos.right <= 12) {
+          pos.right = 12;
+          if (walkDir > 0) { walkDir = -1; dirFlipped = true; }
+        } else if (pos.right >= maxR) {
+          pos.right = maxR;
+          if (walkDir < 0) { walkDir = 1; dirFlipped = true; }
+        }
+        wrap.style.right = `${Math.round(pos.right)}px`;
+        if (dirFlipped) wrap.dataset.dir = walkDir < 0 ? 'left' : 'right';
+
+        if (nowMs - lastStepMs >= 165) {
+          lastStepMs = nowMs;
+          walkFrame = walkFrame === 0 ? 1 : 0;
+          const nextPose = walkFrame === 0 ? 'walk1' : 'walk2';
+          wrap.dataset.pose = nextPose;
+          const idx = PET_STATES.indexOf(nextPose);
+          if (idx >= 0) {
+            elSprite.style.backgroundPosition = `${(idx / (PET_STATES.length - 1)) * 100}% 0%`;
+            lastSpriteRenderKey = `${activeBotId()}:${nextPose}:${Math.round(138 * Math.max(0.6, Math.min(1.6, Number(cfg.scale) || 1)))}`;
+          }
+        }
+      }
+      return;
+    }
+
+    if (hovered || userInteracting || liveSt !== 'idle' || isErrorAlertLive() || isActiveQuotaLow30()) {
+      return;
+    }
+
+    // Calm idle: subtle stretch only once every 2.5 - 3 minutes of pure quiet idle
+    if (!buttOverride && nowWall >= nextButtAt) {
+      nextButtAt = nowWall + 150_000 + Math.floor(Math.random() * 30_000);
+      triggerButtWiggle(2800);
+      paint();
+    }
+  }
+  rafId = requestAnimationFrame(tickRoam);
+
+  wrap.addEventListener('pointerenter', () => {
+    hovered = true;
+    if (live?.state === 'working') paint();
+  });
+  wrap.addEventListener('pointerleave', () => {
+    hovered = false;
+    if (live?.state === 'working') paint();
+  });
+
+  let moved = false;
+  let startX = 0;
+  let startY = 0;
+  let startR = 0;
+  let startB = 0;
+
+  elAvatar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    startR = pos.right;
+    startB = pos.bottom;
+    elAvatar.setPointerCapture(e.pointerId);
+    wrap.classList.add('dragging');
+  });
+
+  elAvatar.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!moved && Math.hypot(dx, dy) >= 5) moved = true;
+    if (moved) {
+      pos.right = startR - dx;
+      pos.bottom = startB - dy;
+      clampPos();
+    }
+  });
+
+  const finishPointer = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    wrap.classList.remove('dragging');
+    try { elAvatar.releasePointerCapture(e.pointerId); } catch {}
+    if (moved) {
+      try { localStorage.setItem('ag-token-cost-pet-pos', JSON.stringify(pos)); } catch {}
+    } else {
+      const now = Date.now();
+      recentPokeTimes = recentPokeTimes.filter((t) => now - t <= 2200);
+      recentPokeTimes.push(now);
+      clickCount++;
+
+      let nextClickPose;
+      let nextTrig;
+      if (recentPokeTimes.length >= 3) {
+        recentPokeTimes = [];
+        nextClickPose = 'butt';
+        nextTrig = 'poke_butt';
+      } else {
+        nextClickPose = clickCount % 2 === 1 ? 'happy' : 'shy';
+        nextTrig = nextClickPose === 'happy' ? 'click_happy' : 'click_shy';
+      }
+
+      manualPose = null;
+      clickPose = nextClickPose;
+      buttOverride = false;
+      customTrigger = nextTrig;
+      dialogueSeed++;
+      clearTimeout(manualTimer);
+      clearTimeout(patTimer);
+      clearTimeout(triggerTimer);
+      clearTimeout(buttTimer);
+      patTimer = setTimeout(() => {
+        clickPose = null;
+        if (customTrigger === 'click_happy' || customTrigger === 'click_shy' || customTrigger === 'poke_butt') {
+          customTrigger = null;
+        }
+        paint();
+      }, 3000);
+      spawnParticles(nextClickPose === 'butt' ? 'spark' : 'heart');
+      paint();
+      if (onPat) onPat();
+    }
+  };
+  elAvatar.addEventListener('pointerup', finishPointer);
+  elAvatar.addEventListener('pointercancel', finishPointer);
+
+  wrap.querySelector('#pet-btn-bubble')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (onToggleBubble) onToggleBubble();
+    else if (onConfigChange) onConfigChange({ showBubble: !cfg.showBubble });
+  });
+
+  wrap.querySelector('#pet-btn-overlay')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (onStartOverlay) onStartOverlay();
+  });
+
+  wrap.querySelector('#pet-btn-hide')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (onToggleEnabled) onToggleEnabled(false);
+    else if (onConfigChange) onConfigChange({ enabled: false });
+  });
+
+  elBubble.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!cfg.enabled) return;
+    dialogueSeed += 1;
+    paint();
+  });
+
+  const onResize = () => {
+    clampPos();
+    lastBubbleRenderKey = '';
+    updateBubbleGeometry(elBubble.dataset.bubbleStyle || 'oval');
+  };
+  window.addEventListener('resize', onResize);
+
+  return {
+    previewPose(poseName, durationMs = 5000) {
+      if (!cfg.enabled || !PET_STATES.includes(poseName)) return;
+      manualPose = poseName;
+      customTrigger = 'preview';
+      clickPose = null;
+      typingOverride = false;
+      peekOverride = false;
+      buttOverride = false;
+      dialogueSeed++;
+      lastSpriteRenderKey = '';
+      lastBubbleContentKey = '';
+      clearTimeout(manualTimer);
+      clearTimeout(patTimer);
+      clearTimeout(triggerTimer);
+      clearTimeout(buttTimer);
+      if (poseName === 'happy' || poseName === 'shy') spawnParticles('heart');
+      else if (poseName === 'butt') spawnParticles('spark');
+      manualTimer = setTimeout(() => {
+        manualPose = null;
+        if (customTrigger === 'preview') customTrigger = null;
+        paint();
+      }, durationMs);
+      paint();
+    },
+
+    notifyTyping({ text = '', modelId = null } = {}) {
+      if (!cfg.enabled) return;
+      if (live?.state === 'working' || live?.state === 'thinking') return;
+      manualPose = null;
+      buttOverride = false;
+      const wasTyping = typingOverride;
+      typingOverride = true;
+      customTrigger = null;
+      if (!wasTyping) dialogueSeed++;
+      clearTimeout(manualTimer);
+      clearTimeout(typingTimer);
+      clearTimeout(typingPeekTimer);
+      clearTimeout(buttTimer);
+
+      const hint = evaluateLocalDraftHint(text, modelId, lang);
+      typingHint = hint;
+
+      typingPeekTimer = setTimeout(() => {
+        typingOverride = false;
+        if (hint || Date.now() >= peekCooldownUntil) {
+          customTrigger = hint ? 'typing_hint' : null;
+          schedulePeek(3600);
+          clearTimeout(triggerTimer);
+          triggerTimer = setTimeout(() => { customTrigger = null; paint(); }, 3600);
+        }
+        paint();
+      }, 1100);
+
+      typingTimer = setTimeout(() => {
+        typingOverride = false;
+        paint();
+      }, 1600);
+
+      paint();
+    },
+
+    update(opts = {}) {
+      if (opts.pet) cfg = { ...cfg, ...opts.pet };
+      if (opts.live) {
+        const prevState = live.state;
+        live = { ...live, ...opts.live };
+        if (live.state !== prevState) {
+          if (live.state === 'thinking' || live.state === 'working') {
+            typingOverride = false;
+            peekOverride = false;
+            buttOverride = false;
+            clearTimeout(typingTimer);
+            clearTimeout(typingPeekTimer);
+            clearTimeout(peekTimer);
+            clearTimeout(buttTimer);
+          } else if (live.state === 'happy') {
+            spawnParticles('spark');
+          }
+          dialogueSeed++;
+        }
+      }
+      if (opts.lang) lang = opts.lang;
+      if (opts.currency) currency = opts.currency;
+      if (opts.vndRate) vndRate = opts.vndRate;
+      if (opts.capabilities && typeof opts.capabilities === 'object') {
+        const ovBtn = wrap.querySelector('#pet-btn-overlay');
+        if (ovBtn) {
+          ovBtn.style.display = opts.capabilities.windowOverlaySupported === false ? 'none' : '';
+        }
+      }
+      paint();
+    },
+
+    destroy() {
+      if (rafId != null) cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+      clearTimeout(manualTimer);
+      clearTimeout(patTimer);
+      clearTimeout(typingTimer);
+      clearTimeout(typingPeekTimer);
+      clearTimeout(peekTimer);
+      clearTimeout(buttTimer);
+      clearTimeout(triggerTimer);
+      host.innerHTML = '';
+    }
+  };
+}

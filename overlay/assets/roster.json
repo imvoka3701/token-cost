@@ -1,0 +1,57 @@
+{
+  "defaultId": "shin-croc",
+  "states": [
+    "idle",
+    "walk1",
+    "walk2",
+    "typing",
+    "peek",
+    "thinking",
+    "working",
+    "happy",
+    "alert",
+    "sleep",
+    "butt",
+    "shy"
+  ],
+  "frameSize": 320,
+  "webFrameSize": 224,
+  "characters": [
+    {
+      "id": "shin-croc",
+      "name": "Shin Cá Sấu",
+      "titleVi": "Cá Sấu Hồng Waniyama",
+      "titleEn": "Pink Crocodile Shin",
+      "themeVi": "Shin Cá Sấu Hồng",
+      "accentColor": "#F472B6",
+      "chipBg": "#FCE7F3"
+    },
+    {
+      "id": "shin-dino",
+      "name": "Shin Khủng Long",
+      "titleVi": "Khủng Long Xanh Rêu",
+      "titleEn": "Sage Kaiju Shin",
+      "themeVi": "Shin Khủng Long Xanh",
+      "accentColor": "#547A65",
+      "chipBg": "#DDF0E4"
+    },
+    {
+      "id": "shin-shiro",
+      "name": "Shin & Bạch Tuyết",
+      "titleVi": "Áo Đỏ + Cún Bạch Tuyết",
+      "titleEn": "Classic Shin & Shiro",
+      "themeVi": "Shin Áo Đỏ & Bạch Tuyết",
+      "accentColor": "#EF4444",
+      "chipBg": "#FEE2E2"
+    },
+    {
+      "id": "shin-pajama",
+      "name": "Shin Siêu Nhân",
+      "titleVi": "Pijama + Mũ Siêu Nhân",
+      "titleEn": "Pajama Hero Shin",
+      "themeVi": "Shin Pijama Siêu Nhân",
+      "accentColor": "#F59E0B",
+      "chipBg": "#FEF3C7"
+    }
+  ]
+}

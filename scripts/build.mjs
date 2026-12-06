@@ -13,10 +13,140 @@ const UI_SRC = path.join(ROOT, 'ui');
 
 const flags = new Set(process.argv.slice(2));
 const doSyncPlugin = flags.has('--sync-plugin') || flags.has('--all');
+const doZipPlugin = flags.has('--zip-plugin') || flags.has('--all');
 const doVsix = flags.has('--vsix') || flags.has('--all');
+const doOverlay = flags.has('--overlay') || flags.has('--all');
 
 function ensureDir(p) {
   fs.mkdirSync(p, { recursive: true });
+}
+
+function copyDir(src, dst) {
+  ensureDir(dst);
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+function mirrorDir(src, dst, allowedTopEntries = null) {
+  ensureDir(dst);
+  const keep = new Set(allowedTopEntries || fs.readdirSync(src));
+  for (const ent of fs.readdirSync(dst, { withFileTypes: true })) {
+    if (!keep.has(ent.name)) {
+      try {
+        fs.rmSync(path.join(dst, ent.name), { recursive: true, force: true });
+      } catch {}
+    }
+  }
+  for (const name of keep) {
+    const s = path.join(src, name);
+    const d = path.join(dst, name);
+    if (!fs.existsSync(s)) continue;
+    const st = fs.statSync(s);
+    if (st.isDirectory()) {
+      mirrorDir(s, d);
+    } else {
+      try {
+        fs.copyFileSync(s, d);
+      } catch (err) {
+        if (err && (err.code === 'EBUSY' || err.code === 'EPERM')) {
+          stopRunningOverlayWait();
+          fs.copyFileSync(s, d);
+        } else {
+          throw err;
+        }
+      }
+    }
+  }
+}
+
+function stopRunningOverlayWait() {
+  if (process.platform !== 'win32') return;
+  try {
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        'Get-Process AntigravityChibiOverlay -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 650'
+      ],
+      { stdio: 'ignore' }
+    );
+  } catch {
+    // ignore if not running
+  }
+}
+
+function buildAntigravityOverlay() {
+  if (process.platform !== 'win32') return;
+  const csc = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
+  const wpfDir = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\WPF';
+  const fxDir = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319';
+  const srcFile = path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs');
+  if (!fs.existsSync(csc) || !fs.existsSync(srcFile)) {
+    console.log('[build] Skipping Antigravity Overlay (csc.exe or source missing).');
+    return;
+  }
+
+  stopRunningOverlayWait();
+
+  const distOvDir = path.join(ROOT, 'dist', 'AntigravityChibiOverlay');
+  const pluginOvDir = path.join(PLUGIN_SRC, 'dist', 'overlay');
+  const dataOvDir = path.join(os.homedir(), '.gemini', 'plugin_data', 'token-cost', 'overlay');
+
+  ensureDir(distOvDir);
+  const exeOut = path.join(distOvDir, 'AntigravityChibiOverlay.exe');
+
+  console.log('[build] Compiling Antigravity-Scoped Shinnosuke Overlay v2 -> dist/AntigravityChibiOverlay/AntigravityChibiOverlay.exe');
+  execFileSync(
+    csc,
+    [
+      '/nologo',
+      '/utf8output',
+      '/codepage:65001',
+      '/target:winexe',
+      '/optimize+',
+      `/out:${exeOut}`,
+      `/r:${path.join(wpfDir, 'PresentationFramework.dll')}`,
+      `/r:${path.join(wpfDir, 'PresentationCore.dll')}`,
+      `/r:${path.join(wpfDir, 'WindowsBase.dll')}`,
+      `/r:${path.join(fxDir, 'System.Xaml.dll')}`,
+      `/r:${path.join(fxDir, 'System.Web.Extensions.dll')}`,
+      `/r:${path.join(fxDir, 'System.Windows.Forms.dll')}`,
+      `/r:${path.join(fxDir, 'System.Drawing.dll')}`,
+      srcFile
+    ],
+    { stdio: 'inherit' }
+  );
+
+  const assetsSrc = path.join(ROOT, 'overlay', 'assets');
+  if (fs.existsSync(assetsSrc)) {
+    copyDir(assetsSrc, path.join(distOvDir, 'assets'));
+  }
+
+  // 1. Bundle directly inside `plugin/dist/overlay/` so the plugin folder is 100% self-contained on any Windows PC
+  ensureDir(pluginOvDir);
+  fs.copyFileSync(exeOut, path.join(pluginOvDir, 'AntigravityChibiOverlay.exe'));
+  if (fs.existsSync(assetsSrc)) {
+    copyDir(assetsSrc, path.join(pluginOvDir, 'assets'));
+  }
+
+  // 2. Sync to unified user plugin_data directory (`~/.gemini/plugin_data/token-cost/overlay/`)
+  ensureDir(dataOvDir);
+  try {
+    fs.copyFileSync(exeOut, path.join(dataOvDir, 'AntigravityChibiOverlay.exe'));
+  } catch (err) {
+    console.log(`[build] Note: could not overwrite ${dataOvDir} (${err.code || err.message})`);
+  }
+  if (fs.existsSync(assetsSrc)) {
+    copyDir(assetsSrc, path.join(dataOvDir, 'assets'));
+  }
+
+  const sz = (fs.statSync(exeOut).size / 1024).toFixed(1);
+  console.log(`[build] Antigravity Overlay ready (${sz} KB) -> bundled in plugin/dist/overlay + ${dataOvDir}`);
 }
 
 function buildSingleFileHtml(entryFile, outHtmlPath) {
@@ -38,16 +168,6 @@ function buildSingleFileHtml(entryFile, outHtmlPath) {
   ensureDir(path.dirname(outHtmlPath));
   fs.writeFileSync(outHtmlPath, html, 'utf8');
   return Buffer.byteLength(html, 'utf8');
-}
-
-function copyDir(src, dst) {
-  ensureDir(dst);
-  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, ent.name);
-    const d = path.join(dst, ent.name);
-    if (ent.isDirectory()) copyDir(s, d);
-    else fs.copyFileSync(s, d);
-  }
 }
 
 async function main() {
@@ -105,23 +225,53 @@ async function main() {
   );
   console.log(`[build] ide-extension/media/webview.html = ${(ideHtmlBytes / 1024).toFixed(1)} KB`);
 
+  // Build overlay BEFORE syncing plugin so `plugin/dist/overlay/` is copied into `~/.gemini/config/plugins/token-cost/`!
+  if (doOverlay) {
+    buildAntigravityOverlay();
+  }
+
   if (doSyncPlugin) {
+    if (process.platform === 'win32') {
+      stopRunningOverlayWait();
+    }
     const targetDir = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'token-cost');
-    console.log(`[build] Syncing plugin -> ${targetDir}`);
-    ensureDir(targetDir);
-    for (const file of ['plugin.json', 'README.md', 'mcp_config.json', 'hooks.json']) {
-      fs.copyFileSync(path.join(PLUGIN_SRC, file), path.join(targetDir, file));
+    console.log(`[build] Clean-installing self-contained plugin -> ${targetDir}`);
+    mirrorDir(PLUGIN_SRC, targetDir, ['plugin.json', 'README.md', 'mcp_config.json', 'hooks.json', 'assets', 'skills', 'hooks', 'dist']);
+    console.log('[build] Plugin clean-installed.');
+  }
+
+  if (doZipPlugin) {
+    const outDir = path.join(ROOT, 'dist');
+    ensureDir(outDir);
+    const pluginMeta = JSON.parse(fs.readFileSync(path.join(PLUGIN_SRC, 'plugin.json'), 'utf8'));
+    const stageDir = path.join(outDir, '_plugin_stage');
+    if (fs.existsSync(stageDir)) fs.rmSync(stageDir, { recursive: true, force: true });
+    mirrorDir(PLUGIN_SRC, stageDir, ['plugin.json', 'README.md', 'mcp_config.json', 'hooks.json', 'assets', 'skills', 'hooks', 'dist']);
+    const zipOut = path.join(outDir, `token-cost-plugin-${pluginMeta.version || '2.1.0'}.zip`);
+    if (fs.existsSync(zipOut)) fs.unlinkSync(zipOut);
+    if (process.platform === 'win32') {
+      execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          `Compress-Archive -Path "${path.join(stageDir, '*')}" -DestinationPath "${zipOut}" -Force`
+        ],
+        { stdio: 'inherit' }
+      );
+    } else {
+      execFileSync('zip', ['-rq', zipOut, '.'], { cwd: stageDir, stdio: 'inherit' });
     }
-    for (const dir of ['assets', 'skills', 'hooks', 'dist']) {
-      copyDir(path.join(PLUGIN_SRC, dir), path.join(targetDir, dir));
-    }
-    console.log('[build] Plugin synced cleanly.');
+    fs.rmSync(stageDir, { recursive: true, force: true });
+    const zipKb = (fs.statSync(zipOut).size / 1024).toFixed(1);
+    console.log(`[build] Self-contained Plugin ZIP ready (${zipKb} KB): ${zipOut}`);
   }
 
   if (doVsix) {
     const outDir = path.join(ROOT, 'dist');
     ensureDir(outDir);
-    const vsixOut = path.join(outDir, 'antigravity-token-cost-1.0.0.vsix');
+    const idePkg = JSON.parse(fs.readFileSync(path.join(IDE_SRC, 'package.json'), 'utf8'));
+    const vsixOut = path.join(outDir, `antigravity-token-cost-${idePkg.version || '2.1.0'}.vsix`);
     const vsceBin = path.join(
       ROOT,
       'node_modules',

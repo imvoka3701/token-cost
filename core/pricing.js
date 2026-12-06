@@ -3,6 +3,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const {
+  SCHEMA_VERSION,
+  sleepSyncMs,
+  ensureDataDirMigrated,
+  resolveDataFile,
+  readJsonSafe,
+  writeJsonAtomic
+} = require('./storage');
 
 /**
  * Default USD per 1,000,000 tokens pricing table (Dec 2026 standard API rates).
@@ -75,8 +83,8 @@ const DEFAULT_MODELS = {
     inputPer1M: 0.75,
     cacheReadPer1M: 0.075,
     outputPer1M: 3.75,
-    aliases: ['gemini-3-8-flash'],
-    notes: 'Introductory rate through Dec 31, 2026 ($1.50/$7.50 from Jan 2027).'
+    aliases: ['gemini-3-8-flash', 'gemini-3.7-flash', 'gemini-3-7-flash', 'gemini-3.6-flash', 'gemini-3-6-flash'],
+    notes: 'Enterprise Gemini 3.x Flash series; 90% cache read discount.'
   },
   'gemini-3.1-pro': {
     id: 'gemini-3.1-pro',
@@ -233,17 +241,55 @@ const DEFAULT_APPEARANCE = {
   hasCustomImage: false
 };
 
+const VALID_PET_SKINS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama'];
+const LEGACY_PET_SKIN_MAP = {
+  poco: 'shin-croc',
+  bubu: 'shin-dino',
+  mochi: 'shin-shiro',
+  kapi: 'shin-pajama',
+  petdex: 'shin-croc',
+  custom: 'shin-croc'
+};
+
+const DEFAULT_PET = {
+  enabled: true,
+  mode: 'panel', // 'panel' (inside Token Cost) | 'window' (across Antigravity window overlay)
+  skin: 'shin-croc', // 'shin-croc' | 'shin-dino' | 'shin-shiro' | 'shin-pajama'
+  scale: 1.0,
+  showBubble: true,
+  roamEnabled: true,
+  affinity: 0,
+  patCount: 0
+};
+
+const VALID_PLAN_IDS = ['free', 'plus', 'pro', 'ultra', 'enterprise', 'api'];
+const LEGACY_PLAN_MAP = {
+  ultra5x: 'ultra',
+  ultra20x: 'ultra',
+  individual: 'free',
+  business: 'enterprise'
+};
+
+function normalizePlanId(planRaw) {
+  if (!planRaw || typeof planRaw !== 'string') return 'pro';
+  const k = planRaw.trim().toLowerCase();
+  if (VALID_PLAN_IDS.includes(k)) return k;
+  if (LEGACY_PLAN_MAP[k]) return LEGACY_PLAN_MAP[k];
+  return 'pro';
+}
+
 const DEFAULT_SETTINGS = {
   currency: 'VND',
   vndPerUsd: 26075,
   fxSource: 'fallback',
   fxUpdatedUtc: null,
   fxFetchedAt: null,
-  subscriptionPlan: 'pro', // 'free' | 'plus' | 'pro' | 'ultra5x' | 'ultra20x' | 'enterprise' | 'api'
-  subscriptionMonthlyUsd: 19.99,
+  subscriptionPlan: 'pro', // 'free' | 'plus' | 'pro' | 'ultra' | 'enterprise' | 'api'
+  subscriptionMonthlyUsd: null,
   inlineHookBadge: false,
   includeLegacyEstimated: false,
-  appearance: { ...DEFAULT_APPEARANCE }
+  appearance: { ...DEFAULT_APPEARANCE },
+  pet: { ...DEFAULT_PET }
 };
 
 const FX_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -251,37 +297,75 @@ const FX_ENDPOINT = 'https://open.er-api.com/v6/latest/USD';
 
 const PLAN_PRICES_USD = {
   free: 0,
-  plus: 4.99,
-  pro: 19.99,
-  ultra5x: 99.99,
-  ultra20x: 199.99,
-  enterprise: 30.00,
-  api: 0
+  plus: null,
+  pro: null,
+  ultra: null,
+  enterprise: null,
+  api: null
 };
 
-function getConfigDir() {
-  return path.join(os.homedir(), '.gemini', 'config');
+function getConfigDir(geminiHome) {
+  return ensureDataDirMigrated(geminiHome);
 }
 
 function getPricingConfigPath(customPath) {
   if (customPath) return customPath;
-  return path.join(getConfigDir(), 'token-cost-pricing.json');
+  return resolveDataFile('pricing.json');
 }
 
 function getLiveStatePath() {
-  return path.join(getConfigDir(), 'token-cost-live.json');
+  return resolveDataFile('live.json');
+}
+
+function getPhaseStatePath(customPath) {
+  if (customPath) return customPath;
+  if (process.env.TOKEN_COST_PHASE_PATH) return process.env.TOKEN_COST_PHASE_PATH;
+  return resolveDataFile('phase.json');
+}
+
+function getOverlayIntentPath() {
+  return resolveDataFile('overlay-intent.json');
 }
 
 function getFxCachePath() {
-  return path.join(getConfigDir(), 'token-cost-fx-cache.json');
+  return resolveDataFile('fx-cache.json');
 }
 
 function getWorkspaceMapPath() {
-  return path.join(getConfigDir(), 'token-cost-workspaces.json');
+  return resolveDataFile('workspaces.json');
 }
 
 function getWallpaperPath() {
-  return path.join(getConfigDir(), 'token-cost-wallpaper.txt');
+  return resolveDataFile('wallpaper.txt');
+}
+
+function normalizePetSkin(skin) {
+  if (typeof skin !== 'string') return 'shin-croc';
+  const k = skin.trim().toLowerCase();
+  if (VALID_PET_SKINS.includes(k)) return k;
+  if (LEGACY_PET_SKIN_MAP[k]) return LEGACY_PET_SKIN_MAP[k];
+  return 'shin-croc';
+}
+
+function sanitizePet(raw, prev) {
+  const base = { ...DEFAULT_PET, ...(prev || {}) };
+  delete base.petdexSlug;
+  delete base.hasCustomSprite;
+  base.skin = normalizePetSkin(base.skin);
+  base.mode = base.mode === 'window' ? 'window' : 'panel';
+  if (typeof base.roamEnabled !== 'boolean') base.roamEnabled = true;
+  if (!raw || typeof raw !== 'object') return base;
+  if (typeof raw.enabled === 'boolean') base.enabled = raw.enabled;
+  if (raw.mode === 'panel' || raw.mode === 'window') base.mode = raw.mode;
+  if (raw.skin !== undefined) {
+    base.skin = normalizePetSkin(raw.skin);
+  }
+  if (raw.scale != null) base.scale = Math.max(0.6, Math.min(1.6, Math.round((Number(raw.scale) || 1) * 100) / 100));
+  if (typeof raw.showBubble === 'boolean') base.showBubble = raw.showBubble;
+  if (typeof raw.roamEnabled === 'boolean') base.roamEnabled = raw.roamEnabled;
+  if (raw.affinity != null) base.affinity = Math.max(0, Math.min(99999, Math.round(Number(raw.affinity) || 0)));
+  if (raw.patCount != null) base.patCount = Math.max(0, Math.min(999999, Math.round(Number(raw.patCount) || 0)));
+  return base;
 }
 
 function loadWallpaper() {
@@ -396,28 +480,52 @@ async function refreshLiveFxRate({ force = false } = {}) {
   }
 }
 
+function consumeOverlayIntentIfPresent(fp, currentRaw) {
+  const intentFp = getOverlayIntentPath();
+  if (!fs.existsSync(intentFp)) return currentRaw;
+  try {
+    const intentDoc = readJsonSafe(intentFp, { retries: 2 }).data;
+    try { fs.unlinkSync(intentFp); } catch {}
+    if (!intentDoc || typeof intentDoc !== 'object') return currentRaw;
+    const base = currentRaw && typeof currentRaw === 'object' ? { ...currentRaw } : { settings: {} };
+    base.settings = { ...(base.settings || {}) };
+    base.settings.pet = sanitizePet(intentDoc, base.settings.pet);
+    base.updatedAtMs = Date.now();
+    writeJsonAtomic(fp, base, { keepBackup: true });
+    return base;
+  } catch {
+    return currentRaw;
+  }
+}
+
 function loadPricingConfig(configPath) {
   const fp = getPricingConfigPath(configPath);
   const models = JSON.parse(JSON.stringify(DEFAULT_MODELS));
-  const settings = { ...DEFAULT_SETTINGS };
+  const settings = { ...DEFAULT_SETTINGS, appearance: { ...DEFAULT_APPEARANCE }, pet: { ...DEFAULT_PET } };
+
+  let raw = readJsonSafe(fp, { retries: 4, useBackup: true }).data;
+  if (!configPath) {
+    raw = consumeOverlayIntentIfPresent(fp, raw);
+  }
 
   try {
-    if (fs.existsSync(fp)) {
-      const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
-      if (raw && typeof raw === 'object' && raw.settings && typeof raw.settings === 'object') {
-        if (raw.settings.subscriptionPlan && PLAN_PRICES_USD[raw.settings.subscriptionPlan] != null) {
-          settings.subscriptionPlan = raw.settings.subscriptionPlan;
-          settings.subscriptionMonthlyUsd = PLAN_PRICES_USD[raw.settings.subscriptionPlan];
-        }
-        if (typeof raw.settings.inlineHookBadge === 'boolean') {
-          settings.inlineHookBadge = raw.settings.inlineHookBadge;
-        }
-        if (typeof raw.settings.includeLegacyEstimated === 'boolean') {
-          settings.includeLegacyEstimated = raw.settings.includeLegacyEstimated;
-        }
-        if (raw.settings.appearance && typeof raw.settings.appearance === 'object') {
-          settings.appearance = sanitizeAppearance(raw.settings.appearance, DEFAULT_APPEARANCE);
-        }
+    if (raw && typeof raw === 'object' && raw.settings && typeof raw.settings === 'object') {
+      if (raw.settings.subscriptionPlan) {
+        const normPlan = normalizePlanId(raw.settings.subscriptionPlan);
+        settings.subscriptionPlan = normPlan;
+        settings.subscriptionMonthlyUsd = PLAN_PRICES_USD[normPlan] ?? null;
+      }
+      if (typeof raw.settings.inlineHookBadge === 'boolean') {
+        settings.inlineHookBadge = raw.settings.inlineHookBadge;
+      }
+      if (typeof raw.settings.includeLegacyEstimated === 'boolean') {
+        settings.includeLegacyEstimated = raw.settings.includeLegacyEstimated;
+      }
+      if (raw.settings.appearance && typeof raw.settings.appearance === 'object') {
+        settings.appearance = sanitizeAppearance(raw.settings.appearance, DEFAULT_APPEARANCE);
+      }
+      if (raw.settings.pet && typeof raw.settings.pet === 'object') {
+        settings.pet = sanitizePet(raw.settings.pet, DEFAULT_PET);
       }
     }
   } catch {
@@ -438,25 +546,26 @@ function loadPricingConfig(configPath) {
     settings.fxFetchedAt = fx.fetchedAt || null;
   }
 
-  return { models, settings, configPath: fp };
+  return { schemaVersion: SCHEMA_VERSION, models, settings, configPath: fp };
 }
 
 function savePricingConfig(update, configPath) {
   const fp = getPricingConfigPath(configPath);
-  let existing = { settings: {} };
-  try {
-    if (fs.existsSync(fp)) {
-      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-      if (parsed && typeof parsed === 'object' && parsed.settings && typeof parsed.settings === 'object') {
-        existing.settings = { ...parsed.settings };
-      }
-    }
-  } catch {
-    existing = { settings: {} };
+  let existing = { schemaVersion: SCHEMA_VERSION, settings: {} };
+
+  const primary = readJsonSafe(fp, { retries: 5, useBackup: true });
+  const loaded = primary.data;
+  if (!loaded && primary.exists && !(update && update.resetDefaults)) {
+    // Refuse to wipe user's existing subscription plan & appearance if the file is temporarily locked/unreadable.
+    return loadPricingConfig(fp);
+  }
+  if (loaded && typeof loaded === 'object' && loaded.settings && typeof loaded.settings === 'object') {
+    existing.settings = { ...loaded.settings };
   }
 
   if (update && update.resetDefaults) {
     existing = {
+      schemaVersion: SCHEMA_VERSION,
       settings: {
         subscriptionPlan: DEFAULT_SETTINGS.subscriptionPlan,
         inlineHookBadge: DEFAULT_SETTINGS.inlineHookBadge,
@@ -465,8 +574,8 @@ function savePricingConfig(update, configPath) {
     };
   } else if (update && update.settings && typeof update.settings === 'object') {
     const u = update.settings;
-    if (u.subscriptionPlan && PLAN_PRICES_USD[u.subscriptionPlan] != null) {
-      existing.settings.subscriptionPlan = u.subscriptionPlan;
+    if (u.subscriptionPlan) {
+      existing.settings.subscriptionPlan = normalizePlanId(u.subscriptionPlan);
     }
     if (typeof u.inlineHookBadge === 'boolean') {
       existing.settings.inlineHookBadge = u.inlineHookBadge;
@@ -477,15 +586,16 @@ function savePricingConfig(update, configPath) {
     if (u.appearance && typeof u.appearance === 'object') {
       existing.settings.appearance = sanitizeAppearance(u.appearance, existing.settings.appearance);
     }
+    if (u.pet && typeof u.pet === 'object') {
+      existing.settings.pet = sanitizePet(u.pet, existing.settings.pet);
+    }
   }
 
-  // Never persist user overrides for vndPerUsd or official model prices.
   delete existing.settings.vndPerUsd;
+  delete existing.settings.subscriptionMonthlyUsd;
+  existing.updatedAtMs = Date.now();
 
-  fs.mkdirSync(path.dirname(fp), { recursive: true });
-  const tmp = `${fp}.tmp.${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(existing, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, fp);
+  writeJsonAtomic(fp, existing, { keepBackup: !(update && update.resetDefaults) });
   return loadPricingConfig(fp);
 }
 
@@ -560,6 +670,31 @@ function resolveModel(rawModel, catalog) {
   }
   if (best) return best;
 
+  // Family-level resilient fallback for newly launched model variants (never silently price at $0 unless placeholder/unknown!)
+  if (!lower.startsWith('model_placeholder_') && lower !== 'unknown') {
+    let fallbackKey = null;
+    if (lower.includes('gemini-4') && lower.includes('hydrogen')) fallbackKey = 'gemini-4-hydrogen';
+    else if (lower.includes('gemini-4') && (lower.includes('carbon') || lower.includes('argon') || lower.includes('pro') || lower.includes('ultra'))) fallbackKey = 'gemini-4-carbon';
+    else if (lower.includes('gemini-4')) fallbackKey = 'gemini-4-neon';
+    else if (lower.includes('gemini-3') && lower.includes('pro')) fallbackKey = 'gemini-3.1-pro';
+    else if (lower.includes('gemini-3')) fallbackKey = 'gemini-3.8-flash';
+    else if (lower.includes('gemini-2')) fallbackKey = lower.includes('pro') ? 'gemini-2.5-pro' : 'gemini-2.5-flash';
+    else if (lower.includes('claude') && lower.includes('opus')) fallbackKey = 'claude-opus-5-5';
+    else if (lower.includes('claude') && lower.includes('haiku')) fallbackKey = 'claude-haiku-4-5';
+    else if (lower.includes('claude')) fallbackKey = 'claude-sonnet-5-5';
+
+    if (fallbackKey && models[fallbackKey]) {
+      return {
+        raw: trimmed,
+        canonicalId: fallbackKey,
+        effort,
+        pricing: models[fallbackKey],
+        matched: true,
+        inferredFamily: true
+      };
+    }
+  }
+
   // Placeholder / unknown models (e.g. MODEL_PLACEHOLDER_M530)
   return {
     raw: trimmed,
@@ -596,6 +731,7 @@ function calculateStepCost({
   inputTokens = 0,
   cacheReadTokens = 0,
   outputTokens = 0,
+  forceLongContext = null,
   catalog = null
 }) {
   const cfg = catalog || loadPricingConfig();
@@ -614,6 +750,7 @@ function calculateStepCost({
       displayName: resolved.raw || 'Unknown Model',
       effort: resolved.effort,
       matched: false,
+      inferredFamily: false,
       longContextTierApplied: false,
       inputTokens: inTok,
       cacheReadTokens: cacheTok,
@@ -632,8 +769,8 @@ function calculateStepCost({
 
   const useLong = Boolean(
     p.longContextThreshold &&
-    totalContextTokens > p.longContextThreshold &&
-    p.longContextInputPer1M != null
+    p.longContextInputPer1M != null &&
+    (typeof forceLongContext === 'boolean' ? forceLongContext : totalContextTokens > p.longContextThreshold)
   );
 
   const inRate = useLong ? Number(p.longContextInputPer1M) : Number(p.inputPer1M);
@@ -659,6 +796,7 @@ function calculateStepCost({
     family: p.family || 'Other',
     effort: resolved.effort,
     matched: true,
+    inferredFamily: Boolean(resolved.inferredFamily),
     longContextTierApplied: useLong,
     inputTokens: inTok,
     cacheReadTokens: cacheTok,
@@ -784,11 +922,18 @@ function formatTokens(n) {
 module.exports = {
   DEFAULT_MODELS,
   DEFAULT_APPEARANCE,
+  DEFAULT_PET,
+  VALID_PET_SKINS,
+  VALID_PLAN_IDS,
   DEFAULT_SETTINGS,
   PLAN_PRICES_USD,
+  normalizePlanId,
+  sanitizePet,
   getConfigDir,
   getPricingConfigPath,
   getLiveStatePath,
+  getPhaseStatePath,
+  getOverlayIntentPath,
   getFxCachePath,
   getWorkspaceMapPath,
   getWallpaperPath,

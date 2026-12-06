@@ -1,130 +1,98 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { execFile } = require('child_process');
+const {
+  getGeminiRoot,
+  resolveDataFile,
+  readJsonSafe,
+  writeJsonAtomic
+} = require('./storage');
 const {
   loadPricingConfig,
   calculateStepCost,
-  getConfigDir
+  normalizePlanId,
+  getLiveStatePath
 } = require('./pricing');
 const {
   listTranscriptFiles,
   parseTranscriptRaw,
-  loadRegisteredProjects,
-  loadWorkspaceMap,
   getUsageSummary
 } = require('./scanner');
 
 /**
- * Antigravity plan quota structures (Dec 2026):
- * - Free / Plus: weekly rolling reset only, no overage.
- * - Pro: 5-hour rolling window + weekly ceiling + optional AI Credits overage.
- * - Ultra 5x: 5x Pro baseline capacity (5h rolling + weekly ceiling + AI Credits).
- * - Ultra 20x: 20x Pro baseline capacity (5h rolling + weekly ceiling + AI Credits).
- * - Enterprise: org-pooled / GCP billing.
- *
- * Because Google meters by workload and does not expose server-side % via local API,
- * default USD ceilings serve as calibrated baselines and can be locked to the user's
- * real limit in 1 click via calibrateQuota().
+ * Official Google Antigravity subscription tiers (https://antigravity.google/pricing & /docs/plans).
+ * Zero invented USD quota caps: server-side % comes strictly from `agy -p /usage --output-format json`
+ * (or explicit user-recorded calibration if set).
  */
 const PLAN_PROFILES = {
   free: {
     id: 'free',
-    label: 'Free',
-    monthlyUsd: 0,
+    label: 'Individual (Free)',
     has5hWindow: false,
     hasWeeklyWindow: true,
     hasOverageCredits: false,
-    default5hUsd: null,
-    defaultWeeklyUsd: 15,
     recommendedPrimary: 'gemini-4-hydrogen',
     recommendedHeavy: 'gemini-4-hydrogen',
-    summaryVi: 'Reset theo tuần · Không có overage · Nên ưu tiên Gemini 4 Hydrogen',
-    summaryEn: 'Weekly reset only · No overage · Stick to Gemini 4 Hydrogen'
+    summaryVi: 'Hạn mức cơ bản làm mới mỗi tuần · Bao gồm Gemini 4 Hydrogen',
+    summaryEn: 'Baseline quota refreshed weekly · Includes Gemini 4 Hydrogen'
   },
   plus: {
     id: 'plus',
     label: 'Google AI Plus',
-    monthlyUsd: 4.99,
     has5hWindow: false,
     hasWeeklyWindow: true,
     hasOverageCredits: false,
-    default5hUsd: null,
-    defaultWeeklyUsd: 25,
     recommendedPrimary: 'gemini-4-hydrogen',
-    recommendedHeavy: 'gemini-4-neon',
-    summaryVi: 'Reset theo tuần · Giữ hạn mức bằng Hydrogen cho tác vụ thường',
-    summaryEn: 'Weekly reset · Preserve cap with Hydrogen on routine tasks'
+    recommendedHeavy: 'gemini-4-hydrogen',
+    summaryVi: 'Làm mới theo tuần · Bao gồm Gemini 4 Hydrogen',
+    summaryEn: 'Weekly refreshed quota · Includes Gemini 4 Hydrogen'
   },
   pro: {
     id: 'pro',
     label: 'Google AI Pro',
-    monthlyUsd: 19.99,
     has5hWindow: true,
     hasWeeklyWindow: true,
     hasOverageCredits: true,
-    default5hUsd: 18,
-    defaultWeeklyUsd: 120,
     recommendedPrimary: 'gemini-4-hydrogen',
     recommendedHeavy: 'gemini-4-neon',
-    summaryVi: 'Cửa sổ lăn 5 giờ + Trần tuần · Có AI Credits dự phòng',
-    summaryEn: '5h rolling window + Weekly ceiling · Optional AI Credits overage'
+    summaryVi: 'Làm mới mỗi 5 giờ + giới hạn tuần · Hỗ trợ Gemini 4 Neon/Carbon & Claude 5.5',
+    summaryEn: 'Refreshed every 5 hours + weekly limit · Gemini 4 Neon/Carbon & Claude 5.5'
   },
-  ultra5x: {
-    id: 'ultra5x',
-    label: 'Google AI Ultra 5x',
-    monthlyUsd: 99.99,
+  ultra: {
+    id: 'ultra',
+    label: 'Google AI Ultra',
     has5hWindow: true,
     hasWeeklyWindow: true,
     hasOverageCredits: true,
-    default5hUsd: 90,
-    defaultWeeklyUsd: 600,
     recommendedPrimary: 'gemini-4-neon',
     recommendedHeavy: 'gemini-4-carbon',
-    summaryVi: 'Hạn mức 5x Pro · Cửa sổ 5 giờ + Trần tuần · Cần kiểm soát Subagent & Carbon',
-    summaryEn: '5x Pro capacity · 5h rolling + Weekly cap · Watch subagent & Carbon burn'
-  },
-  ultra20x: {
-    id: 'ultra20x',
-    label: 'Google AI Ultra 20x',
-    monthlyUsd: 199.99,
-    has5hWindow: true,
-    hasWeeklyWindow: true,
-    hasOverageCredits: true,
-    default5hUsd: 360,
-    defaultWeeklyUsd: 2400,
-    recommendedPrimary: 'gemini-4-neon',
-    recommendedHeavy: 'gemini-4-carbon',
-    summaryVi: 'Hạn mức 20x Pro · Phù hợp chạy đa luồng dài hạn và agent nặng',
-    summaryEn: '20x Pro capacity · Built for sustained multi-agent workloads'
+    summaryVi: 'Hạn mức cao nhất làm mới mỗi 5 giờ + giới hạn tuần tối đa · Đầy đủ Gemini 4 & Claude 5.5',
+    summaryEn: 'Highest 5-hour refreshed quota + maximum weekly limits · Full Gemini 4 & Claude 5.5'
   },
   enterprise: {
     id: 'enterprise',
-    label: 'Enterprise / Cloud',
-    monthlyUsd: 30,
+    label: 'Gemini Enterprise',
     has5hWindow: true,
     hasWeeklyWindow: true,
     hasOverageCredits: true,
-    default5hUsd: 60,
-    defaultWeeklyUsd: 400,
     recommendedPrimary: 'gemini-4-neon',
     recommendedHeavy: 'gemini-4-carbon',
-    summaryVi: 'Hạn mức theo tổ chức / Google Cloud Pay-As-You-Go',
-    summaryEn: 'Organization seat pool / Google Cloud pay-as-you-go'
+    summaryVi: 'Hạn mức doanh nghiệp qua Google Cloud / Gemini Enterprise',
+    summaryEn: 'Organization seat or Pay-as-you-go via Google Cloud'
   },
   api: {
     id: 'api',
-    label: 'Direct API',
-    monthlyUsd: 0,
+    label: 'Direct Gemini API',
     has5hWindow: false,
     hasWeeklyWindow: true,
     hasOverageCredits: false,
-    default5hUsd: null,
-    defaultWeeklyUsd: 100,
     recommendedPrimary: 'gemini-4-hydrogen',
     recommendedHeavy: 'gemini-4-neon',
-    summaryVi: 'Trả trực tiếp theo token API · Quản lý theo ngân sách tuần tự đặt',
-    summaryEn: 'Direct per-token API billing · Tracked against weekly target budget'
+    summaryVi: 'Tính phí trực tiếp theo token qua GEMINI_API_KEY',
+    summaryEn: 'Direct per-token consumption via GEMINI_API_KEY'
   }
 };
 
@@ -138,36 +106,45 @@ const HEAVY_MODELS = new Set([
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const AG_USAGE_TTL_MS = 45 * 1000;
+const AG_CREDITS_TTL_MS = 5 * 60 * 1000;
+const AG_MODELS_TTL_MS = 6 * 60 * 60 * 1000;
+const CIRCUIT_BREAKER_COOLDOWN_MS = 5 * 60 * 1000;
+
+let _circuitState = {
+  consecutiveFailures: 0,
+  cooldownUntilMs: 0,
+  lastError: null
+};
 
 function getQuotaStatePath(customPath) {
   if (customPath) return customPath;
-  return path.join(getConfigDir(), 'token-cost-quota.json');
+  return resolveDataFile('quota.json');
+}
+
+function getLiveUsageCachePath() {
+  return resolveDataFile('ag-usage.json');
+}
+
+function getLiveUsageLockPath() {
+  return resolveDataFile('ag-usage.lock');
 }
 
 function loadQuotaState(customPath) {
   const fp = getQuotaStatePath(customPath);
-  try {
-    if (fs.existsSync(fp)) {
-      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-      if (parsed && typeof parsed === 'object') {
-        return {
-          calibrations: parsed.calibrations && typeof parsed.calibrations === 'object' ? parsed.calibrations : {},
-          projectBudgets: parsed.projectBudgets && typeof parsed.projectBudgets === 'object' ? parsed.projectBudgets : {}
-        };
-      }
-    }
-  } catch {
-    // Fall back to empty state.
+  const parsed = readJsonSafe(fp, { retries: 3 }).data;
+  if (parsed && typeof parsed === 'object') {
+    return {
+      calibrations: parsed.calibrations && typeof parsed.calibrations === 'object' ? parsed.calibrations : {},
+      projectBudgets: parsed.projectBudgets && typeof parsed.projectBudgets === 'object' ? parsed.projectBudgets : {}
+    };
   }
   return { calibrations: {}, projectBudgets: {} };
 }
 
 function saveQuotaState(state, customPath) {
   const fp = getQuotaStatePath(customPath);
-  fs.mkdirSync(path.dirname(fp), { recursive: true });
-  const tmp = `${fp}.tmp.${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, fp);
+  writeJsonAtomic(fp, state, { keepBackup: true });
   return state;
 }
 
@@ -179,30 +156,414 @@ function severityForPct(pct) {
   return 'ok';
 }
 
-function getEffectiveLimits(planId, quotaState) {
-  const profile = PLAN_PROFILES[planId] || PLAN_PROFILES.pro;
-  const cal = quotaState?.calibrations?.[profile.id] || {};
-  const limit5hUsd = profile.has5hWindow
-    ? (Number(cal.fiveHourUsd) > 0 ? Number(cal.fiveHourUsd) : profile.default5hUsd)
-    : null;
-  const limitWeeklyUsd = profile.hasWeeklyWindow
-    ? (Number(cal.weeklyUsd) > 0 ? Number(cal.weeklyUsd) : profile.defaultWeeklyUsd)
-    : null;
+function readHostAntigravityFlags(geminiHome) {
+  const root = getGeminiRoot(geminiHome);
+  const out = {
+    useAiCredits: null,
+    hasGcpConfig: false,
+    modelProvider: null
+  };
+  try {
+    const appCfg = readJsonSafe(path.join(root, 'config', 'config.json'), { retries: 1 }).data;
+    if (appCfg?.userSettings && typeof appCfg.userSettings.useAiCredits === 'boolean') {
+      out.useAiCredits = appCfg.userSettings.useAiCredits;
+    }
+  } catch {}
+  try {
+    const cliCfg = readJsonSafe(path.join(root, 'antigravity-cli', 'settings.json'), { retries: 1 }).data;
+    if (cliCfg && typeof cliCfg === 'object') {
+      if (out.useAiCredits === null && typeof cliCfg.useG1Credits === 'boolean') {
+        out.useAiCredits = cliCfg.useG1Credits;
+      }
+      if (cliCfg.gcp && typeof cliCfg.gcp === 'object' && Object.keys(cliCfg.gcp).length > 0) {
+        out.hasGcpConfig = true;
+      }
+      if (typeof cliCfg.modelProvider === 'string' && cliCfg.modelProvider) {
+        out.modelProvider = cliCfg.modelProvider;
+      }
+    }
+  } catch {}
+  return out;
+}
 
+let _cachedAgyBin = undefined;
+function findAgyExecutable() {
+  if (_cachedAgyBin !== undefined) return _cachedAgyBin;
+  const isWin = process.platform === 'win32';
+  const exeName = isWin ? 'agy.exe' : 'agy';
+  const home = os.homedir();
+  const localApp = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+
+  const candidates = [];
+  const pathEnv = process.env.PATH || process.env.Path || '';
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (dir && dir.trim()) candidates.push(path.join(dir.trim(), exeName));
+  }
+  if (isWin) {
+    candidates.push(
+      path.join(localApp, 'agy', 'bin', 'agy.exe'),
+      path.join(localApp, 'Programs', 'Antigravity', 'bin', 'agy.exe'),
+      path.join(home, '.gemini', 'bin', 'agy.exe'),
+      path.join(home, '.gemini', 'antigravity-cli', 'bin', 'agy.exe'),
+      path.join(home, '.gemini', 'antigravity', 'bin', 'agy.exe')
+    );
+  } else {
+    candidates.push(
+      path.join(home, '.gemini', 'bin', 'agy'),
+      path.join(home, '.local', 'bin', 'agy'),
+      '/usr/local/bin/agy',
+      '/opt/homebrew/bin/agy'
+    );
+  }
+
+  for (const fp of candidates) {
+    try {
+      if (fp && fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+        _cachedAgyBin = fp;
+        return fp;
+      }
+    } catch {}
+  }
+  _cachedAgyBin = null;
+  return null;
+}
+
+function execFilePromise(bin, args, timeoutMs = 9000) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      bin,
+      args,
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' },
+      (err, stdout) => {
+        if (err) return reject(err);
+        resolve(stdout || '');
+      }
+    );
+  });
+}
+
+function normalizeResetIso(rawReset) {
+  if (!rawReset || typeof rawReset !== 'string') return null;
+  const ms = Date.parse(rawReset);
+  if (!Number.isFinite(ms) || ms <= Date.UTC(2005, 0, 1)) return null;
+  return new Date(ms).toISOString();
+}
+
+function parseAgyUsageOutput(rawStdout) {
+  if (!rawStdout || typeof rawStdout !== 'string') return null;
+  const trimmed = rawStdout.trim();
+  if (!trimmed) return null;
+
+  let parsedJson = null;
+  const firstBrace = trimmed.indexOf('{');
+  if (firstBrace >= 0) {
+    try {
+      parsedJson = JSON.parse(trimmed.slice(firstBrace));
+    } catch {
+      parsedJson = null;
+    }
+  }
+
+  const groupsOut = [];
+  const rawGroups = parsedJson?.command?.data?.groups;
+  if (Array.isArray(rawGroups) && rawGroups.length > 0) {
+    for (const g of rawGroups) {
+      const name = String(g?.name || 'Models').trim();
+      const lowName = name.toLowerCase();
+      const groupId = lowName.includes('gemini')
+        ? 'gemini'
+        : (lowName.includes('claude') || lowName.includes('gpt') ? 'claude_gpt' : lowName.replace(/[^a-z0-9]+/g, '_'));
+      let fiveHour = null;
+      let weekly = null;
+      for (const b of Array.isArray(g?.buckets) ? g.buckets : []) {
+        const frac = Number(b?.remaining_fraction);
+        if (!Number.isFinite(frac)) continue;
+        const remPct = Math.max(0, Math.min(100, frac * 100));
+        const usedPct = Math.max(0, Math.min(100, 100 - remPct));
+        const bucketObj = {
+          id: b.id || '',
+          name: b.name || '',
+          description: b.description || null,
+          remainingFraction: frac,
+          remainingPct: Number(remPct.toFixed(2)),
+          usedPct: Number(usedPct.toFixed(2)),
+          resetAt: normalizeResetIso(b.reset_time)
+        };
+        const win = String(b.window || b.id || b.name || '').toLowerCase();
+        if (win.includes('5h') || win.includes('five')) fiveHour = bucketObj;
+        else if (win.includes('week')) weekly = bucketObj;
+      }
+      groupsOut.push({
+        id: groupId,
+        name,
+        description: g.description || null,
+        fiveHour,
+        weekly
+      });
+    }
+  } else {
+    const byName = new Map();
+    const tsvText = parsedJson?.response || trimmed;
+    for (const line of String(tsvText).split(/\r?\n/)) {
+      const parts = line.split('\t').map((s) => s.trim());
+      if (parts.length < 3) continue;
+      const [gName, winLabel, pctStr, resetStr] = parts;
+      const m = pctStr.match(/(\d+(?:\.\d+)?)\s*%/);
+      if (!m) continue;
+      const remPct = Math.max(0, Math.min(100, Number(m[1])));
+      const usedPct = Math.max(0, Math.min(100, 100 - remPct));
+      if (!byName.has(gName)) {
+        const low = gName.toLowerCase();
+        byName.set(gName, {
+          id: low.includes('gemini') ? 'gemini' : (low.includes('claude') || low.includes('gpt') ? 'claude_gpt' : low.replace(/[^a-z0-9]+/g, '_')),
+          name: gName,
+          description: null,
+          fiveHour: null,
+          weekly: null
+        });
+      }
+      const bucketObj = {
+        id: '',
+        name: winLabel,
+        description: null,
+        remainingFraction: remPct / 100,
+        remainingPct: Number(remPct.toFixed(2)),
+        usedPct: Number(usedPct.toFixed(2)),
+        resetAt: normalizeResetIso(resetStr)
+      };
+      const lowWin = winLabel.toLowerCase();
+      if (lowWin.includes('five') || lowWin.includes('5h') || lowWin.includes('5 hour')) byName.get(gName).fiveHour = bucketObj;
+      else if (lowWin.includes('week')) byName.get(gName).weekly = bucketObj;
+    }
+    groupsOut.push(...byName.values());
+  }
+
+  if (groupsOut.length === 0) return null;
   return {
-    profile,
+    description: parsedJson?.command?.data?.description || null,
+    groups: groupsOut
+  };
+}
+
+function parseAgyModelsOutput(rawStdout) {
+  if (!rawStdout || typeof rawStdout !== 'string') return [];
+  const models = [];
+  for (const line of rawStdout.split(/\r?\n/)) {
+    const parts = line.split('\t').map((s) => s.trim());
+    if (parts.length >= 2 && /^[a-z0-9._-]+$/i.test(parts[0])) {
+      models.push({ id: parts[0], label: parts[1] });
+    }
+  }
+  return models;
+}
+
+function readCachedAntigravityUsage() {
+  const parsed = readJsonSafe(getLiveUsageCachePath(), { retries: 2 }).data;
+  if (parsed && parsed.available && Array.isArray(parsed.groups) && parsed.groups.length > 0) {
+    return parsed;
+  }
+  return null;
+}
+
+function syncLiveJsonQuotaBlock(liveUsageDoc) {
+  try {
+    const lp = getLiveStatePath();
+    if (!fs.existsSync(lp) || !liveUsageDoc?.available) return;
+    const cur = readJsonSafe(lp, { retries: 2 }).data;
+    if (!cur || typeof cur !== 'object') return;
+    const activeModel = String(cur.modelName || '').toLowerCase();
+    const wantClaude = activeModel.includes('claude') || activeModel.includes('gpt');
+    const grp =
+      liveUsageDoc.groups.find((g) => g.id === (wantClaude ? 'claude_gpt' : 'gemini')) ||
+      liveUsageDoc.groups.find((g) => g.id === 'gemini') ||
+      liveUsageDoc.groups[0];
+    if (!grp) return;
+
+    const rem5 = grp.fiveHour ? grp.fiveHour.remainingPct : null;
+    const pct5 = grp.fiveHour ? grp.fiveHour.usedPct : null;
+    const rem7 = grp.weekly ? grp.weekly.remainingPct : null;
+    const pct7 = grp.weekly ? grp.weekly.usedPct : null;
+    const remVals = [rem5, rem7].filter((v) => v != null && Number.isFinite(v));
+    const minRem = remVals.length ? Math.min(...remVals) : null;
+    const low30 = minRem != null && minRem <= 30;
+    const resetMs = grp.fiveHour?.resetAt ? Date.parse(grp.fiveHour.resetAt) : null;
+    const nextRelMin = resetMs && resetMs > Date.now() ? Math.max(1, Math.ceil((resetMs - Date.now()) / 60000)) : null;
+
+    const sev5 = severityForPct(pct5);
+    const sev7 = severityForPct(pct7);
+    const rank = { ok: 0, warning: 1, critical: 2, exceeded: 3 };
+    cur.quota = {
+      ...(cur.quota || {}),
+      quotaSource: 'antigravity_live',
+      activeGroupId: grp.id,
+      activeGroupName: grp.name,
+      overallStatus: rank[sev5] >= rank[sev7] ? sev5 : sev7,
+      pct5h: pct5,
+      pct7d: pct7,
+      rem5hPct: rem5,
+      rem7dPct: rem7,
+      minRemainingPct: minRem,
+      isLowQuota30: low30,
+      nextReleaseInMinutes: nextRelMin,
+      remainingCredits: liveUsageDoc.remainingCredits ?? cur.quota?.remainingCredits ?? null,
+      groups: liveUsageDoc.groups
+    };
+    writeJsonAtomic(lp, cur, { keepBackup: false });
+  } catch {
+    // non-fatal
+  }
+}
+
+async function refreshLiveAntigravityUsage({ force = false, ttlMs = AG_USAGE_TTL_MS, includeCredits = false } = {}) {
+  const now = Date.now();
+  const existing = readCachedAntigravityUsage();
+  if (!force && existing && existing.fetchedAtMs && (now - existing.fetchedAtMs) < ttlMs) {
+    return existing;
+  }
+
+  // Circuit breaker: back off for 5 minutes after 2 consecutive CLI failures/timeouts (unless manual force=true)
+  if (!force && _circuitState.cooldownUntilMs > now) {
+    return existing ? { ...existing, stale: true, lastError: _circuitState.lastError } : null;
+  }
+
+  const agyBin = findAgyExecutable();
+  if (!agyBin) return existing ? { ...existing, stale: true } : null;
+
+  const lockFp = getLiveUsageLockPath();
+  try {
+    if (!force && fs.existsSync(lockFp)) {
+      const lst = fs.statSync(lockFp);
+      if ((now - lst.mtimeMs) < 12000) {
+        return existing || null;
+      }
+    }
+    fs.mkdirSync(path.dirname(lockFp), { recursive: true });
+    fs.writeFileSync(lockFp, String(process.pid), 'utf8');
+  } catch {}
+
+  try {
+    const rawUsage = await execFilePromise(agyBin, ['-p', '/usage', '--output-format', 'json', '--print-timeout', '8s'], 9500);
+    const parsedUsage = parseAgyUsageOutput(rawUsage);
+    if (!parsedUsage) throw new Error('Empty or unrecognized /usage output');
+
+    // Reset circuit breaker on clean success
+    _circuitState = { consecutiveFailures: 0, cooldownUntilMs: 0, lastError: null };
+
+    let remainingCredits = existing?.remainingCredits ?? null;
+    let creditsFetchedAtMs = existing?.creditsFetchedAtMs ?? 0;
+    if (includeCredits || force || !creditsFetchedAtMs || (now - creditsFetchedAtMs) > AG_CREDITS_TTL_MS) {
+      try {
+        const rawCred = await execFilePromise(agyBin, ['-p', '/credits', '--output-format', 'json', '--print-timeout', '6s'], 7000);
+        const brace = rawCred.indexOf('{');
+        if (brace >= 0) {
+          const cj = JSON.parse(rawCred.slice(brace));
+          if (cj?.command?.data?.remaining_credits != null) {
+            remainingCredits = Number(cj.command.data.remaining_credits) || 0;
+            creditsFetchedAtMs = Date.now();
+          }
+        }
+      } catch {}
+    }
+
+    let availableModels = existing?.availableModels || [];
+    let modelsFetchedAtMs = existing?.modelsFetchedAtMs || 0;
+    if (!modelsFetchedAtMs || (now - modelsFetchedAtMs) > AG_MODELS_TTL_MS) {
+      try {
+        const rawModels = await execFilePromise(agyBin, ['models'], 6000);
+        const parsedModels = parseAgyModelsOutput(rawModels);
+        if (parsedModels.length > 0) {
+          availableModels = parsedModels;
+          modelsFetchedAtMs = Date.now();
+        }
+      } catch {}
+    }
+
+    const doc = {
+      available: true,
+      stale: false,
+      source: 'antigravity_live',
+      fetchedAt: new Date().toISOString(),
+      fetchedAtMs: Date.now(),
+      remainingCredits,
+      creditsFetchedAtMs,
+      availableModels,
+      modelsFetchedAtMs,
+      description: parsedUsage.description,
+      groups: parsedUsage.groups
+    };
+
+    writeJsonAtomic(getLiveUsageCachePath(), doc, { keepBackup: false });
+    syncLiveJsonQuotaBlock(doc);
+    return doc;
+  } catch (err) {
+    _circuitState.consecutiveFailures += 1;
+    _circuitState.lastError = err?.message || String(err);
+    if (_circuitState.consecutiveFailures >= 2) {
+      _circuitState.cooldownUntilMs = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS;
+    }
+    return existing ? { ...existing, stale: true, lastError: _circuitState.lastError } : null;
+  } finally {
+    try { if (fs.existsSync(lockFp)) fs.unlinkSync(lockFp); } catch {}
+  }
+}
+
+function triggerBackgroundUsageRefresh({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && _circuitState.cooldownUntilMs > now) return false;
+  const existing = readCachedAntigravityUsage();
+  if (!force && existing && existing.fetchedAtMs && (now - existing.fetchedAtMs) < AG_USAGE_TTL_MS) {
+    return false;
+  }
+  const lockFp = getLiveUsageLockPath();
+  try {
+    if (fs.existsSync(lockFp) && (now - fs.statSync(lockFp).mtimeMs) < 12000) return false;
+  } catch {}
+  if (!findAgyExecutable()) return false;
+  refreshLiveAntigravityUsage({ force }).catch(() => {});
+  return true;
+}
+
+/**
+ * Infer real account tier capabilities from live Antigravity buckets, `agy models`, and host settings
+ * when no explicit plan override was chosen, or validate whether 5h window actually exists on the account.
+ */
+function resolveAccountPlanProfile(requestedPlanRaw, liveUsage, hostFlags, userExplicitlySavedPlan) {
+  if (requestedPlanRaw) {
+    const norm = normalizePlanId(requestedPlanRaw);
+    return PLAN_PROFILES[norm] || PLAN_PROFILES.pro;
+  }
+
+  if (hostFlags?.modelProvider === 'gemini') return PLAN_PROFILES.api;
+  if (hostFlags?.hasGcpConfig) return PLAN_PROFILES.enterprise;
+
+  if (liveUsage?.available) {
+    const modelIds = (liveUsage.availableModels || []).map((m) => m.id.toLowerCase());
+    const hasEnterpriseModel = modelIds.some((id) => id.includes('gemini-3.8') || id.includes('gemini-3.7') || id.includes('gemini-3.1'));
+    if (hasEnterpriseModel) return PLAN_PROFILES.enterprise;
+
+    const gemGrp = liveUsage.groups.find((g) => g.id === 'gemini') || liveUsage.groups[0];
+    if (gemGrp && !gemGrp.fiveHour && gemGrp.weekly) {
+      return userExplicitlySavedPlan === 'plus' ? PLAN_PROFILES.plus : PLAN_PROFILES.free;
+    }
+  }
+
+  const savedNorm = normalizePlanId(userExplicitlySavedPlan || 'pro');
+  return PLAN_PROFILES[savedNorm] || PLAN_PROFILES.pro;
+}
+
+function getEffectiveCalibrations(planId, quotaState) {
+  const cal = quotaState?.calibrations?.[planId] || {};
+  const limit5hUsd = Number(cal.fiveHourUsd) > 0 ? Number(cal.fiveHourUsd) : null;
+  const limitWeeklyUsd = Number(cal.weeklyUsd) > 0 ? Number(cal.weeklyUsd) : null;
+  return {
     limit5hUsd,
     limitWeeklyUsd,
-    calibrated5h: Boolean(Number(cal.fiveHourUsd) > 0),
-    calibratedWeekly: Boolean(Number(cal.weeklyUsd) > 0),
+    calibrated5h: limit5hUsd != null,
+    calibratedWeekly: limitWeeklyUsd != null,
     calibratedAt: cal.calibratedAt || null
   };
 }
 
-/**
- * Compute real-time 5-hour rolling window, 7-day weekly window, burn rate,
- * quota release countdown, top quota drivers, and per-project budget status.
- */
 function getQuotaStatus({
   plan = null,
   nowMs = Date.now(),
@@ -213,9 +574,21 @@ function getQuotaStatus({
 } = {}) {
   const catalog = loadPricingConfig(configPath);
   const vndRate = Number(catalog.settings?.vndPerUsd) || 26075;
-  const planId = plan || catalog.settings?.subscriptionPlan || 'pro';
+  const hostFlags = readHostAntigravityFlags(geminiHome);
+
+  let liveUsage = null;
+  if (!geminiHome && !quotaStatePath) {
+    liveUsage = readCachedAntigravityUsage();
+    if (!liveUsage || !liveUsage.fetchedAtMs || (nowMs - liveUsage.fetchedAtMs) > AG_USAGE_TTL_MS) {
+      if (process.env.TOKEN_COST_NO_BG_USAGE !== '1') {
+        triggerBackgroundUsageRefresh({ force: false });
+      }
+    }
+  }
+
+  const profile = resolveAccountPlanProfile(plan, liveUsage, hostFlags, catalog.settings?.subscriptionPlan);
   const qState = loadQuotaState(quotaStatePath);
-  const limits = getEffectiveLimits(planId, qState);
+  const cal = getEffectiveCalibrations(profile.id, qState);
 
   const cutoff7d = nowMs - SEVEN_DAYS_MS;
   const cutoff5h = nowMs - FIVE_HOURS_MS;
@@ -298,7 +671,6 @@ function getQuotaStatus({
       const isHighCtx = c.totalContextTokens >= 300_000;
       const isCheckpoint = s.type === 'CHECKPOINT';
 
-      // 7-day accumulation
       w7d.costUsd += c.totalCostUsd;
       w7d.inputTokens += c.inputTokens;
       w7d.cacheReadTokens += c.cacheReadTokens;
@@ -320,7 +692,6 @@ function getQuotaStatus({
       if (isCheckpoint) w7d.checkpointCostUsd += c.totalCostUsd;
       if (w7d.oldestStepMs == null || tsMs < w7d.oldestStepMs) w7d.oldestStepMs = tsMs;
 
-      // 5-hour rolling accumulation
       if (tsMs >= cutoff5h) {
         w5h.costUsd += c.totalCostUsd;
         w5h.inputTokens += c.inputTokens;
@@ -341,7 +712,6 @@ function getQuotaStatus({
         if (tsMs < nextHourEdge5h) w5h.releasingNextHourUsd += c.totalCostUsd;
       }
 
-      // 1-hour burn rate
       if (tsMs >= cutoff1h) {
         w1h.costUsd += c.totalCostUsd;
         w1h.tokens += c.totalTokens;
@@ -360,26 +730,63 @@ function getQuotaStatus({
     }
   }
 
-  // Percentages, remaining, release timers & runway
-  const pct5h = limits.limit5hUsd ? (w5h.costUsd / limits.limit5hUsd) * 100 : null;
-  const rem5hUsd = limits.limit5hUsd != null ? Math.max(0, limits.limit5hUsd - w5h.costUsd) : null;
-  const nextRelease5hMs = w5h.oldestStepMs != null ? w5h.oldestStepMs + FIVE_HOURS_MS : null;
-  const nextRelease5hMin = nextRelease5hMs != null ? Math.max(0, Math.round((nextRelease5hMs - nowMs) / 60000)) : null;
+  const activeModelId = String(latestActiveSession?.modelId || '').toLowerCase();
+  const preferClaudeGroup = activeModelId.includes('claude') || activeModelId.includes('gpt');
+  const activeLiveGroup = liveUsage?.groups
+    ? (liveUsage.groups.find((g) => g.id === (preferClaudeGroup ? 'claude_gpt' : 'gemini')) ||
+       liveUsage.groups.find((g) => g.id === 'gemini') ||
+       liveUsage.groups[0] ||
+       null)
+    : null;
 
-  const pct7d = limits.limitWeeklyUsd ? (w7d.costUsd / limits.limitWeeklyUsd) * 100 : null;
-  const rem7dUsd = limits.limitWeeklyUsd != null ? Math.max(0, limits.limitWeeklyUsd - w7d.costUsd) : null;
-  const safeDailyUsd = limits.limitWeeklyUsd ? limits.limitWeeklyUsd / 7 : null;
+  // Percentages come ONLY from real Antigravity `/usage` OR explicit user-calibrated cap (NEVER invented defaults!)
+  const has5hWindow = plan ? profile.has5hWindow : Boolean(activeLiveGroup ? activeLiveGroup.fiveHour != null : profile.has5hWindow);
+  const useLive5h = Boolean(activeLiveGroup?.fiveHour && has5hWindow);
+  const useLive7d = Boolean(activeLiveGroup?.weekly && profile.hasWeeklyWindow);
 
-  const burnRateUsdPerHour = w1h.costUsd;
-  const runway5hMinutes =
-    rem5hUsd != null && burnRateUsdPerHour > 0.02
-      ? Math.round((rem5hUsd / burnRateUsdPerHour) * 60)
+  const calPct5h = cal.limit5hUsd ? (w5h.costUsd / cal.limit5hUsd) * 100 : null;
+  const calRem5hPct = calPct5h != null ? Math.max(0, 100 - calPct5h) : null;
+  const rem5hUsd = cal.limit5hUsd != null ? Math.max(0, cal.limit5hUsd - w5h.costUsd) : null;
+
+  const calPct7d = cal.limitWeeklyUsd ? (w7d.costUsd / cal.limitWeeklyUsd) * 100 : null;
+  const calRem7dPct = calPct7d != null ? Math.max(0, 100 - calPct7d) : null;
+  const rem7dUsd = cal.limitWeeklyUsd != null ? Math.max(0, cal.limitWeeklyUsd - w7d.costUsd) : null;
+
+  const pct5h = useLive5h ? activeLiveGroup.fiveHour.usedPct : calPct5h;
+  const rem5hPct = useLive5h ? activeLiveGroup.fiveHour.remainingPct : calRem5hPct;
+  const liveReset5hMs = useLive5h && activeLiveGroup.fiveHour.resetAt ? Date.parse(activeLiveGroup.fiveHour.resetAt) : null;
+  const fallbackRelease5hMs = !useLive5h && cal.calibrated5h && w5h.oldestStepMs != null ? w5h.oldestStepMs + FIVE_HOURS_MS : null;
+  const nextRelease5hMs = useLive5h ? liveReset5hMs : fallbackRelease5hMs;
+  const nextRelease5hMin =
+    nextRelease5hMs != null && nextRelease5hMs > nowMs
+      ? Math.max(1, Math.ceil((nextRelease5hMs - nowMs) / 60000))
       : null;
 
-  const overage5hUsd = limits.limit5hUsd != null ? Math.max(0, w5h.costUsd - limits.limit5hUsd) : 0;
-  const overage7dUsd = limits.limitWeeklyUsd != null ? Math.max(0, w7d.costUsd - limits.limitWeeklyUsd) : 0;
+  const pct7d = useLive7d ? activeLiveGroup.weekly.usedPct : calPct7d;
+  const rem7dPct = useLive7d ? activeLiveGroup.weekly.remainingPct : calRem7dPct;
+  const liveReset7dMs = useLive7d && activeLiveGroup.weekly.resetAt ? Date.parse(activeLiveGroup.weekly.resetAt) : null;
+  const nextRelease7dMin =
+    liveReset7dMs != null && liveReset7dMs > nowMs
+      ? Math.max(1, Math.ceil((liveReset7dMs - nowMs) / 60000))
+      : null;
 
-  // Per-project budget guards (evaluated over last 30 days)
+  const remCandidates = [rem5hPct, rem7dPct].filter((v) => v != null && Number.isFinite(v));
+  const minRemainingPct = remCandidates.length ? Math.min(...remCandidates) : null;
+  const isLowQuota30 = minRemainingPct != null && minRemainingPct <= 30;
+  const safeDailyUsd = cal.limitWeeklyUsd ? cal.limitWeeklyUsd / 7 : null;
+
+  const burnRateUsdPerHour = w1h.costUsd;
+  let runway5hMinutes = null;
+  if (useLive5h && rem5hPct != null && w5h.costUsd > 0.05 && pct5h > 0.2 && burnRateUsdPerHour > 0.02) {
+    const pctPerHour = (pct5h / Math.max(0.25, w5h.costUsd)) * burnRateUsdPerHour;
+    if (pctPerHour > 0.1) runway5hMinutes = Math.round((rem5hPct / pctPerHour) * 60);
+  } else if (rem5hUsd != null && burnRateUsdPerHour > 0.02) {
+    runway5hMinutes = Math.round((rem5hUsd / burnRateUsdPerHour) * 60);
+  }
+
+  const overage5hUsd = cal.limit5hUsd != null ? Math.max(0, w5h.costUsd - cal.limit5hUsd) : 0;
+  const overage7dUsd = cal.limitWeeklyUsd != null ? Math.max(0, w7d.costUsd - cal.limitWeeklyUsd) : 0;
+
   const s30 = summary30d || getUsageSummary({ days: 30, surface: 'all', limitSessions: 5, geminiHome, configPath });
   const projectBudgets = (s30.byProject || []).map((p) => {
     const b = qState.projectBudgets[p.id];
@@ -398,7 +805,6 @@ function getQuotaStatus({
     };
   });
 
-  // Overall status = worst of 5h & 7d
   const sev5h = severityForPct(pct5h);
   const sev7d = severityForPct(pct7d);
   const rank = { ok: 0, warning: 1, critical: 2, exceeded: 3 };
@@ -407,27 +813,49 @@ function getQuotaStatus({
   detectedLimitEvents.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   const activeCooldown = detectedLimitEvents.find((ev) => ev.resetAt && Date.parse(ev.resetAt) > nowMs) || null;
 
+  let quotaSource = 'unavailable';
+  if (useLive5h || useLive7d) quotaSource = liveUsage?.stale ? 'antigravity_cached' : 'antigravity_live';
+  else if (cal.calibrated5h || cal.calibratedWeekly) quotaSource = 'user_calibrated';
+
   return {
     generatedAt: new Date(nowMs).toISOString(),
     vndPerUsd: vndRate,
-    plan: limits.profile,
+    plan: profile,
     allPlans: Object.values(PLAN_PROFILES),
+    quotaSource,
+    hostFlags,
+    liveUsage: liveUsage
+      ? {
+          available: true,
+          stale: Boolean(liveUsage.stale),
+          fetchedAt: liveUsage.fetchedAt,
+          ageSeconds: liveUsage.fetchedAtMs ? Math.max(0, Math.round((nowMs - liveUsage.fetchedAtMs) / 1000)) : 0,
+          activeGroupId: activeLiveGroup?.id || 'gemini',
+          activeGroupName: activeLiveGroup?.name || 'Gemini Models',
+          remainingCredits: liveUsage.remainingCredits ?? null,
+          availableModels: liveUsage.availableModels || [],
+          groups: liveUsage.groups
+        }
+      : { available: false, stale: false, groups: [] },
     overallStatus: activeCooldown ? 'exceeded' : overallStatus,
+    minRemainingPct,
+    isLowQuota30,
     calibrated: {
-      fiveHour: limits.calibrated5h,
-      weekly: limits.calibratedWeekly,
-      calibratedAt: limits.calibratedAt
+      fiveHour: cal.calibrated5h,
+      weekly: cal.calibratedWeekly,
+      calibratedAt: cal.calibratedAt
     },
     detectedLimitEvents: detectedLimitEvents.slice(0, 5),
     activeCooldown,
     window5h: {
-      enabled: limits.profile.has5hWindow,
+      enabled: has5hWindow,
       usedUsd: w5h.costUsd,
       usedVnd: w5h.costUsd * vndRate,
-      limitUsd: limits.limit5hUsd,
-      limitVnd: limits.limit5hUsd != null ? limits.limit5hUsd * vndRate : null,
+      limitUsd: cal.limit5hUsd,
+      limitVnd: cal.limit5hUsd != null ? cal.limit5hUsd * vndRate : null,
       remainingUsd: rem5hUsd,
       remainingVnd: rem5hUsd != null ? rem5hUsd * vndRate : null,
+      remainingPct: rem5hPct,
       overageUsd: overage5hUsd,
       pct: pct5h,
       status: sev5h,
@@ -444,13 +872,14 @@ function getQuotaStatus({
       releasingNextHourVnd: w5h.releasingNextHourUsd * vndRate
     },
     window7d: {
-      enabled: limits.profile.hasWeeklyWindow,
+      enabled: profile.hasWeeklyWindow,
       usedUsd: w7d.costUsd,
       usedVnd: w7d.costUsd * vndRate,
-      limitUsd: limits.limitWeeklyUsd,
-      limitVnd: limits.limitWeeklyUsd != null ? limits.limitWeeklyUsd * vndRate : null,
+      limitUsd: cal.limitWeeklyUsd,
+      limitVnd: cal.limitWeeklyUsd != null ? cal.limitWeeklyUsd * vndRate : null,
       remainingUsd: rem7dUsd,
       remainingVnd: rem7dUsd != null ? rem7dUsd * vndRate : null,
+      remainingPct: rem7dPct,
       overageUsd: overage7dUsd,
       pct: pct7d,
       status: sev7d,
@@ -467,7 +896,9 @@ function getQuotaStatus({
       heavyModelSharePct: w7d.costUsd > 0 ? (w7d.heavyModelCostUsd / w7d.costUsd) * 100 : 0,
       highContextSteps: w7d.highContextSteps,
       checkpointCostUsd: w7d.checkpointCostUsd,
-      totalTokens: w7d.totalTokens
+      totalTokens: w7d.totalTokens,
+      nextReleaseAt: liveReset7dMs ? new Date(liveReset7dMs).toISOString() : null,
+      nextReleaseInMinutes: nextRelease7dMin
     },
     burnRate: {
       lastHourUsd: burnRateUsdPerHour,
@@ -481,12 +912,8 @@ function getQuotaStatus({
   };
 }
 
-/**
- * Calibrate 5h or weekly ceiling from the user's real observed spend when hitting a limit,
- * reset calibration, or configure per-project monthly budget guards.
- */
 function updateQuotaCalibration({
-  action, // 'mark_5h_limit' | 'mark_weekly_limit' | 'reset_calibration' | 'set_project_budget' | 'clear_project_budget'
+  action,
   plan = null,
   customLimitUsd = null,
   projectId = null,
@@ -547,10 +974,22 @@ function updateQuotaCalibration({
   return getQuotaStatus({ plan: planId, geminiHome, configPath, quotaStatePath });
 }
 
+function resetQuotaCircuitBreakerForTest() {
+  _circuitState = { consecutiveFailures: 0, cooldownUntilMs: 0, lastError: null };
+}
+
 module.exports = {
   PLAN_PROFILES,
   getQuotaStatePath,
+  getLiveUsageCachePath,
   loadQuotaState,
+  findAgyExecutable,
+  parseAgyUsageOutput,
+  parseAgyModelsOutput,
+  readCachedAntigravityUsage,
+  refreshLiveAntigravityUsage,
+  triggerBackgroundUsageRefresh,
+  resetQuotaCircuitBreakerForTest,
   getQuotaStatus,
   updateQuotaCalibration
 };
