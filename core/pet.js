@@ -562,6 +562,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
+const OVERLAY_REV = 242;
 
 function launchAntigravityOverlay(opts = {}) {
   if (process.platform !== 'win32') {
@@ -573,22 +574,20 @@ function launchAntigravityOverlay(opts = {}) {
   }
   const force = Boolean(opts && opts.force);
   const nowMs = Date.now();
+  try {
+    const pp = getPhaseStatePath();
+    const cur = readJsonSafe(pp, { retries: 1 }).data || {};
+    const nextPhase = {
+      ...(typeof cur === 'object' ? cur : {}),
+      requiredOverlayRev: OVERLAY_REV
+    };
+    if (force) nextPhase.wakeOverlayAtMs = nowMs;
+    writeJsonAtomic(pp, nextPhase, { keepBackup: false });
+  } catch {}
   if (!force && (nowMs - _lastOverlaySpawnMs) < 3500) {
     return { launched: true, exePath: exe, throttled: true };
   }
   _lastOverlaySpawnMs = nowMs;
-  if (force) {
-    try {
-      // Write a wake timestamp into phase.json ONLY on explicit user start so an already-running overlay immediately raises topmost
-      const pp = getPhaseStatePath();
-      const cur = readJsonSafe(pp, { retries: 1 }).data || {};
-      writeJsonAtomic(
-        pp,
-        { ...(typeof cur === 'object' ? cur : {}), wakeOverlayAtMs: nowMs },
-        { keepBackup: false }
-      );
-    } catch {}
-  }
   try {
     const child = spawn(exe, [], {
       cwd: path.dirname(exe),

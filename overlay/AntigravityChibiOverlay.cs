@@ -166,6 +166,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+        private const int OVERLAY_REV = 242;
         private const double STAGE_WIDTH = 252.0;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -316,6 +317,8 @@ namespace AntigravityChibiOverlay
         private string _customName = "";
         private string _customCatchphrase = "";
         private long _lastCustomBotsMs = 0;
+        private long _lastPricingSyncMs = 0;
+        private DateTime _lastPricingPollCheckUtc = DateTime.MinValue;
         private string _lastAccRenderKey = "";
         private double _scale = 1.0;
         private bool _showBubble = true;
@@ -598,7 +601,16 @@ namespace AntigravityChibiOverlay
                 return;
             }
 
-            if (low == "pricing.json" || low == "live.json" || low == "ag-usage.json")
+            if (low == "pricing.json")
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                {
+                    SyncPricingImmediate(true);
+                }));
+                return;
+            }
+
+            if (low == "live.json" || low == "ag-usage.json")
             {
                 QueueDebouncedRefresh(35);
             }
@@ -1405,6 +1417,30 @@ namespace AntigravityChibiOverlay
             return changed;
         }
 
+        private void SyncPricingImmediate(bool forceReload)
+        {
+            if (forceReload) _lastPricingWriteUtc = DateTime.MinValue;
+            if (!ReadPricingReadOnly(false)) return;
+            if (_shouldCloseFromPricing)
+            {
+                Close();
+                return;
+            }
+            EnsureBotSpritesLoaded(_activeBot);
+            ApplyScale();
+            _lastRenderedSpriteKey = "";
+            _lastAccRenderKey = "";
+            _lastRenderedBubbleKey = "";
+            if (_avatarHost != null)
+            {
+                var rebuiltMenu = BuildContextMenu();
+                _avatarHost.ContextMenu = rebuiltMenu;
+                if (_bubbleHost != null) _bubbleHost.ContextMenu = rebuiltMenu;
+            }
+            SpawnParticles(false);
+            ApplySpriteAndText();
+        }
+
         private void ResetTypingState()
         {
             _typingStreak = 0;
@@ -1441,6 +1477,21 @@ namespace AntigravityChibiOverlay
                 }
 
                 long nowUnixMs = (long)(now - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+
+                long reqRev = (long)GetDouble(doc, "requiredOverlayRev");
+                if (reqRev > OVERLAY_REV)
+                {
+                    Close();
+                    return;
+                }
+
+                long prSyncMs = (long)GetDouble(doc, "pricingUpdatedAtMs");
+                if (prSyncMs > _lastPricingSyncMs)
+                {
+                    _lastPricingSyncMs = prSyncMs;
+                    SyncPricingImmediate(true);
+                    if (_shouldCloseFromPricing) return;
+                }
 
                 // 0. Explicit wake signal when user toggles "Hiện Shin Chibi" ON inside Token Cost WebView2
                 long wakeMs = (long)GetDouble(doc, "wakeOverlayAtMs");
@@ -2440,6 +2491,13 @@ namespace AntigravityChibiOverlay
             {
                 Close();
                 return;
+            }
+
+            if ((now - _lastPricingPollCheckUtc).TotalMilliseconds >= 450)
+            {
+                _lastPricingPollCheckUtc = now;
+                SyncPricingImmediate(false);
+                if (_shouldCloseFromPricing) return;
             }
 
             TrackAntigravityWindow(now);

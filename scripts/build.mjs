@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as esbuild from 'esbuild';
 
@@ -53,7 +53,7 @@ function mirrorDir(src, dst, allowedTopEntries = null) {
         fs.copyFileSync(s, d);
       } catch (err) {
         if (err && (err.code === 'EBUSY' || err.code === 'EPERM')) {
-          stopRunningOverlayWait();
+          stopRunningPluginProcesses();
           fs.copyFileSync(s, d);
         } else {
           throw err;
@@ -63,7 +63,7 @@ function mirrorDir(src, dst, allowedTopEntries = null) {
   }
 }
 
-function stopRunningOverlayWait() {
+function stopRunningPluginProcesses() {
   if (process.platform !== 'win32') return;
   try {
     execFileSync(
@@ -71,7 +71,11 @@ function stopRunningOverlayWait() {
       [
         '-NoProfile',
         '-Command',
-        'Get-Process AntigravityChibiOverlay -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 650'
+        [
+          'Get-Process AntigravityChibiOverlay -ErrorAction SilentlyContinue | Stop-Process -Force;',
+          "Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'plugins[\\\\/]token-cost[\\\\/]dist[\\\\/]server\\.cjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };",
+          'Start-Sleep -Milliseconds 500'
+        ].join(' ')
       ],
       { stdio: 'ignore' }
     );
@@ -91,7 +95,7 @@ function buildAntigravityOverlay() {
     return;
   }
 
-  stopRunningOverlayWait();
+  stopRunningPluginProcesses();
 
   const distOvDir = path.join(ROOT, 'dist', 'AntigravityChibiOverlay');
   const pluginOvDir = path.join(PLUGIN_SRC, 'dist', 'overlay');
@@ -232,12 +236,31 @@ async function main() {
 
   if (doSyncPlugin) {
     if (process.platform === 'win32') {
-      stopRunningOverlayWait();
+      stopRunningPluginProcesses();
     }
     const targetDir = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'token-cost');
     console.log(`[build] Clean-installing self-contained plugin -> ${targetDir}`);
     mirrorDir(PLUGIN_SRC, targetDir, ['plugin.json', 'README.md', 'mcp_config.json', 'hooks.json', 'assets', 'skills', 'hooks', 'dist']);
     console.log('[build] Plugin clean-installed.');
+
+    // Auto-relaunch AntigravityChibiOverlay.exe if user currently has Window Overlay enabled in pricing.json
+    if (process.platform === 'win32') {
+      try {
+        const prPath = path.join(os.homedir(), '.gemini', 'plugin_data', 'token-cost', 'pricing.json');
+        if (fs.existsSync(prPath)) {
+          const pr = JSON.parse(fs.readFileSync(prPath, 'utf8'));
+          const pet = pr?.settings?.pet;
+          if (pet && pet.enabled !== false && pet.mode === 'window') {
+            const ovExe = path.join(targetDir, 'dist', 'overlay', 'AntigravityChibiOverlay.exe');
+            if (fs.existsSync(ovExe)) {
+              const child = spawn(ovExe, [], { cwd: path.dirname(ovExe), detached: true, stdio: 'ignore' });
+              child.unref();
+              console.log('[build] Relaunched updated AntigravityChibiOverlay.exe for active window mode.');
+            }
+          }
+        }
+      } catch {}
+    }
   }
 
   if (doZipPlugin) {

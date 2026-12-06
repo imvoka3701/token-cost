@@ -688,6 +688,17 @@ function savePricingConfig(update, configPath) {
   existing.updatedAtMs = Date.now();
 
   writeJsonAtomic(fp, existing, { keepBackup: !(update && update.resetDefaults) });
+  if (!configPath) {
+    try {
+      const pp = resolveDataFile('phase.json');
+      const curPhase = readJsonSafe(pp, { retries: 1 }).data || {};
+      writeJsonAtomic(
+        pp,
+        { ...(typeof curPhase === 'object' ? curPhase : {}), pricingUpdatedAtMs: existing.updatedAtMs },
+        { keepBackup: false }
+      );
+    } catch {}
+  }
   return loadPricingConfig(fp);
 }
 

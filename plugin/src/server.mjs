@@ -141,7 +141,7 @@ export function createTokenCostServer() {
           .optional()
           .describe('Filter to a specific project ID, project name, or folder path. Default "all".'),
         tab: z
-          .enum(['overview', 'quota', 'projects', 'sessions', 'calculator', 'pricing'])
+          .enum(['overview', 'quota', 'projects', 'sessions', 'calculator', 'chibi', 'pricing'])
           .optional()
           .describe('Initial dashboard tab (default "overview").'),
         conversationId: z
