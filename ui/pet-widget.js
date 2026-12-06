@@ -1,9 +1,19 @@
 import { PET_STATES, PET_SHEETS } from './pet-sprites.js';
 import { PET_ROSTER, PET_ROSTER_MAP, DEFAULT_PET_ID, getPetDialogue } from './pet-roster.js';
+import {
+  ACCESSORY_IMAGES,
+  BOT_CROWN_SOCKETS,
+  PET_ACCESSORY_MAP,
+  POSE_TILT_DEG,
+  PET_BUBBLE_THEME_MAP
+} from './pet-accessories.js';
 
 const PET_ICONS = {
   spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z"/></svg>',
   heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+  sakura: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.5 5.5 6 10 6 14a6 6 0 0 0 12 0c0-4-2.5-8.5-6-12zm0 4.2l1.6 2.1L12 6.8l-1.6 1.5L12 6.2z"/></svg>',
+  coin: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="9.5"/><rect x="10.6" y="7" width="2.8" height="10" rx="1.2" fill="#FFFBEB"/></svg>',
   bubble: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
   popout: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
   close: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
@@ -92,11 +102,14 @@ function evaluateLocalDraftHint(text, modelId, lang) {
   };
 }
 
-function buildMangaBubbleSvg(style, wRaw, hRaw) {
+function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
   const w = Math.max(166, Math.round(wRaw || 220));
   const h = Math.max(56, Math.round(hRaw || 76));
   const tailY = h + 13;
   const cx = Math.round(w * 0.5);
+  const th = themeObj || PET_BUBBLE_THEME_MAP['manga-classic'];
+  const fillCol = style === 'burst' ? (th.burstFill || th.fill) : th.fill;
+  const strokeCol = style === 'jagged' && th.id === 'cyber-frost' ? '#FB7185' : th.stroke;
 
   if (style === 'jagged') {
     const pts = [
@@ -115,8 +128,8 @@ function buildMangaBubbleSvg(style, wRaw, hRaw) {
     const d = `M ${pts.map((p) => `${p[0]} ${p[1]}`).join(' L ')} Z`;
     return `
       <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 4}" width="${w}" height="${tailY + 4}" aria-hidden="true">
-        <path d="${d}" fill="rgba(17,24,39,0.18)" transform="translate(2.5, 3.5)"/>
-        <path d="${d}" fill="#FFFFFF" stroke="#111111" stroke-width="2.9" stroke-linejoin="miter" stroke-miterlimit="6"/>
+        <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.5, 3.5)"/>
+        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.9" stroke-linejoin="miter" stroke-miterlimit="6"/>
       </svg>
     `;
   }
@@ -136,9 +149,9 @@ function buildMangaBubbleSvg(style, wRaw, hRaw) {
     ].join(' ');
     return `
       <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 6}" width="${w}" height="${tailY + 6}" aria-hidden="true">
-        <path d="${d}" fill="#FFFFFF" stroke="#1F2937" stroke-width="2.3" stroke-linejoin="round"/>
-        <circle cx="${cx - 4}" cy="${h + 5}" r="4.5" fill="#FFFFFF" stroke="#1F2937" stroke-width="2"/>
-        <circle cx="${cx - 10}" cy="${h + 13}" r="2.8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8"/>
+        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.3" stroke-linejoin="round"/>
+        <circle cx="${cx - 4}" cy="${h + 5}" r="4.5" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2"/>
+        <circle cx="${cx - 10}" cy="${h + 13}" r="2.8" fill="${fillCol}" stroke="${strokeCol}" stroke-width="1.8"/>
       </svg>
     `;
   }
@@ -159,8 +172,8 @@ function buildMangaBubbleSvg(style, wRaw, hRaw) {
     ].join(' ');
     return `
       <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
-        <path d="${d}" fill="rgba(17,24,39,0.16)" transform="translate(2, 3)"/>
-        <path d="${d}" fill="#FFFBEB" stroke="#111111" stroke-width="2.7" stroke-linejoin="round"/>
+        <path d="${d}" fill="rgba(17,24,39,0.18)" transform="translate(2, 3)"/>
+        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.7" stroke-linejoin="round"/>
       </svg>
     `;
   }
@@ -181,8 +194,8 @@ function buildMangaBubbleSvg(style, wRaw, hRaw) {
   ].join(' ');
   return `
     <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
-      <path d="${d}" fill="rgba(17,24,39,0.16)" transform="translate(2, 3)"/>
-      <path d="${d}" fill="#FFFFFF" stroke="#111111" stroke-width="2.8" stroke-linejoin="round"/>
+      <path d="${d}" fill="rgba(17,24,39,0.18)" transform="translate(2, 3)"/>
+      <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.8" stroke-linejoin="round"/>
     </svg>
   `;
 }
@@ -203,12 +216,19 @@ export function createPetCompanion({
   let cfg = {
     enabled: true,
     skin: DEFAULT_PET_ID,
+    accessory: 'none',
+    fxStyle: 'hearts',
+    bubbleTheme: 'manga-classic',
+    auraStyle: 'soft',
+    customName: '',
+    customCatchphrase: '',
     scale: 1.0,
     showBubble: true,
     roamEnabled: true,
     affinity: 0,
     patCount: 0
   };
+  let customMap = {};
   let live = {
     state: 'idle',
     modelLabel: null,
@@ -279,9 +299,11 @@ export function createPetCompanion({
       </div>
     </div>
     <div class="pet-avatar-shell" id="pet-avatar" title="Bấm để tương tác · Kéo để di chuyển">
-      <div class="pet-aura" id="pet-aura"></div>
+      <div class="pet-aura" id="pet-aura" data-aura="soft"></div>
       <div class="pet-flip" id="pet-flip">
-        <div class="pet-sprite chibi-sheet" id="pet-sprite"></div>
+        <div class="pet-sprite chibi-sheet" id="pet-sprite">
+          <img class="pet-acc-img hidden" id="pet-acc" alt="" draggable="false"/>
+        </div>
       </div>
       <div class="pet-fx" id="pet-fx"></div>
     </div>
@@ -296,19 +318,32 @@ export function createPetCompanion({
 
   const elBubble = wrap.querySelector('#pet-bubble');
   const elBubbleBg = wrap.querySelector('#pet-bubble-bg');
+  const elBubblePill = wrap.querySelector('#pet-bubble-pill');
   const elStatusLbl = wrap.querySelector('#pet-status-lbl');
   const elCostChip = wrap.querySelector('#pet-cost-chip');
   const elMsg = wrap.querySelector('#pet-msg');
+  const elAura = wrap.querySelector('#pet-aura');
   const elAvatar = wrap.querySelector('#pet-avatar');
   const elSprite = wrap.querySelector('#pet-sprite');
+  const elAcc = wrap.querySelector('#pet-acc');
   const elFx = wrap.querySelector('#pet-fx');
 
   let lastBubbleRenderKey = '';
   let lastSpriteRenderKey = '';
+  let lastAccRenderKey = '';
   let lastBubbleContentKey = '';
 
   function activeBotId() {
-    return PET_ROSTER_MAP[cfg.skin] ? cfg.skin : DEFAULT_PET_ID;
+    if (PET_ROSTER_MAP[cfg.skin]) return cfg.skin;
+    if (cfg.skin && customMap[cfg.skin]?.sheetDataUrl) return cfg.skin;
+    return DEFAULT_PET_ID;
+  }
+
+  function resolveCrownSocket(botId, pose) {
+    const customSock = customMap[botId]?.sockets?.[pose] || customMap[botId]?.sockets?.idle;
+    if (Array.isArray(customSock) && customSock.length >= 2) return customSock;
+    const builtIn = BOT_CROWN_SOCKETS[botId]?.[pose] || BOT_CROWN_SOCKETS[DEFAULT_PET_ID]?.[pose];
+    return builtIn || [0.5, 0.06];
   }
 
   function isErrorAlertLive() {
@@ -383,14 +418,22 @@ export function createPetCompanion({
     wrap.style.bottom = `${Math.round(pos.bottom)}px`;
   }
 
-  function spawnParticles(kind = 'heart') {
-    const count = kind === 'heart' ? 5 : 4;
+  function spawnParticles(overrideStyle = null) {
+    const fxId = overrideStyle || cfg.fxStyle || 'hearts';
+    const count = 5;
+    const iconSvg =
+      fxId === 'stars' ? PET_ICONS.spark
+        : fxId === 'bolts' ? PET_ICONS.bolt
+        : fxId === 'sakura' ? PET_ICONS.sakura
+        : fxId === 'coins' ? PET_ICONS.coin
+        : PET_ICONS.heart;
+
     for (let i = 0; i < count; i++) {
       const p = document.createElement('span');
-      p.className = `pet-particle ${kind}`;
-      p.innerHTML = kind === 'heart' ? PET_ICONS.heart : PET_ICONS.spark;
-      const dx = (Math.random() - 0.5) * 76;
-      const dy = -40 - Math.random() * 44;
+      p.className = `pet-particle fx-${fxId}`;
+      p.innerHTML = iconSvg;
+      const dx = (Math.random() - 0.5) * 80;
+      const dy = -42 - Math.random() * 46;
       p.style.setProperty('--dx', `${dx.toFixed(0)}px`);
       p.style.setProperty('--dy', `${dy.toFixed(0)}px`);
       p.style.left = `${44 + (Math.random() - 0.5) * 28}%`;
@@ -405,10 +448,11 @@ export function createPetCompanion({
     if (!elBubbleBg) return;
     const w = elBubble.offsetWidth || 216;
     const h = elBubble.offsetHeight || 70;
-    const key = `${style}:${w}x${h}`;
+    const th = PET_BUBBLE_THEME_MAP[cfg.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
+    const key = `${style}:${th.id}:${w}x${h}`;
     if (key === lastBubbleRenderKey) return;
     lastBubbleRenderKey = key;
-    elBubbleBg.innerHTML = buildMangaBubbleSvg(style, w, h);
+    elBubbleBg.innerHTML = buildMangaBubbleSvg(style, w, h, th);
   }
 
   function paint() {
@@ -420,7 +464,8 @@ export function createPetCompanion({
 
     const { pose, status } = resolvePoseAndStatus();
     const botId = activeBotId();
-    const charMeta = PET_ROSTER_MAP[botId] || PET_ROSTER[0];
+    const customChar = customMap[botId] || null;
+    const charMeta = customChar || PET_ROSTER_MAP[botId] || PET_ROSTER[0];
     const idx = Math.max(0, PET_STATES.indexOf(pose));
     const scale = Math.max(0.6, Math.min(1.6, Number(cfg.scale) || 1));
     const px = Math.round(138 * scale);
@@ -430,24 +475,63 @@ export function createPetCompanion({
     const dirStr = walkDir < 0 ? 'left' : 'right';
     if (wrap.dataset.dir !== dirStr) wrap.dataset.dir = dirStr;
     if (wrap.dataset.bot !== botId) wrap.dataset.bot = botId;
+    if (elAura) {
+      const auraMode = cfg.auraStyle || 'soft';
+      if (elAura.dataset.aura !== auraMode) elAura.dataset.aura = auraMode;
+    }
     if (elAvatar.style.width !== `${px}px`) {
       elAvatar.style.width = `${px}px`;
       elAvatar.style.height = `${px}px`;
     }
 
-    const spriteKey = `${botId}:${pose}:${px}`;
+    const sheetUrl = customChar?.sheetDataUrl || PET_SHEETS[botId] || PET_SHEETS[DEFAULT_PET_ID];
+    const spriteKey = `${botId}:${pose}:${px}:${sheetUrl.length}`;
     if (spriteKey !== lastSpriteRenderKey) {
       lastSpriteRenderKey = spriteKey;
-      const sheetUrl = PET_SHEETS[botId] || PET_SHEETS[DEFAULT_PET_ID];
       elSprite.className = 'pet-sprite chibi-sheet';
       elSprite.style.backgroundImage = `url("${sheetUrl}")`;
       elSprite.style.backgroundSize = `${PET_STATES.length * 100}% 100%`;
       elSprite.style.backgroundPosition = `${(idx / (PET_STATES.length - 1)) * 100}% 0%`;
     }
 
+    // Render Socket-Rigged Head/Companion Accessory on exact measured (crownX, crownY)
+    const accId = cfg.accessory || 'none';
+    const accMeta = PET_ACCESSORY_MAP[accId];
+    const accImgUrl = ACCESSORY_IMAGES[accId];
+    const hasAcc = Boolean(accMeta && accId !== 'none' && accImgUrl);
+    if (wrap.dataset.hasAcc !== (hasAcc ? '1' : '0')) {
+      wrap.dataset.hasAcc = hasAcc ? '1' : '0';
+    }
+    const accKey = `${botId}:${pose}:${px}:${accId}`;
+    if (elAcc && accKey !== lastAccRenderKey) {
+      lastAccRenderKey = accKey;
+      if (!accMeta || accId === 'none' || !accImgUrl) {
+        elAcc.classList.add('hidden');
+      } else {
+        const [sockX, sockY] = resolveCrownSocket(botId, pose);
+        const accPx = Math.max(22, Math.round(px * accMeta.sizeRatio));
+        const cxPx = Math.round((sockX + (accMeta.offsetXRatio || 0)) * px - accPx * 0.5);
+        const cyPx = Math.round((sockY + (accMeta.seatRatio || 0)) * px - accPx * 0.92);
+        const tilt = POSE_TILT_DEG[pose] || 0;
+        if (elAcc.getAttribute('src') !== accImgUrl) elAcc.setAttribute('src', accImgUrl);
+        elAcc.style.width = `${accPx}px`;
+        elAcc.style.height = `${accPx}px`;
+        elAcc.style.left = `${cxPx}px`;
+        elAcc.style.top = `${cyPx}px`;
+        elAcc.style.setProperty('--acc-tilt', `${tilt}deg`);
+        elAcc.classList.toggle('floating', (accMeta.floatAmp || 0) > 0);
+        elAcc.classList.remove('hidden');
+      }
+    }
+
     const effectiveLive = typingHint
       ? { ...live, promptPeek: { ...(live.promptPeek || {}), ...typingHint, hasPrompt: true } }
       : live;
+
+    const charOverride = {
+      name: cfg.customName || customChar?.name || '',
+      catchphrase: cfg.customCatchphrase || customChar?.catchphrase || ''
+    };
 
     let dlg;
     if (manualPose && customTrigger === 'preview') {
@@ -458,6 +542,7 @@ export function createPetCompanion({
         lang,
         isTyping: pose === 'typing',
         customTrigger: pose === 'happy' ? 'click_happy' : pose === 'shy' ? 'click_shy' : null,
+        charOverride,
         seed: dialogueSeed
       });
     } else {
@@ -468,16 +553,17 @@ export function createPetCompanion({
         lang,
         isTyping: typingOverride,
         customTrigger,
+        charOverride,
         seed: dialogueSeed
       });
     }
 
     const bStyle = dlg?.bubbleStyle || 'oval';
-    const badgeText = dlg?.badgeText || charMeta.name;
+    const bTheme = PET_BUBBLE_THEME_MAP[cfg.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
+    const badgeText = dlg?.badgeText || (charOverride.name || charMeta.name);
     const costText = fmtCompactMoney(live.todayCostUsd, vndRate, currency);
     const msgText = dlg?.text || '';
 
-    // Respect user's `showBubble: false` during background butt-wiggle; only override on direct click, live typing/peek, turn finish, or critical alert
     const showBub =
       cfg.showBubble ||
       Boolean(customTrigger) ||
@@ -488,12 +574,21 @@ export function createPetCompanion({
       bStyle === 'jagged' ||
       pose === 'alert';
 
-    const contentKey = `${bStyle}|${badgeText}|${costText}|${msgText}|${showBub ? 1 : 0}`;
+    const contentKey = `${bStyle}|${bTheme.id}|${badgeText}|${costText}|${msgText}|${showBub ? 1 : 0}`;
     if (contentKey !== lastBubbleContentKey) {
       lastBubbleContentKey = contentKey;
       elBubble.dataset.bubbleStyle = bStyle;
+      elBubble.dataset.bubbleTheme = bTheme.id;
+      if (elBubblePill) {
+        elBubblePill.style.background = bTheme.pillBg;
+        elBubblePill.style.borderColor = bTheme.id === 'cyber-frost' ? '#38BDF8' : '#FFFFFF';
+      }
+      elStatusLbl.style.color = bTheme.pillFg;
       elStatusLbl.textContent = badgeText;
+      elCostChip.style.background = bTheme.chipBg;
+      elCostChip.style.color = bTheme.chipFg;
       elCostChip.textContent = costText;
+      elMsg.style.color = bStyle === 'thought' && bTheme.id !== 'cyber-frost' ? '#334155' : bTheme.text;
       elMsg.textContent = msgText;
       elBubble.classList.toggle('visible', showBub);
       wrap.querySelector('#pet-btn-bubble')?.classList.toggle('active', cfg.showBubble !== false);
@@ -565,9 +660,21 @@ export function createPetCompanion({
           const nextPose = walkFrame === 0 ? 'walk1' : 'walk2';
           wrap.dataset.pose = nextPose;
           const idx = PET_STATES.indexOf(nextPose);
+          const curBot = activeBotId();
+          const curPx = Math.round(138 * Math.max(0.6, Math.min(1.6, Number(cfg.scale) || 1)));
           if (idx >= 0) {
             elSprite.style.backgroundPosition = `${(idx / (PET_STATES.length - 1)) * 100}% 0%`;
-            lastSpriteRenderKey = `${activeBotId()}:${nextPose}:${Math.round(138 * Math.max(0.6, Math.min(1.6, Number(cfg.scale) || 1)))}`;
+            lastSpriteRenderKey = `${curBot}:${nextPose}:${curPx}`;
+          }
+          const curAccId = cfg.accessory || 'none';
+          const curAccMeta = PET_ACCESSORY_MAP[curAccId];
+          if (elAcc && curAccId !== 'none' && curAccMeta) {
+            const [sx, sy] = resolveCrownSocket(curBot, nextPose);
+            const accPx = Math.max(22, Math.round(curPx * curAccMeta.sizeRatio));
+            elAcc.style.left = `${Math.round((sx + (curAccMeta.offsetXRatio || 0)) * curPx - accPx * 0.5)}px`;
+            elAcc.style.top = `${Math.round((sy + (curAccMeta.seatRatio || 0)) * curPx - accPx * 0.92)}px`;
+            elAcc.style.setProperty('--acc-tilt', `${POSE_TILT_DEG[nextPose] || 0}deg`);
+            lastAccRenderKey = `${curBot}:${nextPose}:${curPx}:${curAccId}`;
           }
         }
       }
@@ -666,7 +773,7 @@ export function createPetCompanion({
         }
         paint();
       }, 3000);
-      spawnParticles(nextClickPose === 'butt' ? 'spark' : 'heart');
+      spawnParticles(nextClickPose === 'butt' ? 'stars' : null);
       paint();
       if (onPat) onPat();
     }
@@ -721,8 +828,8 @@ export function createPetCompanion({
       clearTimeout(patTimer);
       clearTimeout(triggerTimer);
       clearTimeout(buttTimer);
-      if (poseName === 'happy' || poseName === 'shy') spawnParticles('heart');
-      else if (poseName === 'butt') spawnParticles('spark');
+      if (poseName === 'happy' || poseName === 'shy') spawnParticles(null);
+      else if (poseName === 'butt') spawnParticles('stars');
       manualTimer = setTimeout(() => {
         manualPose = null;
         if (customTrigger === 'preview') customTrigger = null;
@@ -768,6 +875,15 @@ export function createPetCompanion({
     },
 
     update(opts = {}) {
+      if (opts.customChibis && Array.isArray(opts.customChibis)) {
+        const nextMap = {};
+        for (const item of opts.customChibis) {
+          if (item && item.id) {
+            nextMap[item.id] = { ...(customMap[item.id] || {}), ...item };
+          }
+        }
+        customMap = nextMap;
+      }
       if (opts.pet) cfg = { ...cfg, ...opts.pet };
       if (opts.live) {
         const prevState = live.state;
@@ -782,7 +898,7 @@ export function createPetCompanion({
             clearTimeout(peekTimer);
             clearTimeout(buttTimer);
           } else if (live.state === 'happy') {
-            spawnParticles('spark');
+            spawnParticles(null);
           }
           dialogueSeed++;
         }

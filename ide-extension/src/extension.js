@@ -15,6 +15,11 @@ const {
   stopAntigravityOverlay,
   triggerOverlayPreview,
   notifyOverlayTyping,
+  listCustomChibis,
+  getCustomChibi,
+  saveCustomChibi,
+  deleteCustomChibi,
+  exportCustomChibiPack,
   compareModels,
   estimateTokensFromText,
   getPricingConfigPath,
@@ -204,10 +209,12 @@ function buildInitialPayload(initialTab = 'overview') {
     petState.promptPeek.bubbleKind = 'jagged';
   }
   const catalog = loadPricingConfig();
+  const activeSkin = catalog.settings?.pet?.skin || 'shin-croc';
   return {
     initialTab,
     detectedProjectId: openProj ? openProj.id : null,
     capabilities: getPlatformCapabilities(),
+    customChibis: listCustomChibis({ includeActiveSheetFor: activeSkin }),
     summary,
     todayTotals: today.totals,
     activeSession,
@@ -334,6 +341,28 @@ async function handleWebviewToolCall(name, args = {}) {
     }
     case 'notify_typing':
       return notifyOverlayTyping(args);
+    case 'list_custom_chibis': {
+      const cfg = loadPricingConfig();
+      const list = listCustomChibis({ includeActiveSheetFor: args.activeId || args.activeSkin || cfg.settings?.pet?.skin || null });
+      return { customChibis: list, items: list };
+    }
+    case 'get_custom_chibi': {
+      const chibi = getCustomChibi(args.id);
+      if (!chibi) throw new Error('Custom chibi not found.');
+      return { ...chibi, chibi };
+    }
+    case 'save_custom_chibi': {
+      const res = saveCustomChibi(args);
+      const cfg = loadPricingConfig();
+      return { ok: true, saved: res.saved, item: res.saved, customChibis: res.customChibis, settings: cfg.settings };
+    }
+    case 'delete_custom_chibi': {
+      const res = deleteCustomChibi(args.id);
+      const cfg = loadPricingConfig();
+      return { ...res, settings: cfg.settings };
+    }
+    case 'export_custom_chibi':
+      return exportCustomChibiPack(args.id);
     case 'control_ag_overlay': {
       const action = args.action === 'stop' ? 'stop' : (args.action === 'preview' ? 'preview' : 'start');
       let res;

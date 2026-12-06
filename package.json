@@ -1,6 +1,6 @@
 {
   "name": "antigravity-token-cost",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "description": "Active Plus/Pro/Ultra quota guard, KV-cache forensics, zero-slop workspace prompt tightener, USD/VND token cost tracker, and Shinnosuke companion for Antigravity.",
   "scripts": {

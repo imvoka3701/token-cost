@@ -242,6 +242,12 @@ const DEFAULT_APPEARANCE = {
 };
 
 const VALID_PET_SKINS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama'];
+const VALID_PET_ACCESSORIES = ['none', 'sprout', 'crown', 'halo', 'duck', 'beret', 'devil', 'wizard', 'ufo'];
+const VALID_PET_FX_STYLES = ['hearts', 'stars', 'bolts', 'sakura', 'coins'];
+const VALID_PET_BUBBLE_THEMES = ['manga-classic', 'cream-retro', 'sakura-blush', 'cyber-frost', 'mint-soda'];
+const VALID_PET_AURA_STYLES = ['soft', 'ring', 'prism', 'off'];
+const CUSTOM_BOT_ID_RE = /^u-[a-z0-9_-]{3,28}$/;
+
 const LEGACY_PET_SKIN_MAP = {
   poco: 'shin-croc',
   bubu: 'shin-dino',
@@ -254,7 +260,13 @@ const LEGACY_PET_SKIN_MAP = {
 const DEFAULT_PET = {
   enabled: true,
   mode: 'panel', // 'panel' (inside Token Cost) | 'window' (across Antigravity window overlay)
-  skin: 'shin-croc', // 'shin-croc' | 'shin-dino' | 'shin-shiro' | 'shin-pajama'
+  skin: 'shin-croc', // 'shin-croc' | 'shin-dino' | 'shin-shiro' | 'shin-pajama' | 'u-<id>'
+  accessory: 'none',
+  fxStyle: 'hearts',
+  bubbleTheme: 'manga-classic',
+  auraStyle: 'soft',
+  customName: '',
+  customCatchphrase: '',
   scale: 1.0,
   showBubble: true,
   roamEnabled: true,
@@ -355,8 +367,14 @@ function normalizePetSkin(skin) {
   if (typeof skin !== 'string') return 'shin-croc';
   const k = skin.trim().toLowerCase();
   if (VALID_PET_SKINS.includes(k)) return k;
+  if (CUSTOM_BOT_ID_RE.test(k)) return k;
   if (LEGACY_PET_SKIN_MAP[k]) return LEGACY_PET_SKIN_MAP[k];
   return 'shin-croc';
+}
+
+function sanitizeCleanText(val, maxLen) {
+  if (typeof val !== 'string') return '';
+  return val.replace(/[\r\n\t<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
 function sanitizePet(raw, prev) {
@@ -365,6 +383,12 @@ function sanitizePet(raw, prev) {
   delete base.hasCustomSprite;
   base.skin = normalizePetSkin(base.skin);
   base.mode = base.mode === 'window' ? 'window' : 'panel';
+  if (!VALID_PET_ACCESSORIES.includes(base.accessory)) base.accessory = 'none';
+  if (!VALID_PET_FX_STYLES.includes(base.fxStyle)) base.fxStyle = 'hearts';
+  if (!VALID_PET_BUBBLE_THEMES.includes(base.bubbleTheme)) base.bubbleTheme = 'manga-classic';
+  if (!VALID_PET_AURA_STYLES.includes(base.auraStyle)) base.auraStyle = 'soft';
+  base.customName = sanitizeCleanText(base.customName, 24);
+  base.customCatchphrase = sanitizeCleanText(base.customCatchphrase, 80);
   if (typeof base.roamEnabled !== 'boolean') base.roamEnabled = true;
   if (!raw || typeof raw !== 'object') return base;
   if (typeof raw.enabled === 'boolean') base.enabled = raw.enabled;
@@ -372,6 +396,24 @@ function sanitizePet(raw, prev) {
   if (raw.skin !== undefined) {
     base.skin = normalizePetSkin(raw.skin);
   }
+  if (typeof raw.accessory === 'string') {
+    const acc = raw.accessory.trim().toLowerCase();
+    if (VALID_PET_ACCESSORIES.includes(acc)) base.accessory = acc;
+  }
+  if (typeof raw.fxStyle === 'string') {
+    const fx = raw.fxStyle.trim().toLowerCase();
+    if (VALID_PET_FX_STYLES.includes(fx)) base.fxStyle = fx;
+  }
+  if (typeof raw.bubbleTheme === 'string') {
+    const bt = raw.bubbleTheme.trim().toLowerCase();
+    if (VALID_PET_BUBBLE_THEMES.includes(bt)) base.bubbleTheme = bt;
+  }
+  if (typeof raw.auraStyle === 'string') {
+    const au = raw.auraStyle.trim().toLowerCase();
+    if (VALID_PET_AURA_STYLES.includes(au)) base.auraStyle = au;
+  }
+  if (raw.customName !== undefined) base.customName = sanitizeCleanText(raw.customName, 24);
+  if (raw.customCatchphrase !== undefined) base.customCatchphrase = sanitizeCleanText(raw.customCatchphrase, 80);
   if (raw.scale != null) base.scale = Math.max(0.6, Math.min(1.6, Math.round((Number(raw.scale) || 1) * 100) / 100));
   if (typeof raw.showBubble === 'boolean') base.showBubble = raw.showBubble;
   if (typeof raw.roamEnabled === 'boolean') base.roamEnabled = raw.roamEnabled;
@@ -976,6 +1018,11 @@ module.exports = {
   DEFAULT_QUOTA_GUARD,
   VALID_QUOTA_GUARD_MODES,
   VALID_PET_SKINS,
+  VALID_PET_ACCESSORIES,
+  VALID_PET_FX_STYLES,
+  VALID_PET_BUBBLE_THEMES,
+  VALID_PET_AURA_STYLES,
+  CUSTOM_BOT_ID_RE,
   VALID_PLAN_IDS,
   DEFAULT_SETTINGS,
   PLAN_PRICES_USD,

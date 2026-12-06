@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawn, execFileSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import core from '../core/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -731,6 +731,8 @@ function testUiIntegrity() {
   const petSrc = fs.readFileSync(path.join(ROOT, 'ui', 'pet-widget.js'), 'utf8');
   const rosterSrc = fs.readFileSync(path.join(ROOT, 'ui', 'pet-roster.js'), 'utf8');
   const spritesSrc = fs.readFileSync(path.join(ROOT, 'ui', 'pet-sprites.js'), 'utf8');
+  const accSrc = fs.readFileSync(path.join(ROOT, 'ui', 'pet-accessories.js'), 'utf8');
+  const studioSrc = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-studio.js'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(ROOT, 'ui', 'styles.css'), 'utf8');
   const tplSrc = fs.readFileSync(path.join(ROOT, 'ui', 'template.html'), 'utf8');
   const pkgSrc = fs.readFileSync(path.join(ROOT, 'ide-extension', 'package.json'), 'utf8');
@@ -744,6 +746,8 @@ function testUiIntegrity() {
     ['ui/dashboard.js', dashSrc],
     ['ui/pet-widget.js', petSrc],
     ['ui/pet-roster.js', rosterSrc],
+    ['ui/pet-accessories.js', accSrc.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, '')],
+    ['ui/chibi-studio.js', studioSrc],
     ['ui/styles.css', cssSrc],
     ['plugin/src/server.mjs', serverSrc],
     ['ide-extension/src/extension.js', extSrc],
@@ -759,7 +763,7 @@ function testUiIntegrity() {
   assert.ok(!/<select\b/i.test(dashSrc) && !/<select\b/i.test(petSrc) && !/<select\b/i.test(rosterSrc), 'Zero native <select> tags');
 
   const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
-  assert.ok(!emojiRe.test(dashSrc) && !emojiRe.test(petSrc) && !emojiRe.test(rosterSrc) && !emojiRe.test(spritesSrc) && !emojiRe.test(cssSrc), 'Zero emojis');
+  assert.ok(!emojiRe.test(dashSrc) && !emojiRe.test(petSrc) && !emojiRe.test(rosterSrc) && !emojiRe.test(spritesSrc) && !emojiRe.test(accSrc) && !emojiRe.test(studioSrc) && !emojiRe.test(cssSrc), 'Zero emojis');
 
   const spritesNonBase64 = spritesSrc.replace(/data:image\/webp;base64,[A-Za-z0-9+/=]+/g, '');
   const nyxRe = /nyx/i;
@@ -797,9 +801,87 @@ function testUiIntegrity() {
     assert.ok(fs.existsSync(path.join(ROOT, 'dist', 'AntigravityChibiOverlay', 'AntigravityChibiOverlay.exe')), 'dist overlay exe missing');
     assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'AntigravityChibiOverlay.exe')), 'Self-contained plugin/dist/overlay/AntigravityChibiOverlay.exe missing');
     assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'roster.json')), 'Self-contained plugin/dist/overlay/assets/roster.json missing');
+    assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'sockets.json')), 'Self-contained plugin/dist/overlay/assets/sockets.json missing');
+    for (const accId of ['sprout', 'crown', 'halo', 'duck', 'beret', 'devil', 'wizard', 'ufo']) {
+      assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'accessories', `${accId}.png`)), `Bundled overlay accessory ${accId}.png missing`);
+    }
   }
 
-  console.log('[PASS] UI & Overlay v2 integrity tests (self-contained plugin/dist/overlay verified)');
+  console.log('[PASS] UI & Overlay v2 integrity tests (self-contained plugin/dist/overlay + 8 cel-shaded accessories verified)');
+}
+
+async function testChibiAtelier() {
+  const accMod = await import(pathToFileURL(path.join(ROOT, 'ui', 'pet-accessories.js')).href);
+  assert.strictEqual(accMod.PET_ACCESSORIES.length, 9, 'Expected none + 8 cel-shaded accessories');
+  assert.strictEqual(accMod.PET_BUBBLE_THEMES.length, 5, 'Expected 5 manga bubble themes');
+  assert.strictEqual(accMod.PET_FX_STYLES.length, 5, 'Expected 5 vector FX trails');
+  assert.strictEqual(accMod.PET_AURA_STYLES.length, 4, 'Expected 4 ground aura styles');
+  for (const botId of ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama']) {
+    assert.ok(accMod.BOT_CROWN_SOCKETS[botId]?.idle?.length === 2, `Missing measured socket for ${botId}`);
+  }
+
+  // Wardrobe & custom u-* skin sanitization
+  const san = core.sanitizePet({
+    skin: 'u-meo-dev',
+    accessory: 'wizard',
+    fxStyle: 'sakura',
+    bubbleTheme: 'cyber-frost',
+    auraStyle: 'prism',
+    customName: 'Mèo Dev',
+    customCatchphrase: 'Giữ chặt từng đồng quota!'
+  });
+  assert.strictEqual(san.skin, 'u-meo-dev');
+  assert.strictEqual(san.accessory, 'wizard');
+  assert.strictEqual(san.fxStyle, 'sakura');
+  assert.strictEqual(san.bubbleTheme, 'cyber-frost');
+  assert.strictEqual(san.auraStyle, 'prism');
+  assert.strictEqual(san.customName, 'Mèo Dev');
+  assert.strictEqual(san.customCatchphrase, 'Giữ chặt từng đồng quota!');
+
+  // Custom Chibi disk lifecycle + 12-pose overlay PNG materialization + .chibipack export
+  const tmpGem = fs.mkdtempSync(path.join(os.tmpdir(), 'token-cost-atelier-'));
+  try {
+    const samplePngB64 = fs.readFileSync(path.join(ROOT, 'overlay', 'assets', 'accessories', 'duck.png')).toString('base64');
+    const sampleDataUrl = `data:image/png;base64,${samplePngB64}`;
+    const saved = core.saveCustomChibi(
+      {
+        name: 'Vịt Vàng Dev',
+        subtitle: 'Trợ lý tự tạo',
+        accent: '#F59E0B',
+        catchphrase: 'Quạc quạc giữ chặt cache!',
+        thumbDataUrl: sampleDataUrl,
+        sheetDataUrl: sampleDataUrl,
+        frames: { idle: sampleDataUrl },
+        sockets: { idle: [0.51, 0.09] }
+      },
+      { geminiHome: tmpGem }
+    );
+    assert.ok(saved.ok && saved.item.id.startsWith('u-'), 'saveCustomChibi must generate u-* ID');
+    const cid = saved.item.id;
+    const botFolder = path.join(tmpGem, 'plugin_data', 'token-cost', 'custom-bots', cid);
+    for (const pose of ['idle', 'walk1', 'walk2', 'typing', 'peek', 'thinking', 'working', 'happy', 'alert', 'sleep', 'butt', 'shy']) {
+      assert.ok(fs.existsSync(path.join(botFolder, `${pose}.png`)), `Custom bot ${pose}.png must exist on disk for Windows Overlay`);
+    }
+
+    const inactiveList = core.listCustomChibis({ geminiHome: tmpGem, includeActiveSheetFor: 'shin-croc' });
+    assert.strictEqual(inactiveList.length, 1);
+    assert.strictEqual(inactiveList[0].sheetDataUrl, null, 'Inactive custom bots must omit heavy sheetDataUrl in listCustomChibis');
+
+    const activeList = core.listCustomChibis({ geminiHome: tmpGem, includeActiveSheetFor: cid });
+    assert.ok(activeList[0].sheetDataUrl && activeList[0].sheetDataUrl.startsWith('data:image/'), 'Active custom bot must include sheetDataUrl');
+
+    const exported = core.exportCustomChibiPack(cid, { geminiHome: tmpGem });
+    assert.ok(exported.ok && exported.pack.format === 'ag-token-cost-chibipack');
+    assert.ok(exported.pack.frames && exported.pack.frames.idle && exported.pack.frames.happy);
+
+    const delRes = core.deleteCustomChibi(cid, { geminiHome: tmpGem });
+    assert.strictEqual(delRes.ok, true);
+    assert.ok(!fs.existsSync(botFolder), 'Deleted custom bot directory must be removed');
+  } finally {
+    fs.rmSync(tmpGem, { recursive: true, force: true });
+  }
+
+  console.log('[PASS] Chibi Atelier wardrobe, 12-pose overlay sync & .chibipack tests');
 }
 
 function testHook() {
@@ -1079,6 +1161,55 @@ async function testMcpServer() {
     });
     assert.strictEqual(quotaLegacyCall.structuredContent.plan.id, 'ultra');
 
+    const updWardrobe = await rpc('tools/call', {
+      name: 'update_pricing',
+      arguments: {
+        settings: {
+          pet: {
+            accessory: 'crown',
+            bubbleTheme: 'cyber-frost',
+            fxStyle: 'sakura',
+            auraStyle: 'prism',
+            customName: 'Shin Vương Miện',
+            customCatchphrase: 'Canh chuẩn từng % quota!'
+          }
+        }
+      }
+    });
+    assert.strictEqual(updWardrobe.structuredContent.settings.pet.accessory, 'crown');
+    assert.strictEqual(updWardrobe.structuredContent.settings.pet.bubbleTheme, 'cyber-frost');
+    assert.strictEqual(updWardrobe.structuredContent.settings.pet.customName, 'Shin Vương Miện');
+
+    const samplePng = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'overlay', 'assets', 'accessories', 'sprout.png')).toString('base64');
+    const saveChibiRpc = await rpc('tools/call', {
+      name: 'save_custom_chibi',
+      arguments: {
+        name: 'Mầm Nhỏ',
+        accent: '#10B981',
+        catchphrase: 'Xanh mượt tiết kiệm!',
+        sheetDataUrl: samplePng,
+        frames: { idle: samplePng }
+      }
+    });
+    assert.ok(saveChibiRpc.structuredContent.ok && saveChibiRpc.structuredContent.item.id.startsWith('u-'));
+    const customId = saveChibiRpc.structuredContent.item.id;
+
+    const expChibiRpc = await rpc('tools/call', {
+      name: 'export_custom_chibi',
+      arguments: { id: customId }
+    });
+    assert.strictEqual(expChibiRpc.structuredContent.pack.format, 'ag-token-cost-chibipack');
+
+    const dashWithCustom = await rpc('tools/call', { name: 'open_dashboard', arguments: {} });
+    assert.ok(Array.isArray(dashWithCustom.structuredContent.customChibis) && dashWithCustom.structuredContent.customChibis.length === 1);
+    assert.ok(Buffer.byteLength(JSON.stringify(dashWithCustom), 'utf8') < 1_000_000, 'open_dashboard with custom Chibis must remain < 1MB');
+
+    const delChibiRpc = await rpc('tools/call', {
+      name: 'delete_custom_chibi',
+      arguments: { id: customId }
+    });
+    assert.strictEqual(delChibiRpc.structuredContent.ok, true);
+
     const uiRes = await rpc('resources/read', { uri: 'ui://token-cost/app.html' });
     const html = uiRes.contents[0].text;
     assert.ok(html.includes('<!doctype html>') && html.includes('Antigravity Token Cost') && html.length < 5_000_000);
@@ -1147,6 +1278,7 @@ async function main() {
   await testLiveAntigravityUsage();
   testQuotaAndOptimizer();
   await testRosterAndAssets();
+  await testChibiAtelier();
   testPetMigrationAndPromptPeek();
   testUiIntegrity();
   testHook();

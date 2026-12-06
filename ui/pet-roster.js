@@ -102,10 +102,14 @@ export function getPetDialogue({
   lang = 'vi',
   isTyping = false,
   customTrigger = null,
+  charOverride = null,
   seed = 0
 } = {}) {
   const id = PET_ROSTER_MAP[botId] ? botId : DEFAULT_PET_ID;
-  const char = PET_ROSTER_MAP[id];
+  const baseChar = PET_ROSTER_MAP[id];
+  const displayName = (charOverride?.name && String(charOverride.name).trim()) || baseChar.name;
+  const catchphrase = (charOverride?.catchphrase && String(charOverride.catchphrase).trim()) || '';
+  const char = { ...baseChar, name: displayName };
   const loc = lang === 'en' ? 'en' : 'vi';
 
   const has5 = live.quota5hPct != null && Number.isFinite(Number(live.quota5hPct));
@@ -327,14 +331,15 @@ export function getPetDialogue({
   // 6. Happy — Turn just completed cleanly (`Stop: NO_TOOL_CALL`)
   if (pose === 'happy') {
     const hasTurnCost = (Number(live.lastTurnCostVnd) || Number(live.lastTurnCostUsd) || 0) > 0;
+    const cpPrefix = catchphrase ? `${catchphrase} ` : '';
     const textVi = hasTurnCost
-      ? `Xong gọn lượt vừa rồi (${turnSteps} bước · ${turnCost})! Phiên đạt ${sessCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`
+      ? `${cpPrefix}Xong gọn lượt vừa rồi (${turnSteps} bước · ${turnCost})! Phiên đạt ${sessCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`
       : sessSteps > 0
-        ? `Hoàn tất lượt! Phiên ${proj || 'hiện tại'}: ${sessSteps} bước (${sessCost}), cache đỡ tốn ${sessSaved}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`
-        : `Hoàn tất lượt gọn gàng! ${projLabelVi}: ${todayCost}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`;
+        ? `${cpPrefix}Hoàn tất lượt! Phiên ${proj || 'hiện tại'}: ${sessSteps} bước (${sessCost}), cache đỡ tốn ${sessSaved}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`
+        : `${cpPrefix}Hoàn tất lượt gọn gàng! ${projLabelVi}: ${todayCost}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`;
     const textEn = hasTurnCost
-      ? `Turn complete (${turnSteps} steps · ${turnCost})! Session: ${sessCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}.`
-      : `Turn complete! ${projLabelEn}: ${todayCost}${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}.`;
+      ? `${cpPrefix}Turn complete (${turnSteps} steps · ${turnCost})! Session: ${sessCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}.`
+      : `${cpPrefix}Turn complete! ${projLabelEn}: ${todayCost}${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}.`;
     return {
       text: loc === 'vi' ? textVi : textEn,
       bubbleStyle: 'burst',
@@ -370,10 +375,14 @@ export function getPetDialogue({
     idleLinesVi.push(`Phiên hiện tại: ${sessSteps} lượt (${sessCost})${ctxK > 0 ? ` · ngữ cảnh ${ctxK}K tok` : ''}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`);
   }
 
+  if (catchphrase) {
+    idleLinesVi.push(`${catchphrase} · ${projLabelVi}: ${todayCost}${quotaPhraseVi ? ` (${quotaPhraseVi})` : ''}.`);
+  }
+
   const idleLinesEn = [
     quotaPhraseEn
-      ? `${projLabelEn}: ${todayCost} (${todaySteps} steps) · ${quotaPhraseEn}.`
-      : `${projLabelEn}: ${todayCost} across ${todaySteps} steps.`
+      ? `${catchphrase ? catchphrase + ' · ' : ''}${projLabelEn}: ${todayCost} (${todaySteps} steps) · ${quotaPhraseEn}.`
+      : `${catchphrase ? catchphrase + ' · ' : ''}${projLabelEn}: ${todayCost} across ${todaySteps} steps.`
   ];
 
   return {

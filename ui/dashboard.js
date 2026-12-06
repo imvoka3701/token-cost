@@ -3,6 +3,23 @@
 import { createPetCompanion } from './pet-widget.js';
 import { PET_STATES, PET_SHEETS } from './pet-sprites.js';
 import { PET_ROSTER, PET_ROSTER_MAP, DEFAULT_PET_ID } from './pet-roster.js';
+import {
+  ACCESSORY_IMAGES,
+  BOT_CROWN_SOCKETS,
+  PET_ACCESSORIES,
+  PET_ACCESSORY_MAP,
+  POSE_TILT_DEG,
+  PET_FX_STYLES,
+  PET_BUBBLE_THEMES,
+  PET_BUBBLE_THEME_MAP,
+  PET_AURA_STYLES
+} from './pet-accessories.js';
+import {
+  processUploadedPoseFile,
+  sliceHorizontalStripFile,
+  buildCompositeChibiBundle,
+  normalizeSourceCanvasToFrame
+} from './chibi-studio.js';
 
 const ICONS = {
   coins: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></svg>',
@@ -28,7 +45,16 @@ const ICONS = {
   send: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
   sparkles: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>',
   shield: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>',
-  popout: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
+  popout: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
+  plus: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
+  upload: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+  download: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  edit: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  fxHearts: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+  fxStars: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z"/></svg>',
+  fxBolts: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+  fxSakura: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.5 5.5 6 10 6 14a6 6 0 0 0 12 0c0-4-2.5-8.5-6-12zm0 4.2l1.6 2.1L12 6.8l-1.6 1.5L12 6.2z"/></svg>',
+  fxCoins: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="9.5"/><rect x="10.6" y="7" width="2.8" height="10" rx="1.2" fill="#FFFBEB"/></svg>'
 };
 
 const ACCENT_PRESETS = [
@@ -469,16 +495,35 @@ export function mountDashboard(root, bridge) {
     studioOpen: false,
     wallpaperDataUrl: null,
     wallpaperLoaded: false,
-    // Shinnosuke Companion Roster (4 Official Costumes: Shin Cá Sấu, Shin Khủng Long, Shin & Bạch Tuyết, Shin Siêu Nhân)
+    // Shinnosuke Companion Roster + Chibi Atelier Wardrobe & Custom Creator
     pet: {
       enabled: true,
       mode: 'panel',
       skin: DEFAULT_PET_ID,
+      accessory: 'none',
+      fxStyle: 'hearts',
+      bubbleTheme: 'manga-classic',
+      auraStyle: 'soft',
+      customName: '',
+      customCatchphrase: '',
       scale: 1.0,
       showBubble: true,
       roamEnabled: true,
       affinity: 0,
       patCount: 0
+    },
+    customChibis: [],
+    atelierTab: 'wardrobe', // 'wardrobe' | 'creator'
+    atelierPreviewPose: 'idle',
+    atelierBusy: false,
+    creator: {
+      editId: null,
+      name: '',
+      accent: '#F472B6',
+      catchphrase: '',
+      autoCutout: true,
+      pro12Mode: false,
+      slots: {}
     },
     petLive: {
       state: 'idle',
@@ -593,18 +638,46 @@ export function mountDashboard(root, bridge) {
 
   function petSettingsChanged(prev, next) {
     if (!next || typeof next !== 'object') return false;
-    const keys = ['enabled', 'mode', 'skin', 'scale', 'showBubble', 'roamEnabled'];
+    const keys = [
+      'enabled', 'mode', 'skin', 'accessory', 'fxStyle', 'bubbleTheme',
+      'auraStyle', 'customName', 'customCatchphrase', 'scale', 'showBubble', 'roamEnabled'
+    ];
     return keys.some((k) => next[k] !== undefined && prev[k] !== next[k]);
   }
 
   let petDirtyUntil = 0;
   let petSaveInFlight = false;
+  const loadingCustomIds = new Set();
+
+  async function ensureActiveCustomChibiLoaded(skinId) {
+    if (!skinId || typeof skinId !== 'string' || !skinId.startsWith('u-')) return;
+    const existing = state.customChibis.find((c) => c.id === skinId);
+    if (existing?.sheetDataUrl || loadingCustomIds.has(skinId)) return;
+    loadingCustomIds.add(skinId);
+    try {
+      const full = await bridge.callTool('get_custom_chibi', { id: skinId });
+      if (full?.id) {
+        const idx = state.customChibis.findIndex((c) => c.id === full.id);
+        if (idx >= 0) state.customChibis[idx] = { ...state.customChibis[idx], ...full };
+        else state.customChibis.push(full);
+        syncPetWidget();
+        if (state.tab === 'pricing' && !isEditingNow()) render();
+      }
+    } catch {
+      // non-fatal
+    } finally {
+      loadingCustomIds.delete(skinId);
+    }
+  }
 
   function applyIncomingPetSettings(incomingPet) {
     if (!incomingPet || typeof incomingPet !== 'object') return false;
     if (petSaveInFlight || Date.now() < petDirtyUntil) return false;
     if (!petSettingsChanged(state.pet, incomingPet)) return false;
     state.pet = { ...state.pet, ...incomingPet };
+    if (state.pet.skin && state.pet.skin.startsWith('u-')) {
+      ensureActiveCustomChibiLoaded(state.pet.skin);
+    }
     syncPetWidget();
     if (state.studioOpen) renderStudioDrawer();
     if (state.tab === 'pricing' && !isEditingNow()) {
@@ -653,6 +726,7 @@ export function mountDashboard(root, bridge) {
         ...state.pet,
         enabled: Boolean(state.pet.enabled && state.pet.mode !== 'window')
       },
+      customChibis: state.customChibis,
       live: mergedLive,
       lang: state.lang,
       currency: state.currency,
@@ -932,17 +1006,23 @@ export function mountDashboard(root, bridge) {
       <div class="studio-sec">
         <div class="studio-label">
           <span>${isVi ? 'Đội hình Bot Chibi' : 'Chibi Companion'}</span>
-          <label class="check-inline" style="font-size:11px;">
-            <input class="ios-switch" type="checkbox" id="st-pet-on" ${state.pet.enabled ? 'checked' : ''}/>
-            ${state.pet.enabled ? (isVi ? 'Bật' : 'On') : (isVi ? 'Ẩn' : 'Off')}
-          </label>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="btn" style="padding:2px 8px;font-size:10.5px;" id="st-open-atelier">${ICONS.sparkles} ${isVi ? 'Xưởng Chibi' : 'Chibi Atelier'}</button>
+            <label class="check-inline" style="font-size:11px;">
+              <input class="ios-switch" type="checkbox" id="st-pet-on" ${state.pet.enabled ? 'checked' : ''}/>
+              ${state.pet.enabled ? (isVi ? 'Bật' : 'On') : (isVi ? 'Ẩn' : 'Off')}
+            </label>
+          </div>
         </div>
         <div class="studio-pet-pills">
-          ${PET_ROSTER.map((c) => {
-            const isAct = (PET_ROSTER_MAP[state.pet.skin] ? state.pet.skin : DEFAULT_PET_ID) === c.id;
+          ${[
+            ...PET_ROSTER.map((c) => ({ id: c.id, name: c.name, accent: c.accent, title: isVi ? c.titleVi : c.titleEn })),
+            ...state.customChibis.map((c) => ({ id: c.id, name: c.name, accent: c.accent || '#F472B6', title: c.subtitle || 'Custom Chibi' }))
+          ].map((c) => {
+            const isAct = state.pet.skin === c.id || (!PET_ROSTER_MAP[state.pet.skin] && !state.pet.skin?.startsWith('u-') && c.id === DEFAULT_PET_ID);
             return `
-              <button type="button" class="studio-pet-pill ${isAct ? 'active' : ''}" data-st-pet-skin="${esc(c.id)}" title="${esc(isVi ? c.titleVi : c.titleEn)}">
-                <span class="studio-pet-dot" style="background:${c.accent};"></span>
+              <button type="button" class="studio-pet-pill ${isAct ? 'active' : ''}" data-st-pet-skin="${esc(c.id)}" title="${esc(c.title)}">
+                <span class="studio-pet-dot" style="background:${esc(c.accent)};"></span>
                 <span>${esc(c.name)}</span>
               </button>
             `;
@@ -1053,12 +1133,20 @@ export function mountDashboard(root, bridge) {
       if (lb) lb.textContent = `${v}%`;
       persistAppearance({ bgDim: v }, false);
     });
+    box.querySelector('#st-open-atelier')?.addEventListener('click', () => {
+      closeStudioDrawer();
+      captureTabRect();
+      state.tab = 'pricing';
+      render();
+      root.querySelector('#pet-studio-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     box.querySelector('#st-pet-on')?.addEventListener('change', (e) => {
       setPetEnabled(e.target.checked);
     });
     box.querySelectorAll('[data-st-pet-skin]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const sk = btn.getAttribute('data-st-pet-skin');
+        if (sk && sk.startsWith('u-')) await ensureActiveCustomChibiLoaded(sk);
         await persistPet({ skin: sk }, true);
         if (state.pet.enabled && state.pet.mode === 'window') {
           bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
@@ -1384,7 +1472,7 @@ export function mountDashboard(root, bridge) {
   }
 
   const isEditingNow = () => {
-    if (openSelectId || state.studioOpen) return true;
+    if (openSelectId || state.studioOpen || state.atelierBusy) return true;
     const ae = document.activeElement;
     return Boolean(ae && /^(INPUT|TEXTAREA)$/i.test(ae.tagName));
   };
@@ -1823,6 +1911,9 @@ export function mountDashboard(root, bridge) {
     if (data.petState) {
       state.petLive = { ...state.petLive, ...data.petState };
     }
+    if (Array.isArray(data.customChibis)) {
+      state.customChibis = data.customChibis;
+    }
     if (data.catalog) {
       state.catalog = data.catalog;
       if (data.catalog.settings?.quotaGuard) {
@@ -1834,6 +1925,9 @@ export function mountDashboard(root, bridge) {
       if (data.catalog.settings?.pet) {
         state.pet = { ...state.pet, ...data.catalog.settings.pet };
       }
+    }
+    if (state.pet.skin && state.pet.skin.startsWith('u-')) {
+      ensureActiveCustomChibiLoaded(state.pet.skin);
     }
     hostThemeFallback = document.documentElement.dataset.hostTheme || document.documentElement.getAttribute('data-theme') || 'light';
     lastDataSig = `${state.summary?.totals?.steps || 0}:${Math.round(state.summary?.totals?.totalTokens || 0)}:${state.quota?.window5h?.steps || 0}:${state.activeSession?.stepCount || 0}`;
@@ -2935,9 +3029,11 @@ export function mountDashboard(root, bridge) {
     ];
 
     const pet = state.pet || {};
-    const activeRosterId = PET_ROSTER_MAP[pet.skin] ? pet.skin : DEFAULT_PET_ID;
-    const activeSheetUrl = PET_SHEETS[activeRosterId] || PET_SHEETS[DEFAULT_PET_ID];
-    const poseLabels = state.lang === 'vi'
+    const isVi = state.lang === 'vi';
+    const customMap = Object.fromEntries((state.customChibis || []).map((c) => [c.id, c]));
+    const activeCustom = pet.skin && pet.skin.startsWith('u-') ? customMap[pet.skin] : null;
+    const activeBotId = activeCustom ? activeCustom.id : (PET_ROSTER_MAP[pet.skin] ? pet.skin : DEFAULT_PET_ID);
+    const poseLabels = isVi
       ? {
           idle: 'Đứng chờ',
           walk1: 'Chạy trái',
@@ -2949,7 +3045,7 @@ export function mountDashboard(root, bridge) {
           happy: 'Cười tít mắt',
           alert: 'Hoảng quota',
           sleep: 'Ngủ khò',
-          butt: 'Chổng mông',
+          butt: 'Lắc mông',
           shy: 'Ngại ngùng'
         }
       : {
@@ -2967,75 +3063,412 @@ export function mountDashboard(root, bridge) {
           shy: 'Shy'
         };
 
+    const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
+    const pvIdx = Math.max(0, PET_STATES.indexOf(pvPose));
+    const draftSlot = state.atelierTab === 'creator'
+      ? (state.creator.slots[pvPose] || state.creator.slots.idle || null)
+      : null;
+
+    let pvSheetStyle = '';
+    let pvSingleClass = '';
+    let pvSocket = [0.52, 0.06];
+    let pvCharName = '';
+    let pvAccent = '#F472B6';
+    let pvCatchphrase = '';
+
+    if (draftSlot?.frameDataUrl) {
+      pvSheetStyle = `background-image:url('${draftSlot.frameDataUrl}');`;
+      pvSingleClass = 'atelier-preview-single';
+      pvSocket = draftSlot.socket || [0.52, 0.06];
+      pvCharName = state.creator.name.trim() || (isVi ? 'Chibi Mới' : 'New Chibi');
+      pvAccent = state.creator.accent || '#F472B6';
+      pvCatchphrase = state.creator.catchphrase.trim();
+    } else if (activeCustom) {
+      if (activeCustom.sheetDataUrl) {
+        pvSheetStyle = `background-image:url('${activeCustom.sheetDataUrl}');background-position:${(pvIdx / (PET_STATES.length - 1)) * 100}% 0%;`;
+      } else if (activeCustom.thumbDataUrl) {
+        pvSheetStyle = `background-image:url('${activeCustom.thumbDataUrl}');`;
+        pvSingleClass = 'atelier-preview-single';
+      }
+      pvSocket = activeCustom.sockets?.[pvPose] || activeCustom.sockets?.idle || [0.5, 0.08];
+      pvCharName = pet.customName || activeCustom.name || 'Custom Chibi';
+      pvAccent = activeCustom.accent || '#F472B6';
+      pvCatchphrase = pet.customCatchphrase || activeCustom.catchphrase || '';
+    } else {
+      const builtInMeta = PET_ROSTER_MAP[activeBotId] || PET_ROSTER[0];
+      const builtInSheet = PET_SHEETS[activeBotId] || PET_SHEETS[DEFAULT_PET_ID];
+      pvSheetStyle = `background-image:url('${builtInSheet}');background-position:${(pvIdx / (PET_STATES.length - 1)) * 100}% 0%;`;
+      pvSocket = BOT_CROWN_SOCKETS[activeBotId]?.[pvPose] || BOT_CROWN_SOCKETS[activeBotId]?.idle || [0.53, 0.055];
+      pvCharName = pet.customName || builtInMeta.name;
+      pvAccent = builtInMeta.accent;
+      pvCatchphrase = pet.customCatchphrase || '';
+    }
+
+    const accId = pet.accessory || 'none';
+    const accSpec = PET_ACCESSORY_MAP[accId];
+    const accUrl = ACCESSORY_IMAGES[accId];
+    const figPx = 144;
+    let pvAccHtml = '';
+    if (accSpec && accId !== 'none' && accUrl) {
+      const accPx = Math.max(24, Math.round(figPx * accSpec.sizeRatio));
+      const cxPx = Math.round((pvSocket[0] + (accSpec.offsetXRatio || 0)) * figPx - accPx * 0.5);
+      const cyPx = Math.round((pvSocket[1] + (accSpec.seatRatio || 0)) * figPx - accPx * 0.92);
+      const tilt = POSE_TILT_DEG[pvPose] || 0;
+      pvAccHtml = `<img class="atelier-preview-acc ${(accSpec.floatAmp || 0) > 0 ? 'floating' : ''}" src="${accUrl}" alt="" style="width:${accPx}px;height:${accPx}px;left:${cxPx}px;top:${cyPx}px;--acc-tilt:${tilt}deg;"/>`;
+    }
+
+    const bTheme = PET_BUBBLE_THEME_MAP[pet.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
+    const pvBubbleMsg = pvCatchphrase
+      ? `${pvCatchphrase} · ${isVi ? 'Quota 5h còn 88%' : '5h quota 88% left'}`
+      : (isVi ? 'Sẵn sàng canh từng đồng token & quota!' : 'Ready to guard tokens & quota!');
+
+    const fxIconMap = {
+      hearts: ICONS.fxHearts,
+      stars: ICONS.fxStars,
+      bolts: ICONS.fxBolts,
+      sakura: ICONS.fxSakura,
+      coins: ICONS.fxCoins
+    };
+
+    const creatorSlotDefs = state.creator.pro12Mode
+      ? PET_STATES.map((stKey) => ({
+          pose: stKey,
+          required: stKey === 'idle',
+          title: poseLabels[stKey] || stKey,
+          hint: stKey === 'idle' ? (isVi ? 'Bắt buộc' : 'Required') : (isVi ? 'Tuỳ chọn' : 'Optional')
+        }))
+      : [
+          { pose: 'idle', required: true, title: isVi ? '1. Đứng chờ (Idle)' : '1. Idle Pose', hint: isVi ? 'Bắt buộc · Gốc tạo chuyển động' : 'Required · Base frame' },
+          { pose: 'walk1', required: false, title: isVi ? '2. Đang chạy / Làm việc' : '2. Running / Working', hint: isVi ? 'Tuỳ chọn · Tự nghiêng nếu bỏ trống' : 'Optional · Auto-animated' },
+          { pose: 'happy', required: false, title: isVi ? '3. Vui mừng / Xong việc' : '3. Happy / Done', hint: isVi ? 'Tuỳ chọn · Hiện khi xong lượt' : 'Optional · Turn complete' },
+          { pose: 'alert', required: false, title: isVi ? '4. Hoảng hốt / Ngủ' : '4. Alert / Sleep', hint: isVi ? 'Tuỳ chọn · Cảnh báo quota thấp' : 'Optional · Low quota alert' }
+        ];
+
     return `
       <div class="panel" id="pet-studio-panel">
         <div class="panel-head">
           <div>
-            <h2 class="panel-title">${state.lang === 'vi' ? 'Shinnosuke — Bộ 4 Bot Cậu Bé Bút Chì (Antigravity App + IDE)' : 'Shinnosuke — 4 Crayon Shin-chan Bots (Antigravity App + IDE)'}</h2>
-            <div class="panel-sub">${state.lang === 'vi' ? 'Chạy gọn trong Antigravity (0 tốn token) · Bấm vào từng ô dáng bên dưới để xem thử trực tiếp.' : 'Runs cleanly inside Antigravity (0 token cost) · Click any pose below to preview live.'}</div>
+            <h2 class="panel-title">${isVi ? 'Xưởng Chibi (Chibi Atelier) — Phối Đồ, Cá Nhân Hoá & Tự Tạo Nhân Vật' : 'Chibi Atelier — Wardrobe, Themes & Custom Character Studio'}</h2>
+            <div class="panel-sub">${isVi ? 'Đồng bộ 1:1 giữa Panel và Cửa sổ Antigravity (0 tốn token) · Phụ kiện vẽ tay tự bắt khớp đỉnh đầu, hỗ trợ nhập/xuất gói .chibipack.' : 'Synced 1:1 across Panel & Antigravity Window Overlay (0 tokens) · Socket-rigged cel-shaded accessories & shareable .chibipack.'}</div>
           </div>
           <div class="studio-head-actions">
-            <span class="tag">${state.lang === 'vi' ? 'Thân mật' : 'Affinity'}: ${pet.affinity || 0}</span>
+            <span class="tag">${isVi ? 'Thân mật' : 'Affinity'}: ${pet.affinity || 0}</span>
             ${state.capabilities?.windowOverlaySupported !== false ? `
             <div class="seg">
-              <button type="button" class="seg-btn ${pet.mode !== 'window' ? 'active' : ''}" id="btn-stop-ag-overlay" data-pet-mode="panel">${state.lang === 'vi' ? 'Trong Token Cost' : 'In Token Cost'}</button>
-              <button type="button" class="seg-btn ${pet.mode === 'window' ? 'active' : ''}" id="btn-start-ag-overlay" data-pet-mode="window">${ICONS.popout} ${state.lang === 'vi' ? 'Khắp Antigravity' : 'Across Antigravity'}</button>
+              <button type="button" class="seg-btn ${pet.mode !== 'window' ? 'active' : ''}" id="btn-stop-ag-overlay" data-pet-mode="panel">${isVi ? 'Trong Token Cost' : 'In Token Cost'}</button>
+              <button type="button" class="seg-btn ${pet.mode === 'window' ? 'active' : ''}" id="btn-start-ag-overlay" data-pet-mode="window">${ICONS.popout} ${isVi ? 'Khắp Antigravity' : 'Across Antigravity'}</button>
             </div>
             ` : ''}
           </div>
         </div>
         <div class="panel-body">
-          <div class="pet-roster-grid">
-            ${PET_ROSTER.map((c) => {
-              const isSelected = activeRosterId === c.id;
-              return `
-                <button type="button" class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}">
-                  <div class="pet-roster-top">
-                    <div class="pet-roster-thumb" style="background-color:${esc(c.chipBg)};background-image:url('${PET_SHEETS[c.id]}');background-position:0% 0%;"></div>
-                    <div class="pet-roster-meta">
-                      <div class="pet-roster-name-row">
-                        <strong>${esc(c.name)}</strong>
-                        ${isSelected ? `<span class="tag accent">${state.lang === 'vi' ? 'Đang chọn' : 'Active'}</span>` : ''}
-                      </div>
-                      <div class="pet-roster-theme">${esc(state.lang === 'vi' ? c.titleVi : c.titleEn)}</div>
+          <div class="atelier-layout">
+            <div class="atelier-stage-card">
+              <div class="atelier-stage-viewport">
+                <div class="atelier-preview-bubble" style="background:${esc(bTheme.fill)};border-color:${esc(bTheme.stroke)};color:${esc(bTheme.text)};">
+                  <div class="atelier-preview-pill" style="background:${esc(bTheme.pillBg)};color:${esc(bTheme.pillFg)};border-color:${bTheme.id === 'cyber-frost' ? esc(bTheme.stroke) : '#FFFFFF'};">
+                    <span style="width:6px;height:6px;border-radius:999px;background:${esc(pvAccent)};display:inline-block;"></span>
+                    <span>${esc(pvCharName)}</span>
+                  </div>
+                  <div>${esc(pvBubbleMsg)}</div>
+                </div>
+                <div class="atelier-preview-figure">
+                  <div class="pet-aura" data-aura="${esc(pet.auraStyle || 'soft')}" style="--pet-accent:${esc(pvAccent)};"></div>
+                  <div class="atelier-preview-sprite ${pvSingleClass}" style="${pvSheetStyle}">
+                    ${pvAccHtml}
+                  </div>
+                </div>
+              </div>
+              <div class="subtle" style="font-size:10.5px;text-align:center;">
+                ${isVi ? 'Bấm chọn dáng để kiểm tra khớp phụ kiện & hoạt ảnh:' : 'Click any pose to test accessory socket & motion:'}
+              </div>
+              <div class="atelier-pose-mini-grid">
+                ${PET_STATES.map((stName) => `
+                  <button type="button" class="atelier-pose-chip ${pvPose === stName ? 'active' : ''}" data-pet-preview="${esc(stName)}">
+                    ${esc(poseLabels[stName] || stName)}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="atelier-controls-col">
+              <div class="atelier-subbar">
+                <div class="seg">
+                  <button type="button" class="seg-btn ${state.atelierTab !== 'creator' ? 'active' : ''}" data-atelier-tab="wardrobe">
+                    ${ICONS.sparkles} ${isVi ? 'Tủ Đồ & Cá Nhân Hoá' : 'Wardrobe & Style'}
+                  </button>
+                  <button type="button" class="seg-btn ${state.atelierTab === 'creator' ? 'active' : ''}" data-atelier-tab="creator">
+                    ${ICONS.plus} ${isVi ? (state.creator.editId ? 'Đang sửa Chibi riêng' : 'Tự Tạo Nhân Vật Riêng') : (state.creator.editId ? 'Editing Custom Chibi' : 'Create Custom Chibi')}
+                  </button>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <input type="file" id="atelier-import-pack" accept=".json,.chibipack" style="display:none;"/>
+                  <button type="button" class="btn" id="btn-import-chibipack" ${state.atelierBusy ? 'disabled' : ''}>
+                    ${ICONS.upload} ${isVi ? 'Nhập gói .chibipack' : 'Import .chibipack'}
+                  </button>
+                  ${state.atelierTab !== 'creator' ? `
+                    <button type="button" class="btn primary" id="btn-open-creator-new">
+                      ${ICONS.plus} ${isVi ? 'Tạo Chibi mới' : 'New Custom Chibi'}
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+
+              ${state.atelierTab !== 'creator' ? `
+                <div class="atelier-sec">
+                  <div class="atelier-sec-head">
+                    <div>
+                      <div class="atelier-sec-title">${isVi ? '1. Nhân vật đồng hành (4 Bộ Shinnosuke + Nhân vật của bạn)' : '1. Active Character (Official Roster + Your Creations)'}</div>
+                      <div class="atelier-sec-sub">${isVi ? 'Chọn trang phục có sẵn hoặc nhân vật do chính bạn vẽ / tải lên.' : 'Switch between official Shinnosuke costumes and your custom characters.'}</div>
                     </div>
                   </div>
-                  <div class="pet-roster-tagline">${esc(state.lang === 'vi' ? c.taglineVi : c.taglineEn)}</div>
-                </button>
-              `;
-            }).join('')}
-          </div>
+                  <div class="pet-roster-grid" style="margin-bottom:0;">
+                    ${PET_ROSTER.map((c) => {
+                      const isSelected = !activeCustom && activeBotId === c.id;
+                      return `
+                        <button type="button" class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}">
+                          <div class="pet-roster-top">
+                            <div class="pet-roster-thumb" style="background-color:${esc(c.chipBg)};background-image:url('${PET_SHEETS[c.id]}');background-position:0% 0%;"></div>
+                            <div class="pet-roster-meta">
+                              <div class="pet-roster-name-row">
+                                <strong>${esc(c.name)}</strong>
+                                ${isSelected ? `<span class="tag accent">${isVi ? 'Đang dùng' : 'Active'}</span>` : ''}
+                              </div>
+                              <div class="pet-roster-theme">${esc(isVi ? c.titleVi : c.titleEn)}</div>
+                            </div>
+                          </div>
+                          <div class="pet-roster-tagline">${esc(isVi ? c.taglineVi : c.taglineEn)}</div>
+                        </button>
+                      `;
+                    }).join('')}
+                    ${(state.customChibis || []).map((c) => {
+                      const isSelected = activeCustom?.id === c.id;
+                      const bgUrl = c.thumbDataUrl || c.sheetDataUrl || '';
+                      return `
+                        <div class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}" role="button" tabindex="0">
+                          <div class="pet-roster-top">
+                            <div class="pet-roster-thumb custom-bot-thumb" style="background-color:rgba(148,163,184,0.14);${bgUrl ? `background-image:url('${bgUrl}');` : ''}"></div>
+                            <div class="pet-roster-meta">
+                              <div class="pet-roster-name-row">
+                                <strong>${esc(c.name)}</strong>
+                                ${isSelected ? `<span class="tag accent">${isVi ? 'Đang dùng' : 'Active'}</span>` : `<span class="tag">${isVi ? 'Tự tạo' : 'Custom'}</span>`}
+                              </div>
+                              <div class="pet-roster-theme">${esc(c.catchphrase || c.subtitle || (isVi ? 'Nhân vật riêng' : 'Custom character'))}</div>
+                            </div>
+                          </div>
+                          <div class="custom-bot-actions">
+                            <button type="button" class="mini-act-btn" data-edit-custom="${esc(c.id)}">${ICONS.edit} ${isVi ? 'Sửa' : 'Edit'}</button>
+                            <button type="button" class="mini-act-btn" data-export-custom="${esc(c.id)}">${ICONS.download} .chibipack</button>
+                            <button type="button" class="mini-act-btn danger" data-delete-custom="${esc(c.id)}" title="${isVi ? 'Xoá nhân vật này' : 'Delete'}">${ICONS.trash}</button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
 
-          <div class="pet-preview-strip">
-            ${PET_STATES.map((stName, i) => `
-              <button type="button" class="pet-pose-card" data-pet-preview="${esc(stName)}" title="${state.lang === 'vi' ? 'Bấm để xem thử hoạt ảnh này' : 'Click to preview this pose'}">
-                <div class="pet-pose-thumb" style="background-image:url('${activeSheetUrl}');background-position:${(i / (PET_STATES.length - 1)) * 100}% 0%;"></div>
-                <span class="pet-pose-name">${esc(poseLabels[stName] || stName)}</span>
-              </button>
-            `).join('')}
-          </div>
+                <div class="atelier-sec">
+                  <div class="atelier-sec-head">
+                    <div>
+                      <div class="atelier-sec-title">${isVi ? '2. Phụ kiện đội đầu & Hộ vệ (8 món vẽ tay Cel-Shaded)' : '2. Socket-Rigged Headwear & Companions (8 Hand-Illustrated Items)'}</div>
+                      <div class="atelier-sec-sub">${isVi ? 'Tự động khớp toạ độ đỉnh đầu theo từng tư thế nhảy, nghiêng và quay trái/phải.' : 'Automatically tracks measured head-crown sockets across all 12 poses and flips.'}</div>
+                    </div>
+                  </div>
+                  <div class="atelier-acc-grid">
+                    ${PET_ACCESSORIES.map((a) => {
+                      const isAct = (pet.accessory || 'none') === a.id;
+                      const imgSrc = ACCESSORY_IMAGES[a.id];
+                      return `
+                        <button type="button" class="atelier-acc-card ${isAct ? 'active' : ''}" data-pet-acc="${esc(a.id)}">
+                          <div class="atelier-acc-thumb">
+                            ${imgSrc
+                              ? `<img src="${imgSrc}" alt="${esc(isVi ? a.nameVi : a.nameEn)}"/>`
+                              : `<span class="atelier-acc-none">${ICONS.x}</span>`}
+                          </div>
+                          <span class="atelier-acc-lbl">${esc(isVi ? a.nameVi : a.nameEn)}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
 
-          <div class="accent-bar" style="margin-bottom:0;">
-            <div>
-              <div class="setting-title" style="font-size:12.5px;">${state.lang === 'vi' ? 'Hiển thị, chạy theo hook AI & kích thước Shinnosuke' : 'Companion visibility, AI hook motion & scale'}</div>
-              <div class="setting-desc">${state.lang === 'vi' ? 'Bật/tắt Shin trong Antigravity, bong bóng thoại dữ liệu thực, chạy khi AI đang thực thi tool hoặc phóng to nhỏ.' : 'Toggle Shin inside Antigravity, live-telemetry speech bubble, running while AI executes tools, or scale size.'}</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-              <label class="check-inline">
-                <input class="ios-switch" type="checkbox" id="set-pet-enabled" ${pet.enabled ? 'checked' : ''}/>
-                ${state.lang === 'vi' ? 'Hiện chibi' : 'Show pet'}
-              </label>
-              <label class="check-inline">
-                <input class="ios-switch" type="checkbox" id="set-pet-bubble" ${pet.showBubble ? 'checked' : ''}/>
-                ${state.lang === 'vi' ? 'Bong bóng chat' : 'Speech bubble'}
-              </label>
-              <label class="check-inline">
-                <input class="ios-switch" type="checkbox" id="set-pet-roam" ${pet.roamEnabled !== false ? 'checked' : ''}/>
-                ${state.lang === 'vi' ? 'Chạy khi đợi AI' : 'Run while AI codes'}
-              </label>
-              <div style="display:inline-flex;align-items:center;gap:7px;min-width:130px;">
-                <input type="range" class="ios-range" id="rng-pet-scale" min="60" max="150" value="${Math.round((pet.scale || 1) * 100)}"/>
-                <strong class="tabular" id="val-pet-scale" style="font-size:11.5px;min-width:36px;">${Math.round((pet.scale || 1) * 100)}%</strong>
+                <div class="atelier-sec">
+                  <div class="atelier-sec-head">
+                    <div>
+                      <div class="atelier-sec-title">${isVi ? '3. Phong cách Bóng thoại, Hạt tương tác & Hào quang' : '3. Speech Bubble Theme, Particle Trail & Foot Aura'}</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:10px;">
+                    <div>
+                      <span class="atelier-field-lbl">${isVi ? 'Giao diện bóng thoại Manga' : 'Manga speech bubble theme'}</span>
+                      <div class="atelier-chip-row">
+                        ${PET_BUBBLE_THEMES.map((th) => `
+                          <button type="button" class="atelier-swatch-pill ${(pet.bubbleTheme || 'manga-classic') === th.id ? 'active' : ''}" data-pet-btheme="${esc(th.id)}">
+                            <span class="atelier-swatch-dot" style="background:${th.preview};"></span>
+                            <span>${esc(isVi ? th.nameVi : th.nameEn)}</span>
+                          </button>
+                        `).join('')}
+                      </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;">
+                      <div>
+                        <span class="atelier-field-lbl">${isVi ? 'Hạt bay lên khi chạm / xong lượt' : 'Click & celebration particles'}</span>
+                        <div class="atelier-chip-row">
+                          ${PET_FX_STYLES.map((fx) => `
+                            <button type="button" class="atelier-swatch-pill ${(pet.fxStyle || 'hearts') === fx.id ? 'active' : ''}" data-pet-fx="${esc(fx.id)}">
+                              <span class="atelier-fx-ico" style="color:${esc(fx.color)};">${fxIconMap[fx.id] || ICONS.fxHearts}</span>
+                              <span>${esc(isVi ? fx.nameVi : fx.nameEn)}</span>
+                            </button>
+                          `).join('')}
+                        </div>
+                      </div>
+                      <div>
+                        <span class="atelier-field-lbl">${isVi ? 'Hào quang dưới chân' : 'Ground aura'}</span>
+                        <div class="atelier-chip-row">
+                          ${PET_AURA_STYLES.map((au) => `
+                            <button type="button" class="atelier-swatch-pill ${(pet.auraStyle || 'soft') === au.id ? 'active' : ''}" data-pet-aura="${esc(au.id)}">
+                              <span>${esc(isVi ? au.nameVi : au.nameEn)}</span>
+                            </button>
+                          `).join('')}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="atelier-sec">
+                  <div class="atelier-sec-head">
+                    <div>
+                      <div class="atelier-sec-title">${isVi ? '4. Biệt danh & Câu cửa miệng riêng' : '4. Custom Nickname & Catchphrase'}</div>
+                      <div class="atelier-sec-sub">${isVi ? 'Để trống nếu muốn giữ tên và lời thoại gốc của nhân vật đang chọn.' : 'Leave blank to use the character default name and dialogue.'}</div>
+                    </div>
+                  </div>
+                  <div class="atelier-id-grid">
+                    <div>
+                      <label class="atelier-field-lbl" for="atelier-custom-name">${isVi ? 'Biệt danh trên bóng thoại (tối đa 24 ký tự)' : 'Badge nickname (max 24 chars)'}</label>
+                      <input type="text" class="atelier-input" id="atelier-custom-name" maxlength="24" value="${esc(pet.customName || '')}" placeholder="${esc(activeCustom?.name || PET_ROSTER_MAP[activeBotId]?.name || 'Shin Cá Sấu')}"/>
+                    </div>
+                    <div>
+                      <label class="atelier-field-lbl" for="atelier-custom-cp">${isVi ? 'Câu cửa miệng (kèm báo cáo token thực)' : 'Catchphrase (woven into live telemetry)'}</label>
+                      <input type="text" class="atelier-input" id="atelier-custom-cp" maxlength="80" value="${esc(pet.customCatchphrase || '')}" placeholder="${isVi ? 'VD: Úm ba la giữ chặt quota nha!' : 'e.g. Guarding every token!'}"/>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn primary" id="btn-save-pet-identity">${ICONS.check} ${isVi ? 'Lưu lời thoại' : 'Save'}</button>
+                      ${(pet.customName || pet.customCatchphrase) ? `<button type="button" class="btn" id="btn-clear-pet-identity">${isVi ? 'Mặc định' : 'Reset'}</button>` : ''}
+                    </div>
+                  </div>
+                </div>
+              ` : `
+                <div class="atelier-sec">
+                  <div class="atelier-sec-head">
+                    <div>
+                      <div class="atelier-sec-title">${isVi ? 'Xưởng Tạo Nhân Vật Chibi Riêng (Chỉ cần từ 1 đến 4 ảnh!)' : 'Custom Chibi Studio (Only 1 to 4 Images Needed!)'}</div>
+                      <div class="atelier-sec-sub">${isVi ? 'Tải ảnh PNG tách nền sẵn hoặc ảnh nền trơn — hệ thống tự khử nền, căn chân chạm đất, đo điểm đội mũ và sinh đủ 12 tư thế hoạt ảnh.' : 'Drop transparent PNGs or solid-background art — auto-cutout, auto-baseline, auto head-socket rigging & 12-pose synthesis.'}</div>
+                    </div>
+                    ${state.creator.editId ? `
+                      <button type="button" class="btn" id="btn-cancel-creator-edit">${ICONS.x} ${isVi ? 'Tạo mới thay vì sửa' : 'Cancel edit'}</button>
+                    ` : ''}
+                  </div>
+
+                  <div class="creator-meta-grid">
+                    <div>
+                      <label class="atelier-field-lbl" for="creator-name">${isVi ? 'Tên nhân vật *' : 'Character name *'}</label>
+                      <input type="text" class="atelier-input" id="creator-name" maxlength="24" value="${esc(state.creator.name)}" placeholder="${isVi ? 'VD: Mèo Dev, Bocchi, Cáo Nhỏ...' : 'e.g. Pixel Cat, Fox Companion...'}"/>
+                    </div>
+                    <div>
+                      <span class="atelier-field-lbl">${isVi ? 'Màu nhấn' : 'Accent'}</span>
+                      <label class="accent-custom-chip" style="height:33px;">
+                        <input type="color" class="color-dot-input" id="creator-accent" value="${esc(state.creator.accent || '#F472B6')}"/>
+                        <span class="mono" id="creator-accent-lbl">${esc((state.creator.accent || '#F472B6').toUpperCase())}</span>
+                      </label>
+                    </div>
+                    <div>
+                      <label class="atelier-field-lbl" for="creator-cp">${isVi ? 'Câu cửa miệng đặc trưng' : 'Signature catchphrase'}</label>
+                      <input type="text" class="atelier-input" id="creator-cp" maxlength="80" value="${esc(state.creator.catchphrase)}" placeholder="${isVi ? 'VD: Gâu gâu! Đã khoá chặt ngữ cảnh!' : 'e.g. Paws on the quota meter!'}"/>
+                    </div>
+                  </div>
+
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:12px;background:var(--glass-bg-low);border:1px solid var(--rim-outer);">
+                    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+                      <label class="check-inline" style="font-size:11.5px;">
+                        <input class="ios-switch" type="checkbox" id="creator-auto-cutout" ${state.creator.autoCutout !== false ? 'checked' : ''}/>
+                        ${isVi ? 'Tự động tách nền màu trơn (giữ nguyên mắt/áo trắng bên trong)' : 'Smart solid-background cutout'}
+                      </label>
+                      <label class="check-inline" style="font-size:11.5px;">
+                        <input class="ios-switch" type="checkbox" id="creator-pro12" ${state.creator.pro12Mode ? 'checked' : ''}/>
+                        ${isVi ? 'Mở đủ 12 ô chuyên sâu' : 'Full 12-pose Pro slots'}
+                      </label>
+                    </div>
+                    <div>
+                      <input type="file" id="creator-strip-input" accept="image/*" style="display:none;"/>
+                      <button type="button" class="btn" id="btn-creator-slice-strip" ${state.atelierBusy ? 'disabled' : ''}>
+                        ${ICONS.image} ${isVi ? 'Cắt tự động từ dải Sprite ngang' : 'Auto-slice horizontal Sprite Strip'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <input type="file" id="creator-slot-file-input" accept="image/*" style="display:none;"/>
+                  <div class="creator-slots-grid">
+                    ${creatorSlotDefs.map((sd) => {
+                      const slotData = state.creator.slots[sd.pose];
+                      return `
+                        <div class="creator-slot-card ${slotData ? 'filled' : ''} ${sd.required ? 'required' : ''}" data-creator-slot="${esc(sd.pose)}" role="button" tabindex="0">
+                          ${slotData ? `<button type="button" class="creator-slot-clear" data-clear-slot="${esc(sd.pose)}" title="${isVi ? 'Xoá ô này' : 'Clear slot'}">${ICONS.x}</button>` : ''}
+                          <div class="creator-slot-preview">
+                            ${slotData?.frameDataUrl
+                              ? `<img src="${slotData.frameDataUrl}" alt="${esc(sd.title)}"/>`
+                              : `<span style="color:var(--fg-3);">${ICONS.upload}</span>`}
+                          </div>
+                          <div>
+                            <div class="creator-slot-title">${esc(sd.title)}</div>
+                            <div class="creator-slot-hint">${esc(slotData ? (isVi ? 'Đã chuẩn hoá 320x320' : 'Normalized 320x320') : sd.hint)}</div>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px;">
+                    <span class="subtle" style="font-size:11px;">
+                      ${isVi
+                        ? 'Mẹo: Kéo-thả hoặc bấm vào ô để chọn ảnh PNG/WebP/JPG. Phụ kiện đội đầu vẫn dùng được đầy đủ trên nhân vật tự tạo!'
+                        : 'Tip: Click or drag-and-drop PNG/WebP/JPG onto any slot. All 8 accessories automatically fit your custom character!'}
+                    </span>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button type="button" class="btn" id="btn-creator-clear-all" ${state.atelierBusy ? 'disabled' : ''}>${isVi ? 'Làm mới khung' : 'Reset form'}</button>
+                      <button type="button" class="btn primary" id="btn-creator-save" ${state.atelierBusy ? 'disabled' : ''}>
+                        ${ICONS.check} ${state.atelierBusy
+                          ? (isVi ? 'Đang đóng gói 12 tư thế...' : 'Building 12 poses...')
+                          : (isVi ? (state.creator.editId ? 'Cập nhật & Trang bị ngay' : 'Lưu & Trang bị Chibi này') : 'Save & Equip Chibi')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              `}
+
+              <div class="accent-bar" style="margin-bottom:0;">
+                <div>
+                  <div class="setting-title" style="font-size:12.5px;">${isVi ? 'Hiển thị, chạy theo hook AI & kích thước Chibi' : 'Companion visibility, AI hook motion & scale'}</div>
+                  <div class="setting-desc">${isVi ? 'Bật/tắt Chibi trong Antigravity, bong bóng thoại dữ liệu thực, chạy khi AI đang thực thi tool hoặc phóng to nhỏ.' : 'Toggle Chibi inside Antigravity, live-telemetry speech bubble, running while AI executes tools, or scale size.'}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                  <label class="check-inline">
+                    <input class="ios-switch" type="checkbox" id="set-pet-enabled" ${pet.enabled ? 'checked' : ''}/>
+                    ${isVi ? 'Hiện chibi' : 'Show pet'}
+                  </label>
+                  <label class="check-inline">
+                    <input class="ios-switch" type="checkbox" id="set-pet-bubble" ${pet.showBubble ? 'checked' : ''}/>
+                    ${isVi ? 'Bong bóng chat' : 'Speech bubble'}
+                  </label>
+                  <label class="check-inline">
+                    <input class="ios-switch" type="checkbox" id="set-pet-roam" ${pet.roamEnabled !== false ? 'checked' : ''}/>
+                    ${isVi ? 'Chạy khi đợi AI' : 'Run while AI codes'}
+                  </label>
+                  <div style="display:inline-flex;align-items:center;gap:7px;min-width:130px;">
+                    <input type="range" class="ios-range" id="rng-pet-scale" min="60" max="150" value="${Math.round((pet.scale || 1) * 100)}"/>
+                    <strong class="tabular" id="val-pet-scale" style="font-size:11.5px;min-width:36px;">${Math.round((pet.scale || 1) * 100)}%</strong>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -3797,16 +4230,48 @@ export function mountDashboard(root, bridge) {
       });
     }
 
-    // Chibi Companion Studio events (4-bot Shinnosuke Roster + 1-click Panel/Window mode + 12-pose live preview)
+    // Chibi Atelier events (Wardrobe, Socket Accessories, Themes, Custom Creator & .chibipack Import/Export)
     root.querySelector('#btn-start-ag-overlay')?.addEventListener('click', startAntigravityOverlay);
     root.querySelector('#btn-stop-ag-overlay')?.addEventListener('click', stopAntigravityOverlayAndDock);
+
+    root.querySelectorAll('[data-atelier-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.atelierTab = btn.getAttribute('data-atelier-tab') === 'creator' ? 'creator' : 'wardrobe';
+        render();
+      });
+    });
+    root.querySelector('#btn-open-creator-new')?.addEventListener('click', () => {
+      state.creator = {
+        editId: null,
+        name: '',
+        accent: '#F472B6',
+        catchphrase: '',
+        autoCutout: true,
+        pro12Mode: false,
+        slots: {}
+      };
+      state.atelierTab = 'creator';
+      render();
+    });
+    root.querySelector('#btn-cancel-creator-edit')?.addEventListener('click', () => {
+      state.creator = {
+        editId: null,
+        name: '',
+        accent: '#F472B6',
+        catchphrase: '',
+        autoCutout: true,
+        pro12Mode: false,
+        slots: {}
+      };
+      render();
+    });
+
     root.querySelectorAll('[data-pet-preview]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const poseName = btn.getAttribute('data-pet-preview');
-        if (!state.pet.enabled) {
-          showToast(state.lang === 'vi' ? 'Bật "Hiện Shin Chibi" bên dưới để xem thử hoạt ảnh trực tiếp.' : 'Turn on "Show Shin Chibi" below to preview poses live.');
-          return;
-        }
+        state.atelierPreviewPose = poseName;
+        render();
+        if (!state.pet.enabled) return;
         if (state.pet.mode === 'window') {
           await bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
           await bridge.callTool('control_ag_overlay', { action: 'preview', pose: poseName, durationMs: 5000 }).catch(() => {});
@@ -3815,6 +4280,7 @@ export function mountDashboard(root, bridge) {
         }
       });
     });
+
     root.querySelector('#set-pet-enabled')?.addEventListener('change', (e) => {
       setPetEnabled(e.target.checked);
     });
@@ -3833,15 +4299,366 @@ export function mountDashboard(root, bridge) {
         persistPet({ scale: pct / 100 }, false);
       });
     }
+
     root.querySelectorAll('[data-pet-skin]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-edit-custom], [data-export-custom], [data-delete-custom]')) return;
         const sk = btn.getAttribute('data-pet-skin');
+        if (!sk) return;
+        if (sk.startsWith('u-')) await ensureActiveCustomChibiLoaded(sk);
         await persistPet({ skin: sk }, true);
         if (state.pet.enabled && state.pet.mode === 'window') {
           bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
         }
         render();
       });
+    });
+
+    root.querySelectorAll('[data-pet-acc]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const acc = btn.getAttribute('data-pet-acc') || 'none';
+        await persistPet({ accessory: acc }, true);
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-pet-btheme]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const th = btn.getAttribute('data-pet-btheme') || 'manga-classic';
+        await persistPet({ bubbleTheme: th }, true);
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-pet-fx]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fx = btn.getAttribute('data-pet-fx') || 'hearts';
+        await persistPet({ fxStyle: fx }, true);
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-pet-aura]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const au = btn.getAttribute('data-pet-aura') || 'soft';
+        await persistPet({ auraStyle: au }, true);
+        render();
+      });
+    });
+
+    const saveIdentityNow = async () => {
+      const nmEl = root.querySelector('#atelier-custom-name');
+      const cpEl = root.querySelector('#atelier-custom-cp');
+      const customName = nmEl ? nmEl.value.trim().slice(0, 24) : '';
+      const customCatchphrase = cpEl ? cpEl.value.trim().slice(0, 80) : '';
+      await persistPet({ customName, customCatchphrase }, true);
+      render();
+      showToast(state.lang === 'vi' ? 'Đã lưu biệt danh & câu cửa miệng.' : 'Saved custom nickname & catchphrase.');
+    };
+    root.querySelector('#btn-save-pet-identity')?.addEventListener('click', saveIdentityNow);
+    root.querySelector('#atelier-custom-name')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveIdentityNow(); }
+    });
+    root.querySelector('#atelier-custom-cp')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveIdentityNow(); }
+    });
+    root.querySelector('#btn-clear-pet-identity')?.addEventListener('click', async () => {
+      await persistPet({ customName: '', customCatchphrase: '' }, true);
+      render();
+      showToast(state.lang === 'vi' ? 'Đã khôi phục tên gốc của nhân vật.' : 'Restored default character identity.');
+    });
+
+    // Export / Edit / Delete custom Chibi actions
+    root.querySelectorAll('[data-export-custom]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const cid = btn.getAttribute('data-export-custom');
+        try {
+          const res = await bridge.callTool('export_custom_chibi', { id: cid });
+          if (!res?.pack) throw new Error(res?.error || 'Export failed');
+          const safeSlug = String(res.pack.name || cid).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || cid;
+          const blob = new Blob([JSON.stringify(res.pack, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safeSlug}.chibipack.json`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showToast(state.lang === 'vi' ? 'Đã xuất gói .chibipack thành công!' : 'Exported .chibipack!');
+        } catch (err) {
+          showToast('Error: ' + (err?.message || err));
+        }
+      });
+    });
+
+    root.querySelectorAll('[data-edit-custom]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const cid = btn.getAttribute('data-edit-custom');
+        state.atelierBusy = true;
+        render();
+        try {
+          const full = await bridge.callTool('get_custom_chibi', { id: cid });
+          if (!full?.id || !full?.sheetDataUrl) throw new Error('Không tải được dữ liệu Chibi.');
+          const img = await new Promise((resolve, reject) => {
+            const im = new Image();
+            im.onload = () => resolve(im);
+            im.onerror = reject;
+            im.src = full.sheetDataUrl;
+          });
+          const cellW = Math.round((img.naturalWidth || img.width) / PET_STATES.length);
+          const cellH = img.naturalHeight || img.height;
+          const hydratedSlots = {};
+          for (let i = 0; i < PET_STATES.length; i++) {
+            const c = document.createElement('canvas');
+            c.width = cellW;
+            c.height = cellH;
+            c.getContext('2d').drawImage(img, i * cellW, 0, cellW, cellH, 0, 0, cellW, cellH);
+            try {
+              hydratedSlots[PET_STATES[i]] = normalizeSourceCanvasToFrame(c, { autoCutout: false });
+            } catch {}
+          }
+          state.creator = {
+            editId: full.id,
+            name: full.name || '',
+            accent: full.accent || '#F472B6',
+            catchphrase: full.catchphrase || '',
+            autoCutout: false,
+            pro12Mode: true,
+            slots: hydratedSlots
+          };
+          state.atelierTab = 'creator';
+        } catch (err) {
+          showToast('Error: ' + (err?.message || err));
+        } finally {
+          state.atelierBusy = false;
+          render();
+        }
+      });
+    });
+
+    root.querySelectorAll('[data-delete-custom]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const cid = btn.getAttribute('data-delete-custom');
+        try {
+          const res = await bridge.callTool('delete_custom_chibi', { id: cid });
+          state.customChibis = state.customChibis.filter((x) => x.id !== cid);
+          if (res?.activeSkin && res.activeSkin !== state.pet.skin) {
+            state.pet = { ...state.pet, skin: res.activeSkin };
+          }
+          syncPetWidget();
+          if (state.studioOpen) renderStudioDrawer();
+          render();
+          showToast(state.lang === 'vi' ? 'Đã xoá nhân vật tuỳ chỉnh.' : 'Deleted custom character.');
+        } catch (err) {
+          showToast('Error: ' + (err?.message || err));
+        }
+      });
+    });
+
+    // Import .chibipack
+    const packInput = root.querySelector('#atelier-import-pack');
+    root.querySelector('#btn-import-chibipack')?.addEventListener('click', () => packInput?.click());
+    packInput?.addEventListener('change', async () => {
+      const f = packInput.files?.[0];
+      packInput.value = '';
+      if (!f) return;
+      state.atelierBusy = true;
+      render();
+      try {
+        const txt = await f.text();
+        const parsed = JSON.parse(txt);
+        const src = (parsed && typeof parsed === 'object')
+          ? (parsed.pack || parsed.character || parsed)
+          : null;
+        if (!src || typeof src !== 'object' || !src.sheetDataUrl) {
+          throw new Error(state.lang === 'vi' ? 'File .chibipack không hợp lệ.' : 'Invalid .chibipack file.');
+        }
+        const saved = await bridge.callTool('save_custom_chibi', {
+          name: src.name || 'Imported Chibi',
+          subtitle: src.subtitle || 'Imported .chibipack',
+          accent: src.accent || '#F472B6',
+          catchphrase: src.catchphrase || '',
+          thumbDataUrl: src.thumbDataUrl || undefined,
+          sheetDataUrl: src.sheetDataUrl,
+          frames: (src.frames && typeof src.frames === 'object')
+            ? src.frames
+            : (src.posePngs && typeof src.posePngs === 'object' ? src.posePngs : undefined),
+          sockets: src.sockets && typeof src.sockets === 'object' ? src.sockets : undefined
+        });
+        if (!saved?.ok || !saved?.item?.id) throw new Error(saved?.error || 'Import failed');
+        const listRes = await bridge.callTool('list_custom_chibis', { activeId: saved.item.id });
+        if (Array.isArray(listRes?.items)) state.customChibis = listRes.items;
+        await ensureActiveCustomChibiLoaded(saved.item.id);
+        await persistPet({ skin: saved.item.id }, true);
+        if (state.pet.enabled && state.pet.mode === 'window') {
+          bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+        }
+        state.atelierTab = 'wardrobe';
+        showToast((state.lang === 'vi' ? 'Đã nhập & trang bị: ' : 'Imported & equipped: ') + saved.item.name);
+      } catch (err) {
+        showToast('Error: ' + (err?.message || err));
+      } finally {
+        state.atelierBusy = false;
+        render();
+      }
+    });
+
+    // Creator tab live inputs & upload slots
+    const creatorNameEl = root.querySelector('#creator-name');
+    creatorNameEl?.addEventListener('input', () => {
+      state.creator.name = creatorNameEl.value;
+    });
+    const creatorCpEl = root.querySelector('#creator-cp');
+    creatorCpEl?.addEventListener('input', () => {
+      state.creator.catchphrase = creatorCpEl.value;
+    });
+    const creatorAccEl = root.querySelector('#creator-accent');
+    creatorAccEl?.addEventListener('input', () => {
+      state.creator.accent = creatorAccEl.value.toUpperCase();
+      const lb = root.querySelector('#creator-accent-lbl');
+      if (lb) lb.textContent = state.creator.accent;
+    });
+    root.querySelector('#creator-auto-cutout')?.addEventListener('change', (e) => {
+      state.creator.autoCutout = Boolean(e.target.checked);
+    });
+    root.querySelector('#creator-pro12')?.addEventListener('change', (e) => {
+      state.creator.pro12Mode = Boolean(e.target.checked);
+      render();
+    });
+
+    let activeSlotTarget = 'idle';
+    const slotFileInput = root.querySelector('#creator-slot-file-input');
+    const handleSlotUpload = async (poseKey, file) => {
+      if (!file) return;
+      try {
+        const processed = await processUploadedPoseFile(file, { autoCutout: state.creator.autoCutout !== false });
+        state.creator.slots[poseKey] = processed;
+        state.atelierPreviewPose = poseKey;
+        render();
+      } catch (err) {
+        showToast('Error: ' + (err?.message || err));
+      }
+    };
+    slotFileInput?.addEventListener('change', () => {
+      const f = slotFileInput.files?.[0];
+      slotFileInput.value = '';
+      if (f) handleSlotUpload(activeSlotTarget, f);
+    });
+
+    root.querySelectorAll('[data-creator-slot]').forEach((card) => {
+      const poseKey = card.getAttribute('data-creator-slot');
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-clear-slot]')) return;
+        activeSlotTarget = poseKey;
+        slotFileInput?.click();
+      });
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        card.classList.add('dragover');
+      });
+      card.addEventListener('dragleave', () => card.classList.remove('dragover'));
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        card.classList.remove('dragover');
+        const f = e.dataTransfer?.files?.[0];
+        if (f) handleSlotUpload(poseKey, f);
+      });
+    });
+
+    root.querySelectorAll('[data-clear-slot]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const k = btn.getAttribute('data-clear-slot');
+        delete state.creator.slots[k];
+        render();
+      });
+    });
+
+    const stripInput = root.querySelector('#creator-strip-input');
+    root.querySelector('#btn-creator-slice-strip')?.addEventListener('click', () => stripInput?.click());
+    stripInput?.addEventListener('change', async () => {
+      const f = stripInput.files?.[0];
+      stripInput.value = '';
+      if (!f) return;
+      state.atelierBusy = true;
+      render();
+      try {
+        const res = await sliceHorizontalStripFile(f, { autoCutout: state.creator.autoCutout !== false });
+        state.creator.slots = { ...state.creator.slots, ...res.slots };
+        if (res.count > 4) state.creator.pro12Mode = true;
+        showToast(state.lang === 'vi'
+          ? `Đã cắt tự động ${res.count} khung hình từ dải Sprite!`
+          : `Sliced ${res.count} frames from Sprite Strip!`);
+      } catch (err) {
+        showToast('Error: ' + (err?.message || err));
+      } finally {
+        state.atelierBusy = false;
+        render();
+      }
+    });
+
+    root.querySelector('#btn-creator-clear-all')?.addEventListener('click', () => {
+      state.creator = {
+        editId: null,
+        name: '',
+        accent: '#F472B6',
+        catchphrase: '',
+        autoCutout: true,
+        pro12Mode: false,
+        slots: {}
+      };
+      render();
+    });
+
+    root.querySelector('#btn-creator-save')?.addEventListener('click', async () => {
+      if (!state.creator.slots.idle) {
+        showToast(state.lang === 'vi'
+          ? 'Hãy tải lên ít nhất ô số 1 "Đứng chờ (Idle)" trước khi lưu.'
+          : 'Please upload at least Slot 1 (Idle) before saving.');
+        return;
+      }
+      state.atelierBusy = true;
+      render();
+      try {
+        const bundle = await buildCompositeChibiBundle({
+          id: state.creator.editId || undefined,
+          name: state.creator.name.trim() || (state.lang === 'vi' ? 'Chibi Của Tôi' : 'My Chibi'),
+          subtitle: state.lang === 'vi' ? 'Nhân vật tự tạo' : 'Custom Chibi',
+          accent: state.creator.accent,
+          catchphrase: state.creator.catchphrase,
+          slots: state.creator.slots
+        });
+        const saved = await bridge.callTool('save_custom_chibi', bundle);
+        if (!saved?.ok || !saved?.item?.id) throw new Error(saved?.error || 'Save failed');
+        const newId = saved.item.id;
+        const listRes = await bridge.callTool('list_custom_chibis', { activeId: newId });
+        if (Array.isArray(listRes?.items)) state.customChibis = listRes.items;
+        await ensureActiveCustomChibiLoaded(newId);
+        await persistPet({ skin: newId }, true);
+        if (state.pet.enabled && state.pet.mode === 'window') {
+          bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+        }
+        state.creator = {
+          editId: null,
+          name: '',
+          accent: '#F472B6',
+          catchphrase: '',
+          autoCutout: true,
+          pro12Mode: false,
+          slots: {}
+        };
+        state.atelierTab = 'wardrobe';
+        showToast((state.lang === 'vi' ? 'Đã tạo & trang bị Chibi mới: ' : 'Created & equipped: ') + saved.item.name);
+      } catch (err) {
+        showToast('Error: ' + (err?.message || err));
+      } finally {
+        state.atelierBusy = false;
+        render();
+      }
     });
 
     // Settings panel Appearance Studio events (accent color, text tone, backdrop, sliders)

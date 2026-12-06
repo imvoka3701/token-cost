@@ -1,8 +1,8 @@
 {
   "name": "token-cost",
   "displayName": "Token Cost & Quota Guard",
-  "version": "2.3.0",
-  "description": "Active Plus/Pro/Ultra quota guard, live 5h & weekly pacing, KV-cache leak forensics, zero-slop workspace @file prompt tightener, USD/VND token cost analytics, and Shinnosuke companion.",
+  "version": "2.4.0",
+  "description": "Active Plus/Pro/Ultra quota guard, live 5h & weekly pacing, KV-cache leak forensics, zero-slop workspace @file prompt tightener, USD/VND token cost analytics, and Chibi Atelier companion.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Kiểm tra quota Plus/Pro/Ultra còn lại, nhịp dùng an toàn theo ngày và rò rỉ KV cache 7 ngày qua",

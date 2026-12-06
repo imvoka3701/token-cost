@@ -18,6 +18,11 @@ const {
   stopAntigravityOverlay,
   triggerOverlayPreview,
   notifyOverlayTyping,
+  listCustomChibis,
+  getCustomChibi,
+  saveCustomChibi,
+  deleteCustomChibi,
+  exportCustomChibiPack,
   calculateStepCost,
   compareModels,
   estimateTokensFromText,
@@ -88,7 +93,7 @@ function summarizeText(summary, label) {
 
 export function createTokenCostServer() {
   const server = new McpServer(
-    { name: 'token-cost', version: '2.3.0' },
+    { name: 'token-cost', version: '2.4.0' },
     { capabilities: { tools: {}, resources: {} } }
   );
 
@@ -200,6 +205,8 @@ export function createTokenCostServer() {
         petState.promptPeek.bubbleKind = 'jagged';
       }
       const catalog = loadPricingConfig();
+      const activeSkin = catalog.settings?.pet?.skin || 'shin-croc';
+      const customChibis = listCustomChibis({ includeActiveSheetFor: activeSkin });
       if (
         process.env.TOKEN_COST_NO_AUTO_OVERLAY !== '1' &&
         catalog.settings?.pet?.enabled &&
@@ -212,6 +219,7 @@ export function createTokenCostServer() {
         initialTab: tab,
         detectedProjectId: readDetectedProjectId(),
         capabilities: getPlatformCapabilities(),
+        customChibis,
         summary,
         todayTotals: today.totals,
         activeSession,
@@ -462,7 +470,13 @@ export function createTokenCostServer() {
               .object({
                 enabled: z.boolean().optional(),
                 mode: z.enum(['panel', 'window']).optional(),
-                skin: z.string().optional().describe('Shinnosuke costume: shin-croc, shin-dino, shin-shiro, or shin-pajama.'),
+                skin: z.string().optional().describe('Shinnosuke costume or custom character ID (u-<id>).'),
+                accessory: z.string().optional(),
+                fxStyle: z.string().optional(),
+                bubbleTheme: z.string().optional(),
+                auraStyle: z.string().optional(),
+                customName: z.string().max(28).optional(),
+                customCatchphrase: z.string().max(90).optional(),
                 scale: z.number().min(0.6).max(1.6).optional(),
                 showBubble: z.boolean().optional(),
                 roamEnabled: z.boolean().optional(),
@@ -657,6 +671,128 @@ export function createTokenCostServer() {
       return {
         content: [{ type: 'text', text: res.ok ? 'ok' : 'skip' }],
         structuredContent: res
+      };
+    }
+  );
+
+  // App-only Custom Chibi Atelier tools (create, load, delete, and export .chibipack characters)
+  server.registerTool(
+    'list_custom_chibis',
+    {
+      title: 'List User Custom Chibi Characters',
+      description: 'Return metadata and thumbnails for user-created custom chibi characters.',
+      inputSchema: {
+        activeSkin: z.string().optional(),
+        activeId: z.string().optional()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const cfg = loadPricingConfig();
+      const list = listCustomChibis({ includeActiveSheetFor: args.activeId || args.activeSkin || cfg.settings?.pet?.skin || null });
+      return {
+        content: [{ type: 'text', text: `${list.length} custom chibis` }],
+        structuredContent: { customChibis: list, items: list }
+      };
+    }
+  );
+
+  server.registerTool(
+    'get_custom_chibi',
+    {
+      title: 'Load Full Custom Chibi Sheet',
+      description: 'Load full sprite strip and socket metadata for a user custom chibi character.',
+      inputSchema: {
+        id: z.string()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const item = getCustomChibi(args.id);
+      if (!item) {
+        return { isError: true, content: [{ type: 'text', text: 'Custom chibi not found.' }] };
+      }
+      return {
+        content: [{ type: 'text', text: item.id }],
+        structuredContent: { ...item, chibi: item }
+      };
+    }
+  );
+
+  server.registerTool(
+    'save_custom_chibi',
+    {
+      title: 'Save User Custom Chibi Character',
+      description: 'Persist a custom chibi character (12 normalized PNG poses for Windows Overlay + composite strip for Web UI).',
+      inputSchema: {
+        id: z.string().optional(),
+        name: z.string().max(30).optional(),
+        subtitle: z.string().max(40).optional(),
+        accent: z.string().optional(),
+        catchphrase: z.string().max(90).optional(),
+        sockets: z.record(z.array(z.number())).optional(),
+        thumbDataUrl: z.string().optional(),
+        sheetDataUrl: z.string(),
+        posePngs: z.record(z.string()).optional(),
+        frames: z.record(z.string()).optional(),
+        activate: z.boolean().optional()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const res = saveCustomChibi(args);
+      const cfg = loadPricingConfig();
+      return {
+        content: [{ type: 'text', text: `saved:${res.saved.id}` }],
+        structuredContent: {
+          ok: true,
+          saved: res.saved,
+          item: res.saved,
+          customChibis: res.customChibis,
+          settings: cfg.settings
+        }
+      };
+    }
+  );
+
+  server.registerTool(
+    'delete_custom_chibi',
+    {
+      title: 'Delete User Custom Chibi Character',
+      description: 'Delete a user custom chibi character and fall back safely if it was active.',
+      inputSchema: {
+        id: z.string()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const res = deleteCustomChibi(args.id);
+      const cfg = loadPricingConfig();
+      return {
+        content: [{ type: 'text', text: `deleted:${res.deletedId}` }],
+        structuredContent: {
+          ...res,
+          settings: cfg.settings
+        }
+      };
+    }
+  );
+
+  server.registerTool(
+    'export_custom_chibi',
+    {
+      title: 'Export Shareable .chibipack Bundle',
+      description: 'Export a custom chibi character as a portable .chibipack JSON object.',
+      inputSchema: {
+        id: z.string()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const pack = exportCustomChibiPack(args.id);
+      return {
+        content: [{ type: 'text', text: 'exported' }],
+        structuredContent: pack
       };
     }
   );

@@ -14,7 +14,9 @@ const {
   getPhaseStatePath,
   getPricingConfigPath,
   loadPricingConfig,
-  resolveModel
+  savePricingConfig,
+  resolveModel,
+  CUSTOM_BOT_ID_RE
 } = require('./pricing');
 const { listTranscriptFiles } = require('./scanner');
 const { getQuotaStatus, getLiveUsageCachePath, readCachedAntigravityUsage } = require('./quota');
@@ -671,16 +673,298 @@ function notifyOverlayTyping({ text = '', modelId = null, lang = 'vi' } = {}) {
   }
 }
 
+const CANONICAL_POSES = [
+  'idle', 'walk1', 'walk2', 'typing', 'peek',
+  'thinking', 'working', 'happy', 'alert', 'sleep',
+  'butt', 'shy'
+];
+
+const POSE_FALLBACK_ORDER = {
+  idle: ['idle'],
+  walk1: ['walk1', 'walk2', 'working', 'idle'],
+  walk2: ['walk2', 'walk1', 'working', 'idle'],
+  typing: ['typing', 'working', 'walk1', 'idle'],
+  peek: ['peek', 'thinking', 'idle'],
+  thinking: ['thinking', 'peek', 'idle'],
+  working: ['working', 'typing', 'walk1', 'idle'],
+  happy: ['happy', 'shy', 'idle'],
+  alert: ['alert', 'peek', 'idle'],
+  sleep: ['sleep', 'idle'],
+  butt: ['butt', 'happy', 'walk2', 'idle'],
+  shy: ['shy', 'happy', 'idle']
+};
+
+function getCustomChibisDir(opts = {}) {
+  if (opts && opts.geminiHome) {
+    return path.join(opts.geminiHome, 'plugin_data', 'token-cost', 'custom-bots');
+  }
+  return resolveDataFile('custom-bots');
+}
+
+function sanitizeHexColor(hex, fallback = '#F472B6') {
+  if (typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex.trim())) {
+    return hex.trim().toUpperCase();
+  }
+  return fallback;
+}
+
+function softChipBgFromHex(hex) {
+  const clean = sanitizeHexColor(hex);
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  const mix = (c) => Math.min(255, Math.round(c * 0.18 + 255 * 0.82)).toString(16).padStart(2, '0');
+  return `#${mix(r)}${mix(g)}${mix(b)}`.toUpperCase();
+}
+
+function decodeDataUrlBuffer(dataUrl, maxBytes = 650 * 1024) {
+  if (typeof dataUrl !== 'string') return null;
+  const m = dataUrl.trim().match(/^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length === 0 || buf.length > maxBytes) return null;
+  return { mime: `image/${m[1]}`, ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf };
+}
+
+function listCustomChibis({ includeActiveSheetFor = null, geminiHome = null } = {}) {
+  const root = getCustomChibisDir({ geminiHome });
+  if (!fs.existsSync(root)) return [];
+  const items = [];
+  let entries = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  for (const ent of entries) {
+    if (!ent.isDirectory() || !CUSTOM_BOT_ID_RE.test(ent.name)) continue;
+    const metaFp = path.join(root, ent.name, 'meta.json');
+    const meta = readJsonSafe(metaFp, { retries: 1 }).data;
+    if (!meta || typeof meta !== 'object' || meta.id !== ent.name) continue;
+    const includeFull = includeActiveSheetFor && ent.name === includeActiveSheetFor;
+    items.push({
+      id: meta.id,
+      name: String(meta.name || 'Chibi Riêng').slice(0, 24),
+      subtitle: String(meta.subtitle || 'Nhân vật tự tạo').slice(0, 36),
+      accent: sanitizeHexColor(meta.accent, '#F472B6'),
+      chipBg: sanitizeHexColor(meta.chipBg, softChipBgFromHex(meta.accent || '#F472B6')),
+      catchphrase: String(meta.catchphrase || '').slice(0, 80),
+      sockets: meta.sockets && typeof meta.sockets === 'object' ? meta.sockets : null,
+      thumbDataUrl: typeof meta.thumbDataUrl === 'string' ? meta.thumbDataUrl : null,
+      sheetDataUrl: includeFull && typeof meta.sheetDataUrl === 'string' ? meta.sheetDataUrl : null,
+      updatedAt: meta.updatedAt || null
+    });
+  }
+
+  items.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  return items;
+}
+
+function getCustomChibi(id, opts = {}) {
+  const cleanId = String(id || '').trim().toLowerCase();
+  if (!CUSTOM_BOT_ID_RE.test(cleanId)) return null;
+  const dir = path.join(getCustomChibisDir(opts), cleanId);
+  const meta = readJsonSafe(path.join(dir, 'meta.json'), { retries: 2 }).data;
+  if (!meta || typeof meta !== 'object') return null;
+  return meta;
+}
+
+function touchCustomRegistrySignal(opts = {}) {
+  if (opts && opts.geminiHome) return;
+  try {
+    const pp = getPhaseStatePath();
+    const cur = readJsonSafe(pp, { retries: 1 }).data || {};
+    writeJsonAtomic(
+      pp,
+      { ...(typeof cur === 'object' ? cur : {}), customBotsUpdatedAtMs: Date.now() },
+      { keepBackup: false }
+    );
+  } catch {}
+}
+
+function saveCustomChibi(payload = {}, opts = {}) {
+  let id = typeof payload.id === 'string' ? payload.id.trim().toLowerCase() : '';
+  if (!CUSTOM_BOT_ID_RE.test(id)) {
+    id = `u-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`.replace(/[^a-z0-9_-]/g, '');
+  }
+
+  const root = getCustomChibisDir(opts);
+  fs.mkdirSync(root, { recursive: true });
+  const existing = listCustomChibis({ geminiHome: opts?.geminiHome || null });
+  if (!existing.some((x) => x.id === id) && existing.length >= 16) {
+    throw new Error('Maximum of 16 custom chibi characters reached. Delete an unused character first.');
+  }
+
+  const posePngs =
+    (payload.posePngs && typeof payload.posePngs === 'object' ? payload.posePngs : null) ||
+    (payload.frames && typeof payload.frames === 'object' ? payload.frames : null) ||
+    {};
+  const decodedPoses = {};
+  for (const pose of CANONICAL_POSES) {
+    if (posePngs[pose]) {
+      const dec = decodeDataUrlBuffer(posePngs[pose], 420 * 1024);
+      if (dec && dec.ext === 'png') {
+        decodedPoses[pose] = { buf: dec.buf, dataUrl: posePngs[pose] };
+      }
+    }
+  }
+
+  if (!decodedPoses.idle) {
+    throw new Error('At least the base Idle frame (PNG) is required to create a custom chibi.');
+  }
+
+  const sheetDataUrl = typeof payload.sheetDataUrl === 'string' ? payload.sheetDataUrl.trim() : '';
+  const decSheet = decodeDataUrlBuffer(sheetDataUrl, 1600 * 1024);
+  if (!decSheet) {
+    throw new Error('Valid composite sprite strip (sheetDataUrl) is required.');
+  }
+
+  const thumbDataUrl = typeof payload.thumbDataUrl === 'string' && decodeDataUrlBuffer(payload.thumbDataUrl, 90 * 1024)
+    ? payload.thumbDataUrl.trim()
+    : decodedPoses.idle.dataUrl;
+
+  const botDir = path.join(root, id);
+  fs.mkdirSync(botDir, { recursive: true });
+
+  // Write all 12 320x320 PNG frames so Windows AntigravityChibiOverlay.exe loads custom bots natively!
+  for (const pose of CANONICAL_POSES) {
+    const order = POSE_FALLBACK_ORDER[pose] || ['idle'];
+    let chosen = decodedPoses.idle;
+    for (const cand of order) {
+      if (decodedPoses[cand]) {
+        chosen = decodedPoses[cand];
+        break;
+      }
+    }
+    const outFp = path.join(botDir, `${pose}.png`);
+    const tmpFp = `${outFp}.tmp.${process.pid}`;
+    fs.writeFileSync(tmpFp, chosen.buf);
+    fs.renameSync(tmpFp, outFp);
+  }
+
+  const cleanSockets = {};
+  if (payload.sockets && typeof payload.sockets === 'object') {
+    for (const pose of CANONICAL_POSES) {
+      const arr = payload.sockets[pose];
+      if (Array.isArray(arr) && arr.length >= 2) {
+        const sx = Math.max(0.15, Math.min(0.85, Number(arr[0]) || 0.5));
+        const sy = Math.max(0.01, Math.min(0.45, Number(arr[1]) || 0.08));
+        cleanSockets[pose] = [Number(sx.toFixed(3)), Number(sy.toFixed(3))];
+      }
+    }
+  }
+
+  const accent = sanitizeHexColor(payload.accent, '#F472B6');
+  const nowIso = new Date().toISOString();
+  const prevMeta = readJsonSafe(path.join(botDir, 'meta.json'), { retries: 1 }).data;
+  const meta = {
+    id,
+    name: String(payload.name || 'Chibi Riêng').replace(/[\r\n\t<>]+/g, ' ').trim().slice(0, 24) || 'Chibi Riêng',
+    subtitle: String(payload.subtitle || 'Chibi Tự Tạo').replace(/[\r\n\t<>]+/g, ' ').trim().slice(0, 36) || 'Chibi Tự Tạo',
+    accent,
+    chipBg: softChipBgFromHex(accent),
+    catchphrase: String(payload.catchphrase || '').replace(/[\r\n\t<>]+/g, ' ').trim().slice(0, 80),
+    sockets: cleanSockets,
+    uploadedPoses: Object.keys(decodedPoses),
+    thumbDataUrl,
+    sheetDataUrl,
+    createdAt: prevMeta?.createdAt || nowIso,
+    updatedAt: nowIso
+  };
+
+  writeJsonAtomic(path.join(botDir, 'meta.json'), meta, { keepBackup: false });
+
+  if (payload.activate !== false && !(opts && opts.geminiHome)) {
+    savePricingConfig({ settings: { pet: { skin: id } } });
+  }
+  touchCustomRegistrySignal(opts);
+
+  return {
+    ok: true,
+    saved: meta,
+    item: meta,
+    customChibis: listCustomChibis({ includeActiveSheetFor: id, geminiHome: opts?.geminiHome || null })
+  };
+}
+
+function deleteCustomChibi(id, opts = {}) {
+  const cleanId = String(id || '').trim().toLowerCase();
+  if (!CUSTOM_BOT_ID_RE.test(cleanId)) {
+    throw new Error('Invalid custom chibi ID.');
+  }
+  const botDir = path.join(getCustomChibisDir(opts), cleanId);
+  if (fs.existsSync(botDir)) {
+    fs.rmSync(botDir, { recursive: true, force: true });
+  }
+  let activeSkin = 'shin-croc';
+  if (!(opts && opts.geminiHome)) {
+    const cfg = loadPricingConfig();
+    activeSkin = cfg.settings?.pet?.skin || 'shin-croc';
+    if (activeSkin === cleanId) {
+      activeSkin = 'shin-croc';
+      savePricingConfig({ settings: { pet: { skin: 'shin-croc' } } });
+    }
+  }
+  touchCustomRegistrySignal(opts);
+  return {
+    ok: true,
+    deletedId: cleanId,
+    activeSkin,
+    customChibis: listCustomChibis({ includeActiveSheetFor: activeSkin, geminiHome: opts?.geminiHome || null })
+  };
+}
+
+function exportCustomChibiPack(id, opts = {}) {
+  const cleanId = String(id || '').trim().toLowerCase();
+  const meta = getCustomChibi(cleanId, opts);
+  if (!meta) throw new Error('Custom chibi not found.');
+  const botDir = path.join(getCustomChibisDir(opts), cleanId);
+  const posePngs = {};
+  for (const pose of CANONICAL_POSES) {
+    const fp = path.join(botDir, `${pose}.png`);
+    if (fs.existsSync(fp)) {
+      posePngs[pose] = `data:image/png;base64,${fs.readFileSync(fp).toString('base64')}`;
+    }
+  }
+  const pack = {
+    format: 'ag-token-cost-chibipack',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    name: meta.name,
+    subtitle: meta.subtitle,
+    accent: meta.accent,
+    catchphrase: meta.catchphrase,
+    sockets: meta.sockets || {},
+    thumbDataUrl: meta.thumbDataUrl,
+    sheetDataUrl: meta.sheetDataUrl,
+    frames: posePngs,
+    posePngs
+  };
+  return {
+    ok: true,
+    pack,
+    character: pack
+  };
+}
+
 module.exports = {
   ROSTER_CHARACTERS,
   DEFAULT_PET_ID,
+  CANONICAL_POSES,
   normalizeCompactTranscriptPath,
   getLivePetState,
   getOverlayDir,
+  getCustomChibisDir,
   findOverlayExe,
   getPlatformCapabilities,
   launchAntigravityOverlay,
   stopAntigravityOverlay,
   triggerOverlayPreview,
-  notifyOverlayTyping
+  notifyOverlayTyping,
+  listCustomChibis,
+  getCustomChibi,
+  saveCustomChibi,
+  deleteCustomChibi,
+  exportCustomChibiPack
 };

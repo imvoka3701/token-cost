@@ -6,7 +6,7 @@
 
 **Bảo vệ chủ động từng % quota gói Plus · Pro · Ultra ngay từ đầu phiên, bắt tận gốc các điểm đứt gãy KV Cache và đo chính xác từng đồng token ngay lúc đang code.**
 
-[![Version](https://img.shields.io/badge/version-v2.3.0-3B82F6?style=flat-square)](https://github.com/imvoka3701/token-cost/releases)
+[![Version](https://img.shields.io/badge/version-v2.4.0-3B82F6?style=flat-square)](https://github.com/imvoka3701/token-cost/releases)
 [![Platform](https://img.shields.io/badge/Antigravity-App%20%C2%B7%20IDE%20%C2%B7%20CLI-7C3AED?style=flat-square)](https://antigravity.google)
 [![Protocol](https://img.shields.io/badge/MCP%20App-ext--apps%20v1-10B981?style=flat-square)](https://modelcontextprotocol.io)
 [![Zero Cloud](https://img.shields.io/badge/telemetry-100%25%20local-F59E0B?style=flat-square)](#kiến-trúc--điểm-nhấn-kỹ-thuật)
@@ -52,6 +52,7 @@ Không phải một tấm GIF trang trí đứng lặp vô nghĩa. Shinnosuke (v
 - **Hoàn tất lượt (`Stop: NO_TOOL_CALL`):** nhảy mừng (`happy`) đúng `4.2 giây` tổng kết số bước + chi phí vừa tiêu và phần trăm quota 5h còn lại, sau đó tự đứng nghỉ bình tĩnh.
 - **Cảnh báo nóng (`alert` / `peek`):** đổi sang khung thoại gai nhọn kiểu manga khi quota tụt dưới `30%` hoặc khi phát hiện bạn đang gõ một câu nhắc dễ đốt sạch ngữ cảnh.
 - **Gắn chặt trong khung cửa sổ Antigravity:** ở chế độ *Khắp Antigravity* (Windows), Shin tự bám theo viền cửa sổ thực của Antigravity và **ẩn tức thì** ngay khoảnh khắc bạn `Alt+Tab` sang ứng dụng khác hoặc ra ngoài Desktop.
+- **Xưởng Chibi (Chibi Atelier) — Phối đồ & Tự tạo nhân vật riêng:** trang bị **8 phụ kiện vẽ tay Cel-Shaded** (*Mầm Tài Lộc, Vương Miện Mini, Vòng Thiên Thần, Vịt Vàng Đội Đầu, Mũ Nồi Hoạ Sĩ, Sừng Tiểu Quỷ, Mũ Phù Thuỷ, Đĩa Bay Hộ Vệ*) tự bám khớp toạ độ đỉnh đầu qua đủ 48 khung hình, **5 giao diện bóng thoại Manga**, **5 hiệu ứng hạt vector**, **4 kiểu hào quang dưới chân**, đặt biệt danh/câu cửa miệng riêng, hoặc **tự tải từ 1–4 bức ảnh bất kỳ** để hệ thống tự khử nền màu trơn, căn chân chạm đất, sinh đủ 12 tư thế chạy thực tế trên cả Panel lẫn Windows Overlay và đóng gói chia sẻ định dạng `.chibipack`.
 
 ![4 Trang phục Shinnosuke & Bong bóng thoại dữ liệu thực](./docs/assets/shinnosuke-companion.png)
 
