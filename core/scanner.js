@@ -740,6 +740,23 @@ function parseTranscriptRaw(meta, folderIndex = null, folderIndexSig = '') {
       if (model) lastKnownModel = model;
       else if (lastKnownModel) model = lastKnownModel;
 
+      let toolCallCount = 0;
+      let imageReadCall = false;
+      if (stepType === 'PLANNER_RESPONSE' && Array.isArray(obj.tool_calls)) {
+        toolCallCount = obj.tool_calls.length;
+        for (let k = 0; k < toolCallCount; k++) {
+          const tc = obj.tool_calls[k];
+          const tName = tc?.name || tc?.function?.name || '';
+          if (tName === 'read_file' || tName === 'view_file') {
+            const argStr = typeof tc?.args === 'string' ? tc.args : JSON.stringify(tc?.args || tc?.arguments || '');
+            if (/\.(?:png|jpe?g|webp|gif)\b/i.test(argStr)) {
+              imageReadCall = true;
+              break;
+            }
+          }
+        }
+      }
+
       steps.push({
         stepIndex: obj.step_index != null ? obj.step_index : i,
         type: stepType,
@@ -749,6 +766,8 @@ function parseTranscriptRaw(meta, folderIndex = null, folderIndexSig = '') {
         inputTokens: Number(obj.input_tokens) || 0,
         cacheReadTokens: Number(obj.cache_read_tokens) || 0,
         outputTokens: Number(obj.output_tokens) || 0,
+        toolCallCount,
+        imageReadCall,
         estimated: false
       });
     } else if (!hasExactTokens) {

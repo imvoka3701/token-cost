@@ -2,11 +2,11 @@
 
 <img src="./plugin/assets/logo.svg" alt="Antigravity Token Cost Logo" width="88" height="88" />
 
-# Antigravity Token Cost & Shinnosuke Companion
+# Antigravity Token Cost & Quota Guard
 
-**Biết chính xác từng đồng token, từng phần trăm quota thật từ máy chủ Antigravity, và lý do vì sao cửa sổ 5 giờ của bạn vơi nhanh — ngay trong lúc đang code.**
+**Bảo vệ chủ động từng % quota gói Plus · Pro · Ultra ngay từ đầu phiên, bắt tận gốc các điểm đứt gãy KV Cache và đo chính xác từng đồng token ngay lúc đang code.**
 
-[![Version](https://img.shields.io/badge/version-v2.1.0-3B82F6?style=flat-square)](https://github.com/imvoka3701/token-cost/releases)
+[![Version](https://img.shields.io/badge/version-v2.2.0-3B82F6?style=flat-square)](https://github.com/imvoka3701/token-cost/releases)
 [![Platform](https://img.shields.io/badge/Antigravity-App%20%C2%B7%20IDE%20%C2%B7%20CLI-7C3AED?style=flat-square)](https://antigravity.google)
 [![Protocol](https://img.shields.io/badge/MCP%20App-ext--apps%20v1-10B981?style=flat-square)](https://modelcontextprotocol.io)
 [![Zero Cloud](https://img.shields.io/badge/telemetry-100%25%20local-F59E0B?style=flat-square)](#kiến-trúc--điểm-nhấn-kỹ-thuật)
@@ -22,11 +22,11 @@ Ai dùng Antigravity cường độ cao cũng từng gặp cảnh này: đang b�
 
 **Antigravity Token Cost** giải quyết thẳng bài toán đó trên cả **3 bề mặt (Antigravity App, Antigravity IDE và Antigravity CLI)** mà **không tốn thêm bất kỳ token nào của model** và **không gửi một byte dữ liệu nào ra ngoài máy bạn**:
 
-- Bóc tách chính xác từng bước `input_tokens` (mới), `cache_read_tokens` (tái sử dụng 90–95%) và `output_tokens` (bao gồm cả reasoning), quy đổi song song **USD & VND** theo tỷ giá thị trường thực.
-- Đọc **trực tiếp phần trăm quota 5 giờ & trần tuần từ chính Antigravity** (`agy /usage` + `/credits`) — tuyệt đối không bịa đặt hạn mức USD giả định.
-- Phân tách chi phí theo **từng dự án / workspace** (gom tự động cả cây subagent về đúng dự án cha) và **tách chi tiết theo mức effort** (`Extra High`, `High`, `Medium`, `Thinking`).
-- Chấm điểm & viết lại prompt cục bộ (**0 token**) trước khi bấm gửi để giữ nguyên lợi thế prompt cache.
-- Đi kèm trợ lý **Chibi Shinnosuke** (4 bộ trang phục × 12 tư thế) bám sát vòng đời thực thi thực tế của AI, báo số liệu thật ngay trên góc cửa sổ Antigravity.
+- **Quota Guard chủ động tại `SessionStart` (`Tắt` · `Cân bằng` · `Tiết kiệm gắt`):** nạp bản đồ thư mục nén (`<=1.4 KB`) một lần duy nhất đầu phiên để triệt tiêu các lượt dò file mù mà vẫn giữ **99%+ độ khớp tiền tố KV Cache** ở mọi lượt sau; ép đọc file theo vùng `<=200` dòng song song, chặn nạp ảnh trực tiếp trong phiên `>150K` token và tự nhường không lặp snapshot nếu máy bạn đang cài song song `agy-fast`.
+- **Điều phối nhịp độ chuẩn riêng cho từng gói `Plus`, `Pro` và `Google AI Ultra`:** đọc trực tiếp cả 2 nhóm hạn mức **Gemini Models** và **Claude / GPT Models** từ `agy /usage` + `/credits`, tính thẳng **Định mức an toàn theo ngày (`<= X% / ngày`)** để gói Plus/Pro không hụt hơi giữa tuần và tự động siết sang chế độ *Tiết kiệm gắt* khi hạn mức còn `<= 35%`.
+- **Kiểm toán rò rỉ Quota 7 ngày từ Transcript thật:** đo trực tiếp tỷ lệ khớp KV Cache, đếm số lần vỡ cache do nghỉ quá 5 phút hoặc đổi model giữa phiên, chỉ số gộp lệnh (`lượt LLM / 10 tool`), bước vượt ngưỡng nén và lượt dùng dư model nặng.
+- **Gọt Prompt thực chiến gắn `@file` thật từ dự án (0 token, không văn mẫu máy móc):** tự động quét và gợi ý chip `@file` thực tế trong workspace đang mở, gọt thành câu lệnh tự nhiên đi thẳng vào trọng tâm — tuyệt đối không sinh các khung văn mẫu cứng nhắc kiểu `@[điền tên file...]`.
+- **Bóc tách chi phí USD & VND chính xác từng bước + Trợ lý Chibi Shinnosuke** (4 trang phục × 12 tư thế) bám sát vòng đời thực thi thực tế của AI.
 
 ![Giao diện Tổng quan Liquid Glass & Tách mức Effort](./docs/assets/dashboard-overview.png)
 
@@ -34,14 +34,13 @@ Ai dùng Antigravity cường độ cao cũng từng gặp cảnh này: đang b�
 
 ## Những thứ bạn có ngay khi cài xong
 
-### 1. Đồng bộ Quota thật từ Antigravity & Bộ tối ưu Prompt 0-Token
-Thay vì đoán mò hạn mức gói `Free`, `Plus`, `Pro` hay `Google AI Ultra`, plugin gọi thẳng kênh `/usage` nội bộ của Antigravity để lấy chính xác tỷ lệ còn lại của nhóm **Gemini Models** và **Claude / GPT Models** cùng đồng hồ đếm ngược thời điểm làm mới.
+### 1. Quota Guard chủ động cho Plus · Pro · Ultra & Gọt Prompt gắn `@file` thật
+Thay vì chỉ vẽ biểu đồ thụ động rồi để người dùng tự xoay xở khi chạm trần, tab **Quota & Prompt** tích hợp cơ chế bảo vệ kép từ đầu phiên tới từng câu lệnh:
 
-Ngay bên dưới là bộ phân tích prompt chạy hoàn toàn cục bộ (`0 token`), tự bắt 6 cái bẫy ngốn quota phổ biến nhất:
-- Quét phạm vi quá rộng (*"đọc toàn bộ dự án / fix hết lỗi"*) thiếu neo `@file`.
-- Bật model hạng nặng (`Carbon`, `Argon`, `Opus`) cho tác vụ chỉnh sửa ngắn có thể hạ xuống `Hydrogen` để giảm ~62% chi phí quy đổi.
-- Tách nhiều subagent lẻ làm khởi động lại ngữ cảnh lạnh (*cold-start*), đánh mất 95% chiết khấu cache.
-- Giữ phiên hội thoại phình trên `200K–400K` ngữ cảnh qua hàng chục lượt mà chưa `/compact`.
+- **1-Click Quota Guard (`SessionStart`):** tự động bơm sơ đồ cấu trúc repo tinh gọn và bộ quy tắc đọc file theo dòng, gộp lệnh song song, bảo vệ KV Cache ngay lượt mở màn (tiết kiệm ~25–35% lượng tiêu hao mỗi phiên mà không cần copy-paste thủ công). Khi hạn mức 5h hoặc tuần tụt xuống `<= 35%`, Guard tự động siết sang chế độ *Tiết kiệm gắt* và gửi nhắc nhở inline `0 token` (`systemMessage: ""`).
+- **Định mức nhịp ngày & Nhìn xuyên 2 rổ hạn mức:** hiển thị song song hạn mức còn lại của cả **Gemini Models** lẫn **Claude / GPT Models** (+ **AI Credits**), kèm con số **An toàn `<= X% / ngày`** tính theo thời điểm reset tuần thực tế của tài khoản.
+- **Chẩn đoán 4 lỗ hổng đốt quota từ lịch sử thật:** chỉ rõ bạn vừa mất bao nhiêu tiền quy đổi vì vỡ KV Cache sau các quãng nghỉ `>5 phút`, gọi lẻ từng tool mỗi lượt, quên `/compact` khi vượt `180K` token, hoặc bật `Carbon / Opus` cho các lượt trả lời ngắn.
+- **Gọt Prompt 0-Token không AI Slop:** tự khớp từ khoá với danh sách file thật trong dự án để hiển thị dãy chip `@file` bấm ghim 1 chạm, định tuyến model theo đúng phần trăm quota đang còn và xuất ra câu lệnh tự nhiên, súc tích gửi thẳng vào khung chat.
 
 ![Đồng bộ Live Quota & Tối ưu Prompt 0-Token](./docs/assets/quota-optimizer.png)
 
@@ -116,12 +115,12 @@ flowchart LR
 
 Tải 2 gói cài đặt tại mục [**Releases**](https://github.com/imvoka3701/token-cost/releases):
 
-- **Cho Antigravity App:** giải nén `token-cost-plugin-2.1.0.zip` vào thư mục:
+- **Cho Antigravity App:** giải nén `token-cost-plugin-2.2.0.zip` vào thư mục:
   - **Windows:** `%USERPROFILE%\.gemini\config\plugins\token-cost`
   - **macOS / Linux:** `~/.gemini/config/plugins/token-cost`
-- **Cho Antigravity IDE / VS Code:** mở Command Palette -> `Extensions: Install from VSIX...` và chọn file `antigravity-token-cost-2.1.0.vsix` (hoặc cài qua dòng lệnh):
+- **Cho Antigravity IDE / VS Code:** mở Command Palette -> `Extensions: Install from VSIX...` và chọn file `antigravity-token-cost-2.2.0.vsix` (hoặc cài qua dòng lệnh):
   ```bash
-  antigravity --install-extension antigravity-token-cost-2.1.0.vsix --force
+  antigravity --install-extension antigravity-token-cost-2.2.0.vsix --force
   ```
 
 ### Cách 2: Tự build và đồng bộ trực tiếp từ mã nguồn

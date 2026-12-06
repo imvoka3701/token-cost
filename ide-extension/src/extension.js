@@ -293,8 +293,13 @@ async function handleWebviewToolCall(name, args = {}) {
       updateStatusBar();
       return q;
     }
-    case 'optimize_prompt':
-      return analyzeAndOptimizePrompt(args);
+    case 'optimize_prompt': {
+      const openFolder = vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath || null;
+      return analyzeAndOptimizePrompt({
+        ...args,
+        workspacePath: args.workspacePath || openFolder || null
+      });
+    }
     case 'get_wallpaper':
       return { dataUrl: loadWallpaper() };
     case 'save_wallpaper': {

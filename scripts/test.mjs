@@ -390,7 +390,148 @@ function testQuotaAndOptimizer() {
   assert.strictEqual(optUltra.findings.length, 0);
   assert.strictEqual(optUltra.score, 100);
 
-  console.log(`[PASS] quota v2 (zero invented caps) & optimizer tests (broad prompt savings=${optBroad.estimate.savingsPct.toFixed(0)}%)`);
+  // Zero-slop workspace-grounded optimizer checks (v2.2)
+  assert.ok(!optBroad.optimizedPrompt.includes('điền tên file'), 'Must NEVER emit placeholder @[điền tên file...]');
+  assert.ok(!optBroad.optimizedPrompt.includes('Phạm vi file:'), 'Must NEVER emit robotic template header Phạm vi file:');
+  assert.ok(!optBroad.optimizedPrompt.includes('Ràng buộc tiết kiệm quota:'), 'Must NEVER emit robotic bullet wall');
+
+  const optBrowser = core.analyzeAndOptimizePrompt({
+    prompt: 'Mở trình duyệt kiểm tra từng trang một trên localhost:3000 (home, pricing, login, settings) và kiểm tra lỗi console từng trang riêng lẻ.',
+    plan: 'pro',
+    currentModel: 'gemini-4-carbon',
+    workspacePath: ROOT,
+    lang: 'vi'
+  });
+  assert.strictEqual(optBrowser.taskType, 'browser_qa');
+  assert.strictEqual(optBrowser.recommendedModel.id, 'gemini-4-hydrogen');
+  assert.ok(!optBrowser.findings.some((f) => f.id === 'missing_file_anchor'), 'Browser QA must not demand a code file anchor');
+  assert.ok(!optBrowser.optimizedPrompt.includes('điền tên file') && !optBrowser.optimizedPrompt.includes('Phạm vi file:'));
+
+  const optMatched = core.analyzeAndOptimizePrompt({
+    prompt: 'Chỉnh lại giao diện bảng quota và đổi padding trong dashboard',
+    plan: 'pro',
+    currentModel: 'gemini-4-neon',
+    workspacePath: ROOT,
+    lang: 'vi'
+  });
+  assert.ok(optMatched.suggestedFiles.length >= 4, 'Must index real candidate files from workspace');
+  assert.ok(
+    optMatched.matchedFiles.some((f) => f.includes('dashboard.js') || f.includes('quota.js') || f.includes('styles.css')),
+    `Expected real matched file from repo, got: ${JSON.stringify(optMatched.matchedFiles)}`
+  );
+  assert.ok(optMatched.optimizedPrompt.includes('@'), `Auto-matched repo file should be anchored with @ in: ${optMatched.optimizedPrompt}`);
+
+  const optPinned = core.analyzeAndOptimizePrompt({
+    prompt: 'Tối ưu logic tính toán rò rỉ cache',
+    plan: 'ultra',
+    currentModel: 'gemini-4-carbon',
+    remaining5hPct: 11,
+    workspacePath: ROOT,
+    pinnedFiles: ['core/quota.js'],
+    lang: 'vi'
+  });
+  assert.strictEqual(optPinned.recommendedModel.id, 'gemini-4-hydrogen', 'Critical <=15% live quota must downgrade to Hydrogen');
+  assert.ok(optPinned.optimizedPrompt.includes('@core/quota.js'), 'Pinned file must appear in optimizedPrompt');
+
+  // SessionStart Quota Autopilot tests (v2.2)
+  const injOff = core.buildSessionStartInjection({ workspaceDir: ROOT, planId: 'pro', quotaGuard: { mode: 'off' } });
+  assert.strictEqual(injOff.injected, false);
+  assert.strictEqual(injOff.systemMessage, '');
+
+  const injSmart = core.buildSessionStartInjection({
+    workspaceDir: ROOT,
+    planId: 'plus',
+    quotaGuard: { mode: 'smart', injectWorkspaceMap: true, autoTightenLowQuota: true, lowQuotaThresholdPct: 35 },
+    minRemainingPct: 80,
+    agyFastActive: false
+  });
+  assert.strictEqual(injSmart.injected, true);
+  assert.strictEqual(injSmart.effectiveMode, 'smart');
+  assert.ok(injSmart.byteLength <= core.MAX_INJECTION_BYTES, `Injection exceeded byte cap: ${injSmart.byteLength}`);
+  assert.ok(injSmart.systemMessage.includes('[Workspace:') && injSmart.systemMessage.includes('plan=plus'));
+  assert.strictEqual(injSmart.userMarkdown, '');
+
+  const injEscalated = core.buildSessionStartInjection({
+    workspaceDir: ROOT,
+    planId: 'pro',
+    quotaGuard: { mode: 'smart', autoTightenLowQuota: true, lowQuotaThresholdPct: 35, inlineAlerts: true },
+    minRemainingPct: 22,
+    agyFastActive: true
+  });
+  assert.strictEqual(injEscalated.effectiveMode, 'strict', 'Low live quota <=35% must auto-escalate smart -> strict');
+  assert.strictEqual(injEscalated.autoEscalated, true);
+  assert.ok(!injEscalated.systemMessage.includes('[Workspace:'), 'When agy-fast is active, must skip duplicate Workspace snapshot');
+  assert.ok(injEscalated.userMarkdown.includes('22%'));
+
+  // Forensics & Pacing verification on synthetic 7d session
+  const tmpForensicsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'token-cost-forensics-'));
+  try {
+    const fLogs = path.join(tmpForensicsHome, 'antigravity', 'brain', 'conv-forensics-1', '.system_generated', 'logs');
+    fs.mkdirSync(fLogs, { recursive: true });
+    const t0 = Date.now() - 15 * 60_000;
+    const t1 = t0 + 30_000;        // 30s later, well-aligned cache
+    const t2 = t1 + 8 * 60_000;    // 8m idle gap -> cache break!
+    const t3 = t2 + 25_000;        // Heavy Carbon short 0-tool turn
+    fs.writeFileSync(
+      path.join(fLogs, 'transcript.jsonl'),
+      [
+        JSON.stringify({ type: 'USER_INPUT', created_at: new Date(t0).toISOString(), content: 'Check module' }),
+        JSON.stringify({
+          type: 'PLANNER_RESPONSE',
+          created_at: new Date(t0).toISOString(),
+          model: 'gemini-4-neon',
+          tool_calls: [{ name: 'read_file' }, { name: 'read_file' }],
+          input_tokens: 35000,
+          cache_read_tokens: 150000,
+          output_tokens: 600
+        }),
+        JSON.stringify({
+          type: 'PLANNER_RESPONSE',
+          created_at: new Date(t1).toISOString(),
+          model: 'gemini-4-neon',
+          tool_calls: [{ name: 'edit_file' }],
+          input_tokens: 4000,
+          cache_read_tokens: 185000,
+          output_tokens: 500
+        }),
+        JSON.stringify({
+          type: 'PLANNER_RESPONSE',
+          created_at: new Date(t2).toISOString(),
+          model: 'gemini-4-neon',
+          tool_calls: [{ name: 'read_file', args: { Path: 'd:/screen.png' } }],
+          input_tokens: 190000,
+          cache_read_tokens: 0,
+          output_tokens: 450
+        }),
+        JSON.stringify({
+          type: 'PLANNER_RESPONSE',
+          created_at: new Date(t3).toISOString(),
+          model: 'gemini-4-carbon',
+          tool_calls: [],
+          input_tokens: 2000,
+          cache_read_tokens: 190000,
+          output_tokens: 120
+        })
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    const fq = core.getQuotaStatus({
+      plan: 'pro',
+      geminiHome: tmpForensicsHome,
+      quotaStatePath: path.join(tmpForensicsHome, 'quota.json'),
+      configPath: path.join(tmpForensicsHome, 'pricing.json')
+    });
+    assert.ok(fq.forensics.cacheBreakCount >= 1, 'Must detect >5m idle KV cache break');
+    assert.strictEqual(fq.forensics.idleGapBreaks, 1);
+    assert.strictEqual(fq.forensics.multimodalHighCtxCount, 1, 'Must detect >150K direct image read_file');
+    assert.strictEqual(fq.forensics.heavyShortTurns, 1, 'Must detect short 0-tool Carbon turn');
+    assert.ok(fq.forensics.overCompactSteps >= 3, 'Must count steps above Pro 180K compact threshold');
+    assert.ok(fq.forensics.recoverableTotalUsd > 0);
+  } finally {
+    fs.rmSync(tmpForensicsHome, { recursive: true, force: true });
+  }
+
+  console.log(`[PASS] quota v2.2 forensics, autopilot & zero-slop workspace optimizer tests (broad savings=${optBroad.estimate.savingsPct.toFixed(0)}%)`);
 }
 
 async function testRosterAndAssets() {
@@ -704,12 +845,20 @@ function testHook() {
   };
 
   try {
-    // Pass transcript_full.jsonl as Antigravity does in real hooks -> must normalize to sibling compact transcript.jsonl!
-    assert.deepStrictEqual(runHook({ hookEventName: 'SessionStart', conversationId: convId, transcriptPath: fullTp }), {});
+    // Pass transcript_full.jsonl as Antigravity does in real hooks -> must normalize to sibling compact transcript.jsonl
+    // AND emit once-per-session Quota Guard injection when default mode === 'smart'!
+    const ssOut = runHook({ hookEventName: 'SessionStart', conversationId: convId, cwd: ROOT, transcriptPath: fullTp });
+    assert.ok(Array.isArray(ssOut.injectSteps) && ssOut.injectSteps.length === 1, 'SessionStart in smart mode must inject Quota Guard once');
+    assert.ok(ssOut.injectSteps[0].systemMessage.systemMessage.includes('[Quota Guard:'), 'Injected systemMessage must include Quota Guard rules');
     let ph = JSON.parse(fs.readFileSync(phasePath, 'utf8'));
     assert.strictEqual(ph.phase, 'idle');
     assert.strictEqual(ph.turnActive, false);
     assert.strictEqual(ph.transcriptPath, compactTp, 'SessionStart must normalize transcript_full.jsonl -> compact transcript.jsonl');
+
+    // When quotaGuard.mode === 'off', SessionStart must return clean '{}'
+    core.savePricingConfig({ settings: { quotaGuard: { mode: 'off' } } });
+    assert.deepStrictEqual(runHook({ hookEventName: 'SessionStart', conversationId: convId, cwd: ROOT, transcriptPath: fullTp }), {});
+    core.savePricingConfig({ settings: { quotaGuard: { mode: 'smart', inlineAlerts: true, compactWarnTokens: 150000 } } });
 
     assert.deepStrictEqual(runHook({ hookEventName: 'PreInvocation', invocationNum: 1, conversationId: convId, modelName: 'gemini-4-neon', transcriptPath: fullTp }), {});
     ph = JSON.parse(fs.readFileSync(phasePath, 'utf8'));
@@ -737,7 +886,12 @@ function testHook() {
     assert.strictEqual(liveDuringTool.state, 'working', 'Transcript tool_calls flush must promote thinking -> working immediately');
     assert.strictEqual(liveDuringTool.activeTool, 'edit_file');
 
-    // PostInvocation fires right after LLM emits tool_calls (BEFORE PostToolUse) -> must promote phase.json directly to working!
+    // PostInvocation fires right after LLM emits tool_calls (BEFORE PostToolUse) -> must promote phase.json directly to working
+    // AND because peakContextTokens (160K) >= compactWarnTokens (150K), emits 0-token user_markdown ONCE!
+    const piOut1 = runHook({ hookEventName: 'PostInvocation', conversationId: convId, transcriptPath: fullTp });
+    assert.strictEqual(piOut1.injectSteps?.[0]?.systemMessage?.systemMessage, '', 'PostInvocation milestone alert must send 0 tokens to LLM');
+    assert.ok(piOut1.injectSteps?.[0]?.systemMessage?.metadata?.user_markdown?.includes('160K'), 'Milestone alert must mention 160K context');
+    // Second PostInvocation in same session must NOT repeat the 160K alert!
     assert.deepStrictEqual(runHook({ hookEventName: 'PostInvocation', conversationId: convId, transcriptPath: fullTp }), {});
     ph = JSON.parse(fs.readFileSync(phasePath, 'utf8'));
     assert.strictEqual(ph.phase, 'working', 'PostInvocation must promote phase to working when transcript has tool_calls');
@@ -876,12 +1030,31 @@ async function testMcpServer() {
     assert.strictEqual(updLegacy.structuredContent.settings.subscriptionPlan, 'ultra');
     assert.strictEqual(updLegacy.structuredContent.settings.pet.skin, 'shin-croc');
 
+    const updGuard = await rpc('tools/call', {
+      name: 'update_pricing',
+      arguments: { settings: { quotaGuard: { mode: 'strict', injectWorkspaceMap: true } } }
+    });
+    assert.strictEqual(updGuard.structuredContent.settings.quotaGuard.mode, 'strict');
+
+    const optMcp = await rpc('tools/call', {
+      name: 'optimize_prompt',
+      arguments: {
+        prompt: 'Sửa lại bảng quota trong dashboard',
+        plan: 'pro',
+        workspacePath: ROOT,
+        pinnedFiles: ['ui/dashboard.js']
+      }
+    });
+    assert.ok(optMcp.structuredContent.optimizedPrompt.includes('@ui/dashboard.js'));
+    assert.ok(!optMcp.structuredContent.optimizedPrompt.includes('điền tên file'));
+
     const quotaCall = await rpc('tools/call', {
       name: 'get_quota_status',
       arguments: { plan: 'ultra' }
     });
     assert.strictEqual(quotaCall.structuredContent.plan.id, 'ultra');
     assert.strictEqual(quotaCall.structuredContent.plan.label, 'Google AI Ultra');
+    assert.ok(quotaCall.structuredContent.pacing && fqShapeCheck(quotaCall.structuredContent.forensics));
 
     // Backwards-compatible legacy enum input also normalizes cleanly to ultra
     const quotaLegacyCall = await rpc('tools/call', {
@@ -901,6 +1074,10 @@ async function testMcpServer() {
       try { fs.rmSync(tmpMcpDataDir, { recursive: true, force: true }); } catch {}
     }, 150).unref();
   }
+}
+
+function fqShapeCheck(f) {
+  return Boolean(f && typeof f.cacheBreakCount === 'number' && typeof f.overCompactSteps === 'number' && typeof f.recoverableTotalUsd === 'number');
 }
 
 async function testLiveAntigravityUsage() {

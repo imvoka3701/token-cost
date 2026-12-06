@@ -27,6 +27,7 @@ const ICONS = {
   trash: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
   send: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
   sparkles: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>',
+  shield: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>',
   popout: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
 };
 
@@ -253,17 +254,17 @@ const COPY = {
     quotaHeavy7d: 'Model hạng nặng (7 ngày)',
     quotaSub7d: 'Tiêu hao từ Subagent (7 ngày)',
     quotaHighCtx: 'Lượt ngữ cảnh >300K (7 ngày)',
-    optHead: 'Tối ưu Prompt tiết kiệm Quota',
-    optSub: 'Phân tích 100% trên máy (0 token gọi AI) · Phát hiện bẫy đốt quota, chọn model đúng gói và viết gọn prompt.',
-    optPlaceholder: 'Nhập hoặc dán prompt bạn dự định gửi cho Antigravity... (Ctrl+Enter để phân tích)',
-    optAnalyzeBtn: 'Phân tích & Tối ưu',
-    optCopyBtn: 'Sao chép prompt',
-    optCopied: 'Đã sao chép prompt tối ưu.',
-    optScore: 'Điểm tối ưu',
-    optRecModel: 'Model khuyên dùng',
-    optEstSave: 'Tiết kiệm ước tính',
-    optRewritten: 'Bản prompt tối ưu (sẵn sàng dán)',
-    optClean: 'Prompt rõ ràng, không phát hiện bẫy đốt quota nghiêm trọng.',
+    optHead: 'Gọt Prompt Thực chiến & Gắn @file Dự án',
+    optSub: 'Xử lý tức thì trên máy (0 token) · Khớp file thật trong workspace, chọn model theo quota còn lại và viết tự nhiên không văn mẫu.',
+    optPlaceholder: 'Nhập yêu cầu cho Antigravity... hệ thống sẽ tự khớp @file và gọt gọn trực tiếp khi bạn gõ',
+    optAnalyzeBtn: 'Gọt gọn ngay',
+    optCopyBtn: 'Sao chép',
+    optCopied: 'Đã sao chép prompt.',
+    optScore: 'Độ gọn Quota',
+    optRecModel: 'Model tối ưu lúc này',
+    optEstSave: 'Giảm hao ước tính',
+    optRewritten: 'Prompt đã gọt gọn (tự nhiên · gửi được ngay)',
+    optClean: 'Prompt đã gọn và đi thẳng vào trọng tâm.',
     budgetHead: 'Giới hạn ngân sách theo dự án (30 ngày)',
     budgetSub: 'Đặt mức cảnh báo chi phí riêng cho từng thư mục dự án.',
     projectsHead: 'Chi phí theo từng dự án / thư mục',
@@ -339,17 +340,17 @@ const COPY = {
     quotaHeavy7d: 'Heavy models (7d)',
     quotaSub7d: 'Subagent spend (7d)',
     quotaHighCtx: 'High-context steps >300K',
-    optHead: 'Prompt Quota Optimizer',
-    optSub: 'Runs 100% locally (0 API tokens) · Flags quota traps, routes to the right model for your plan, and tightens your prompt.',
-    optPlaceholder: 'Paste or type the prompt you plan to send to Antigravity... (Ctrl+Enter to analyze)',
-    optAnalyzeBtn: 'Analyze & Optimize',
-    optCopyBtn: 'Copy prompt',
-    optCopied: 'Copied optimized prompt.',
-    optScore: 'Efficiency score',
-    optRecModel: 'Recommended model',
-    optEstSave: 'Est. savings',
-    optRewritten: 'Optimized prompt (copy-ready)',
-    optClean: 'Prompt is focused; no major quota traps detected.',
+    optHead: 'Workspace-Grounded Prompt Tightener',
+    optSub: 'Runs locally in 0 tokens · Resolves real workspace @files, routes by live remaining quota, and writes clean natural prompts.',
+    optPlaceholder: 'Type your task... live @file matching and tightening updates automatically as you type',
+    optAnalyzeBtn: 'Tighten prompt',
+    optCopyBtn: 'Copy',
+    optCopied: 'Copied prompt.',
+    optScore: 'Quota lean score',
+    optRecModel: 'Best model right now',
+    optEstSave: 'Est. burn reduction',
+    optRewritten: 'Tightened prompt (natural · ready to send)',
+    optClean: 'Prompt is direct and focused.',
     budgetHead: 'Per-project monthly budget guard (30 days)',
     budgetSub: 'Set an optional spend alert cap per workspace folder.',
     projectsHead: 'Spend by project / workspace',
@@ -434,12 +435,22 @@ export function mountDashboard(root, bridge) {
     sessionSearch: '',
     sessionSort: 'latest',
     sessionKind: 'all', // 'all' | 'main' | 'subagent'
-    // Prompt optimizer state
+    // Prompt optimizer & active Quota Guard state
     optPrompt: '',
     optModel: 'gemini-4-carbon',
     optCtxTokens: 0,
     optUseActiveCtx: true,
+    optPinnedFiles: [],
     optResult: null,
+    quotaRefreshing: false,
+    quotaGuard: {
+      mode: 'smart',
+      injectWorkspaceMap: true,
+      autoTightenLowQuota: true,
+      lowQuotaThresholdPct: 35,
+      compactWarnTokens: 180000,
+      inlineAlerts: true
+    },
     // Appearance / Background & Accent Customizer state
     appearance: {
       bgType: 'preset',
@@ -1539,10 +1550,47 @@ export function mountDashboard(root, bridge) {
     }
   }
 
-  async function runOptimizePrompt() {
+  let optDebounceTimer = null;
+
+  async function updateQuotaGuard(patch) {
+    const prevGuard = { ...state.quotaGuard };
+    state.quotaGuard = { ...state.quotaGuard, ...patch };
+    render();
+    try {
+      const updated = await bridge.callTool('update_pricing', {
+        settings: { quotaGuard: state.quotaGuard }
+      });
+      if (updated?.settings?.quotaGuard) {
+        state.quotaGuard = { ...state.quotaGuard, ...updated.settings.quotaGuard };
+      }
+      if (state.quota) state.quota.quotaGuard = { ...state.quotaGuard };
+      const modeNameVi = state.quotaGuard.mode === 'strict' ? 'Tiết kiệm gắt' : state.quotaGuard.mode === 'smart' ? 'Cân bằng' : 'Tắt';
+      const modeNameEn = state.quotaGuard.mode === 'strict' ? 'Strict' : state.quotaGuard.mode === 'smart' ? 'Balanced' : 'Off';
+      if (patch.mode) {
+        showToast(state.lang === 'vi'
+          ? `Quota Guard: ${modeNameVi} (áp dụng tự động cho các phiên chat)`
+          : `Quota Guard: ${modeNameEn}`);
+      }
+      render();
+    } catch (err) {
+      state.quotaGuard = prevGuard;
+      render();
+      showToast('Error: ' + (err?.message || err));
+    }
+  }
+
+  async function runOptimizePrompt({ inPlace = false } = {}) {
     const prompt = (state.optPrompt || '').trim();
     if (!prompt) {
       state.optResult = null;
+      if (inPlace) {
+        const resMount = root.querySelector('#opt-results-mount');
+        const chipMount = root.querySelector('#opt-file-chips-mount');
+        if (resMount) resMount.innerHTML = '';
+        if (chipMount) chipMount.innerHTML = renderOptFileChipsHtml();
+        bindOptInPlaceControls();
+        return;
+      }
       render();
       return;
     }
@@ -1555,11 +1603,88 @@ export function mountDashboard(root, bridge) {
         plan: state.quota?.plan?.id || state.catalog?.settings?.subscriptionPlan || 'pro',
         currentModel: state.optModel,
         currentContextTokens: ctxTok,
+        remaining5hPct: state.quota?.window5h?.remainingPct ?? undefined,
+        remaining7dPct: state.quota?.window7d?.remainingPct ?? undefined,
+        projectId: state.project !== 'all' ? state.project : (state.detectedProjectId || undefined),
+        pinnedFiles: state.optPinnedFiles,
         lang: state.lang
       });
+      if (inPlace) {
+        const resMount = root.querySelector('#opt-results-mount');
+        const chipMount = root.querySelector('#opt-file-chips-mount');
+        if (resMount && chipMount) {
+          const vndRate = state.quota?.vndPerUsd || state.catalog?.settings?.vndPerUsd || 26075;
+          chipMount.innerHTML = renderOptFileChipsHtml();
+          resMount.innerHTML = renderOptResultHtml(state.optResult, vndRate, COPY[state.lang]);
+          bindOptInPlaceControls();
+          return;
+        }
+      }
       render();
     } catch (err) {
-      showToast((state.lang === 'vi' ? 'Lỗi phân tích: ' : 'Analyze error: ') + (err?.message || err));
+      if (!inPlace) {
+        showToast((state.lang === 'vi' ? 'Lỗi phân tích: ' : 'Analyze error: ') + (err?.message || err));
+      }
+    }
+  }
+
+  function bindOptInPlaceControls() {
+    root.querySelectorAll('[data-pin-file]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const fp = chip.getAttribute('data-pin-file');
+        if (!fp) return;
+        const idx = state.optPinnedFiles.indexOf(fp);
+        if (idx >= 0) {
+          state.optPinnedFiles.splice(idx, 1);
+        } else {
+          state.optPinnedFiles.push(fp);
+        }
+        if (state.optPrompt.trim()) {
+          runOptimizePrompt({ inPlace: true });
+        } else {
+          state.optPrompt = `@${fp} `;
+          render();
+          const inp = root.querySelector('#opt-input');
+          if (inp) {
+            inp.focus();
+            inp.setSelectionRange(inp.value.length, inp.value.length);
+          }
+        }
+      });
+    });
+
+    const btnOptCopy = root.querySelector('#btn-opt-copy');
+    if (btnOptCopy && state.optResult?.optimizedPrompt) {
+      btnOptCopy.addEventListener('click', async () => {
+        const text = state.optResult.optimizedPrompt;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+          showToast(COPY[state.lang].optCopied);
+        } catch {
+          showToast(state.lang === 'vi' ? 'Hãy bôi đen và Ctrl+C khung prompt.' : 'Select text and press Ctrl+C.');
+        }
+      });
+    }
+
+    const btnOptSend = root.querySelector('#btn-opt-send');
+    if (btnOptSend && state.optResult?.optimizedPrompt && bridge.sendMessage) {
+      btnOptSend.addEventListener('click', async () => {
+        try {
+          await bridge.sendMessage(state.optResult.optimizedPrompt);
+          showToast(state.lang === 'vi' ? 'Đã gửi prompt vào ô chat.' : 'Sent prompt to chat.');
+        } catch (err) {
+          showToast((state.lang === 'vi' ? 'Không gửi được: ' : 'Send failed: ') + (err?.message || err));
+        }
+      });
     }
   }
 
@@ -1622,12 +1747,18 @@ export function mountDashboard(root, bridge) {
       if (data.quota.latestActiveSession?.peakContextTokens) {
         state.optCtxTokens = data.quota.latestActiveSession.peakContextTokens;
       }
+      if (data.quota.quotaGuard) {
+        state.quotaGuard = { ...state.quotaGuard, ...data.quota.quotaGuard };
+      }
     }
     if (data.petState) {
       state.petLive = { ...state.petLive, ...data.petState };
     }
     if (data.catalog) {
       state.catalog = data.catalog;
+      if (data.catalog.settings?.quotaGuard) {
+        state.quotaGuard = { ...state.quotaGuard, ...data.catalog.settings.quotaGuard };
+      }
       if (data.catalog.settings?.appearance) {
         state.appearance = { ...state.appearance, ...data.catalog.settings.appearance };
       }
@@ -1929,11 +2060,23 @@ export function mountDashboard(root, bridge) {
     const relTxt = w5.enabled && w5.nextReleaseInMinutes != null && w5.nextReleaseInMinutes > 0
       ? (state.lang === 'vi' ? `nhả sau ${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}` : `relief in ${fmtMinutes(w5.nextReleaseInMinutes, 'en')}`)
       : '';
+    const safeDaily = q.pacing?.safeDailyPct;
+    const safeTxt = safeDaily != null
+      ? (state.lang === 'vi' ? ` · an toàn <=${safeDaily}%/ngày` : ` · safe <=${safeDaily}%/d`)
+      : '';
+    const gm = state.quotaGuard?.mode || 'smart';
+    const guardLbl = state.lang === 'vi'
+      ? (gm === 'strict' ? 'Guard: Gắt' : gm === 'smart' ? 'Guard: Bật' : 'Guard: Tắt')
+      : (gm === 'strict' ? 'Guard: Strict' : gm === 'smart' ? 'Guard: On' : 'Guard: Off');
+
     return `
       <div class="quota-strip">
         <div class="quota-plan-cluster">
           <span class="quota-plan-icon">${ICONS.gauge}</span>
           <strong>${esc(q.plan.label)}</strong>
+          <button class="guard-quick-pill ${gm !== 'off' ? 'on' : ''}" id="btn-cycle-guard" title="${state.lang === 'vi' ? 'Bấm để chuyển chế độ tự động bảo vệ Quota (Tắt / Cân bằng / Gắt)' : 'Click to cycle Quota Guard mode'}">
+            ${ICONS.shield} ${esc(guardLbl)}
+          </button>
           ${q.overallStatus === 'critical' || q.overallStatus === 'exceeded' || q.isLowQuota30
             ? `<span class="tag accent">${state.lang === 'vi' ? 'Quota <= 30%' : 'Low quota'}</span>`
             : ''}
@@ -1950,13 +2093,105 @@ export function mountDashboard(root, bridge) {
           ` : ''}
           <div class="meter-inline">
             <div class="meter-head">
-              <span class="meter-title">${t.quota7d}</span>
+              <span class="meter-title">${t.quota7d}${esc(safeTxt)}</span>
               <span class="meter-num">${hasPct7 ? `${pct7.toFixed(0)}% · ${state.lang === 'vi' ? `còn ${rem7.toFixed(0)}%` : `${rem7.toFixed(0)}% left`}` : moneyPrimary(w7.usedUsd, vndRate)}</span>
             </div>
             <div class="track wide"><div class="fill ${pct7 >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, pct7).toFixed(1)}%"></div></div>
           </div>
         </div>
         <button class="btn" id="btn-goto-quota">${t.quotaManageBtn} ${ICONS.arrowUpRight}</button>
+      </div>
+    `;
+  }
+
+  function renderOptFileChipsHtml() {
+    const opt = state.optResult;
+    const wsFiles = opt?.suggestedFiles?.length
+      ? opt.suggestedFiles
+      : (state.quota?.activeWorkspace?.files || []);
+    if (!wsFiles || wsFiles.length === 0) return '';
+    const wsName = opt?.workspaceName || state.quota?.activeWorkspace?.name || '';
+    const activeSet = new Set([
+      ...(state.optPinnedFiles || []),
+      ...(state.optPinnedFiles?.length === 0 ? (opt?.matchedFiles || []).slice(0, 2) : [])
+    ]);
+    return `
+      <div class="file-chip-bar">
+        <span class="subtle" style="font-size:11px;">
+          ${state.lang === 'vi'
+            ? `Ghim nhanh @file${wsName ? ` (${esc(wsName)})` : ''}:`
+            : `Quick-pin @file${wsName ? ` (${esc(wsName)})` : ''}:`}
+        </span>
+        ${wsFiles.slice(0, 10).map((fp) => {
+          const isPinned = state.optPinnedFiles.includes(fp);
+          const isMatched = !isPinned && activeSet.has(fp);
+          return `<button type="button" class="file-chip ${isPinned || isMatched ? 'active' : ''}" data-pin-file="${esc(fp)}" title="${isPinned ? 'Bấm để bỏ ghim' : 'Bấm để ghim @' + esc(fp)}">@${esc(fp)}</button>`;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderOptResultHtml(opt, vndRate, t) {
+    if (!opt) return '';
+    return `
+      <div class="opt-result-grid">
+        <div>
+          <div class="opt-kpis">
+            <div class="driver-cell">
+              <div class="driver-label">${t.optScore}</div>
+              <div class="driver-val">${opt.score}/100</div>
+              <div class="driver-sub">${opt.promptTokens} tok input</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${t.optRecModel}</div>
+              <div class="driver-val" style="font-size:13px;">${esc(opt.recommendedModel.displayName)}</div>
+              <div class="driver-sub">${esc(opt.planLabel)}${opt.minRemainingPct != null ? ` · còn ${Math.round(opt.minRemainingPct)}%` : ''}</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${t.optEstSave}</div>
+              <div class="driver-val">${opt.estimate.savingsPct > 0 ? `-${opt.estimate.savingsPct.toFixed(0)}%` : '0%'}</div>
+              <div class="driver-sub">${moneyPrimary(opt.estimate.beforeUsd, vndRate)} → ${moneyPrimary(opt.estimate.afterUsd, vndRate)}</div>
+            </div>
+          </div>
+
+          <div class="callout" style="margin-bottom:10px;">
+            ${ICONS.info}
+            <span>${esc(state.lang === 'vi' ? opt.recommendedModel.reasonVi : opt.recommendedModel.reasonEn)}</span>
+          </div>
+
+          <div class="finding-list">
+            ${opt.findings.length === 0 ? `
+              <div class="finding-item">
+                <div class="finding-title">${ICONS.check} ${t.optClean}</div>
+              </div>
+            ` : opt.findings.map((f) => `
+              <div class="finding-item ${f.severity === 'high' ? 'high' : ''}">
+                <div class="finding-head">
+                  <span class="finding-title">${esc(state.lang === 'vi' ? f.titleVi : f.titleEn)}</span>
+                  <span class="tag ${f.severity === 'high' ? 'accent' : ''}">${esc(f.impact)}</span>
+                </div>
+                <div class="finding-desc">${esc(state.lang === 'vi' ? f.detailVi : f.detailEn)}</div>
+                <div class="finding-fix">${state.lang === 'vi' ? 'Cách xử lý: ' : 'Action: '}${esc(state.lang === 'vi' ? f.fixVi : f.fixEn)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span style="font-size:12px;font-weight:600;">${t.optRewritten}</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn ${bridge.canSendMessage?.() ? '' : 'primary'}" id="btn-opt-copy">${ICONS.copy} ${t.optCopyBtn}</button>
+              ${bridge.canSendMessage?.() ? `<button class="btn primary" id="btn-opt-send">${ICONS.send} ${state.lang === 'vi' ? 'Gửi vào chat' : 'Send to chat'}</button>` : ''}
+            </div>
+          </div>
+          <div class="prompt-out-box" id="opt-output">${esc(opt.optimizedPrompt)}</div>
+          <div class="subtle" style="font-size:11px;margin-top:6px;">
+            ${state.lang === 'vi'
+              ? `Ước tính vòng lặp agent: ${opt.estimate.beforeSteps} lượt → ${opt.estimate.afterSteps} lượt · Không dùng văn mẫu máy móc.`
+              : `Est. agent loop: ${opt.estimate.beforeSteps} → ${opt.estimate.afterSteps} turns · Zero boilerplate templates.`}
+          </div>
+        </div>
       </div>
     `;
   }
@@ -1968,19 +2203,35 @@ export function mountDashboard(root, bridge) {
     const vndRate = q.vndPerUsd || state.catalog?.settings?.vndPerUsd || 26075;
     const w5 = q.window5h;
     const w7 = q.window7d;
+    const f = q.forensics || {};
+    const pc = q.pacing || {};
+    const guard = state.quotaGuard || { mode: 'smart', injectWorkspaceMap: true, inlineAlerts: true };
     const models = state.catalog?.models || [];
     const activeCtx = q.latestActiveSession?.peakContextTokens || state.activeSession?.peakContextTokens || 0;
     const opt = state.optResult;
-    const isLiveAg = q.quotaSource === 'antigravity_live';
     const rem5 = w5.remainingPct != null ? w5.remainingPct : Math.max(0, 100 - (w5.pct || 0));
     const rem7 = w7.remainingPct != null ? w7.remainingPct : Math.max(0, 100 - (w7.pct || 0));
+    const groups = Array.isArray(q.liveUsage?.groups) ? q.liveUsage.groups : [];
+    const compactThresholdK = Math.round((f.compactThresholdTokens || 180000) / 1000);
 
     const statusLabel = (st) => {
       if (state.lang === 'vi') {
-        return st === 'exceeded' ? 'Vượt trần tham chiếu' : st === 'critical' ? 'Rất gần giới hạn' : st === 'warning' ? 'Cần chú ý' : 'Trong ngưỡng an toàn';
+        return st === 'exceeded' ? 'Chạm trần' : st === 'critical' ? 'Sát giới hạn' : st === 'warning' ? 'Đang tăng cao' : 'Ổn định';
       }
-      return st === 'exceeded' ? 'Over ref cap' : st === 'critical' ? 'Critical' : st === 'warning' ? 'Elevated' : 'Healthy';
+      return st === 'exceeded' ? 'At limit' : st === 'critical' ? 'Critical' : st === 'warning' ? 'Elevated' : 'Healthy';
     };
+
+    const guardDesc = state.lang === 'vi'
+      ? (guard.mode === 'strict'
+          ? 'Chế độ Tiết kiệm gắt: Sửa thẳng vào file không chép lại code, khóa câu trả lời <= 4 dòng, chặn tách subagent thăm dò và nhắc /compact sớm từ 140K token.'
+          : guard.mode === 'smart'
+            ? 'Chế độ Cân bằng: Nạp bản đồ thư mục 1 lần đầu phiên (giữ 99% KV cache), đọc file theo vùng <= 200 dòng song song, chặn đọc ảnh trực tiếp khi phiên > 150K token và tự siết sang Gắt khi quota <= 35%.'
+            : 'Đang tắt bảo vệ chủ động đầu phiên. Hệ thống chỉ đo chi phí và theo dõi hạn mức thụ động.')
+      : (guard.mode === 'strict'
+          ? 'Strict mode: Direct file edits without code recaps, <= 4-line replies, no exploratory subagent fan-out, and /compact nudges at 140K context.'
+          : guard.mode === 'smart'
+            ? 'Balanced mode: Injects compact workspace map once at SessionStart (99% KV-cache aligned), enforces parallel ranged reads (<= 200 lines), guards > 150K image loads, and auto-escalates to Strict below 35% quota.'
+            : 'Active SessionStart protection is off; passive tracking only.');
 
     return `
       <div class="panel">
@@ -1989,23 +2240,75 @@ export function mountDashboard(root, bridge) {
             <h2 class="panel-title">${t.quotaHead}</h2>
             <div class="panel-sub">${esc(state.lang === 'vi' ? q.plan.summaryVi : q.plan.summaryEn)}</div>
           </div>
-          <div class="seg">
-            ${['free', 'plus', 'pro', 'ultra', 'enterprise'].map((pid) => {
-              const lbl = pid === 'free' ? 'Free' : pid === 'plus' ? 'Plus' : pid === 'pro' ? 'Pro' : pid === 'ultra' ? 'Ultra' : 'Enterprise';
-              return `<button class="seg-btn ${q.plan.id === pid ? 'active' : ''}" data-qplan="${pid}">${lbl}</button>`;
-            }).join('')}
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="seg">
+              ${['free', 'plus', 'pro', 'ultra', 'enterprise'].map((pid) => {
+                const lbl = pid === 'free' ? 'Free' : pid === 'plus' ? 'Plus' : pid === 'pro' ? 'Pro' : pid === 'ultra' ? 'Ultra' : 'Enterprise';
+                return `<button class="seg-btn ${q.plan.id === pid ? 'active' : ''}" data-qplan="${pid}">${lbl}</button>`;
+              }).join('')}
+            </div>
+            <button class="btn" id="btn-refresh-ag-quota" ${state.quotaRefreshing ? 'disabled' : ''} title="${state.lang === 'vi' ? 'Đồng bộ % quota trực tiếp từ Antigravity' : 'Sync live Antigravity quota'}">
+              ${ICONS.refresh} ${state.quotaRefreshing ? '...' : (state.lang === 'vi' ? 'Đồng bộ' : 'Sync')}
+            </button>
           </div>
         </div>
         <div class="panel-body">
+          <div class="autopilot-hero ${guard.mode !== 'off' ? 'active' : ''}">
+            <div class="autopilot-top">
+              <div class="autopilot-title-row">
+                <span class="autopilot-title">${ICONS.shield} ${state.lang === 'vi' ? 'Quota Guard tự động (SessionStart)' : 'Active Quota Guard (SessionStart)'}</span>
+                ${guard.mode !== 'off'
+                  ? `<span class="tag accent">${state.lang === 'vi' ? 'Giảm ~25–35% hao quota' : '-25–35% quota burn'}</span>`
+                  : `<span class="tag">${state.lang === 'vi' ? 'Đang tắt' : 'Off'}</span>`}
+                ${q.agyFastDetected
+                  ? `<span class="tag" title="Tự động nhường snapshot thư mục cho agy-fast để không lặp token">agy-fast detected</span>`
+                  : ''}
+              </div>
+              <div class="seg">
+                <button class="seg-btn ${guard.mode === 'off' ? 'active' : ''}" data-guard-mode="off">${state.lang === 'vi' ? 'Tắt' : 'Off'}</button>
+                <button class="seg-btn ${guard.mode === 'smart' ? 'active' : ''}" data-guard-mode="smart">${state.lang === 'vi' ? 'Cân bằng' : 'Balanced'}</button>
+                <button class="seg-btn ${guard.mode === 'strict' ? 'active' : ''}" data-guard-mode="strict">${state.lang === 'vi' ? 'Tiết kiệm gắt' : 'Strict'}</button>
+              </div>
+            </div>
+            <div class="autopilot-desc">${esc(guardDesc)}</div>
+            ${guard.mode !== 'off' ? `
+              <div class="autopilot-toggles">
+                <label class="check-inline">
+                  <input class="ios-switch" type="checkbox" id="chk-guard-ws" ${guard.injectWorkspaceMap !== false ? 'checked' : ''}/>
+                  ${state.lang === 'vi' ? 'Nạp sẵn cấu trúc thư mục đầu phiên (bỏ lượt mò file)' : 'Inject workspace map at SessionStart'}
+                </label>
+                <label class="check-inline">
+                  <input class="ios-switch" type="checkbox" id="chk-guard-alerts" ${guard.inlineAlerts !== false ? 'checked' : ''}/>
+                  ${state.lang === 'vi' ? 'Nhắc inline khi phiên chạm 180K token hoặc quota <= 30% (0 token)' : 'Zero-token inline nudges at 180K ctx & <= 30% quota'}
+                </label>
+              </div>
+            ` : ''}
+          </div>
+
           ${q.activeCooldown ? `
             <div class="scope-bar" style="margin-bottom:12px;">
               <div class="scope-bar-left">
                 ${ICONS.info}
                 <span>${state.lang === 'vi'
-                  ? `Phát hiện giới hạn thật từ tài khoản (${esc(q.activeCooldown.model || 'model')}) · Reset lúc <strong>${esc(q.activeCooldown.resetAt.slice(11, 16))} UTC</strong>`
+                  ? `Phát hiện giới hạn thật từ tài khoản (${esc(q.activeCooldown.model || 'model')}) · Mở lại lúc <strong>${esc(q.activeCooldown.resetAt.slice(11, 16))} UTC</strong>`
                   : `Live account limit detected (${esc(q.activeCooldown.model || 'model')}) · Resets at <strong>${esc(q.activeCooldown.resetAt.slice(11, 16))} UTC</strong>`}</span>
               </div>
               <span class="tag accent">${state.lang === 'vi' ? 'Từ log tài khoản' : 'Account log'}</span>
+            </div>
+          ` : ''}
+
+          ${groups.length > 0 ? `
+            <div class="bucket-strip">
+              ${groups.map((g) => {
+                const isAct = g.id === q.liveUsage?.activeGroupId;
+                const g5 = g.fiveHour ? (state.lang === 'vi' ? `5h còn ${g.fiveHour.remainingPct.toFixed(0)}%` : `5h ${g.fiveHour.remainingPct.toFixed(0)}% left`) : null;
+                const g7 = g.weekly ? (state.lang === 'vi' ? `Tuần còn ${g.weekly.remainingPct.toFixed(0)}%` : `7d ${g.weekly.remainingPct.toFixed(0)}% left`) : null;
+                const parts = [g5, g7].filter(Boolean).join(' · ');
+                return `<span class="bucket-pill ${isAct ? 'active' : ''}"><strong>${esc(g.name)}</strong> ${esc(parts)}</span>`;
+              }).join('')}
+              ${q.liveUsage?.remainingCredits != null ? `
+                <span class="bucket-pill"><strong>AI Credits</strong> ${Number(q.liveUsage.remainingCredits).toLocaleString('en-US')}</span>
+              ` : ''}
             </div>
           ` : ''}
 
@@ -2015,21 +2318,23 @@ export function mountDashboard(root, bridge) {
                 <div class="quota-card-top">
                   <div>
                     <div class="kpi-label" style="margin-bottom:2px;">${t.quota5h}</div>
-                    <div class="quota-pct">${moneyPrimary(w5.usedUsd, vndRate)}</div>
+                    <div class="quota-pct">${w5.pct != null ? `${state.lang === 'vi' ? 'Còn ' : ''}${rem5.toFixed(0)}%` : moneyPrimary(w5.usedUsd, vndRate)}</div>
                   </div>
                   <div class="num">
-                    <div style="font-weight:600;">${w5.pct != null ? `${w5.pct.toFixed(1)}% <span class="subtle" style="font-weight:400;">· ${state.lang === 'vi' ? `còn ${rem5.toFixed(0)}%` : `${rem5.toFixed(0)}% left`}</span>` : '—'}</div>
-                    <div class="subtle" style="font-size:11px;">${moneySecondary(w5.usedUsd, vndRate)} · ${statusLabel(w5.status)}</div>
+                    <div style="font-weight:600;">${w5.pct != null ? `${state.lang === 'vi' ? `Đã dùng ${w5.pct.toFixed(1)}%` : `${w5.pct.toFixed(1)}% used`}` : '—'}</div>
+                    <div class="subtle" style="font-size:11px;">API ~${moneyPrimary(w5.usedUsd, vndRate)} · ${statusLabel(w5.status)}</div>
                   </div>
                 </div>
                 <div class="track wide"><div class="fill ${(w5.pct || 0) >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, w5.pct || 0).toFixed(1)}%"></div></div>
                 <div class="quota-foot">
                   <span>${w5.nextReleaseInMinutes != null
                     ? (state.lang === 'vi'
-                        ? `Làm mới sau <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}</strong>`
+                        ? `Nhả hạn mức sau <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'vi')}</strong>`
                         : `Resets in <strong>${fmtMinutes(w5.nextReleaseInMinutes, 'en')}</strong>`)
-                    : (state.lang === 'vi' ? 'Đầy hạn mức (100%).' : 'Full capacity (100%).')}</span>
-                  <span class="subtle tabular">${w5.steps} ${t.stepsUnit}</span>
+                    : (state.lang === 'vi' ? 'Đầy hạn mức 5h (100%)' : 'Full 5h capacity (100%)')}</span>
+                  <span class="subtle tabular">${pc.estTurnsLeft5h != null
+                    ? (state.lang === 'vi' ? `Ước còn ~${pc.estTurnsLeft5h} lượt · ${w5.steps} đã gọi` : `~${pc.estTurnsLeft5h} turns left · ${w5.steps} used`)
+                    : `${w5.steps} ${t.stepsUnit}`}</span>
                 </div>
               </div>
             ` : ''}
@@ -2038,57 +2343,87 @@ export function mountDashboard(root, bridge) {
               <div class="quota-card-top">
                 <div>
                   <div class="kpi-label" style="margin-bottom:2px;">${t.quota7d}</div>
-                  <div class="quota-pct">${moneyPrimary(w7.usedUsd, vndRate)}</div>
+                  <div class="quota-pct">${w7.pct != null ? `${state.lang === 'vi' ? 'Còn ' : ''}${rem7.toFixed(0)}%` : moneyPrimary(w7.usedUsd, vndRate)}</div>
                 </div>
                 <div class="num">
-                  <div style="font-weight:600;">${w7.pct != null ? `${w7.pct.toFixed(1)}% <span class="subtle" style="font-weight:400;">· ${state.lang === 'vi' ? `còn ${rem7.toFixed(0)}%` : `${rem7.toFixed(0)}% left`}</span>` : '—'}</div>
-                  <div class="subtle" style="font-size:11px;">${moneySecondary(w7.usedUsd, vndRate)} · ${statusLabel(w7.status)}</div>
+                  <div style="font-weight:600;">${w7.pct != null ? `${state.lang === 'vi' ? `Đã dùng ${w7.pct.toFixed(1)}%` : `${w7.pct.toFixed(1)}% used`}` : '—'}</div>
+                  <div class="subtle" style="font-size:11px;">API ~${moneyPrimary(w7.usedUsd, vndRate)} · ${statusLabel(w7.status)}</div>
                 </div>
               </div>
               <div class="track wide"><div class="fill ${(w7.pct || 0) >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, w7.pct || 0).toFixed(1)}%"></div></div>
               <div class="quota-foot">
-                <span>${state.lang === 'vi'
-                  ? `Thực tế trung bình: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/ngày</strong>`
-                  : `Avg pace: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/day</strong>`}</span>
-                <span class="subtle tabular">${w7.sessions} ${t.sessionsUnit}</span>
+                <span>${pc.safeDailyPct != null
+                  ? (state.lang === 'vi'
+                      ? `Định mức an toàn: <strong><= ${pc.safeDailyPct}% / ngày</strong>`
+                      : `Safe budget: <strong><= ${pc.safeDailyPct}% / day</strong>`)
+                  : (state.lang === 'vi'
+                      ? `Trung bình: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/ngày</strong>`
+                      : `Avg pace: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/day</strong>`)}</span>
+                <span class="subtle tabular">${w7.nextReleaseInMinutes != null
+                  ? (state.lang === 'vi' ? `Reset sau ${fmtMinutes(w7.nextReleaseInMinutes, 'vi')}` : `Resets in ${fmtMinutes(w7.nextReleaseInMinutes, 'en')}`)
+                  : `${w7.sessions} ${t.sessionsUnit}`}</span>
               </div>
             </div>
           </div>
 
-          <div class="driver-grid">
-            <div class="driver-cell">
-              <div class="driver-label">${t.quotaBurn1h}</div>
-              <div class="driver-val">${moneyPrimary(q.burnRate.lastHourUsd, vndRate)}/h</div>
-              <div class="driver-sub">${q.burnRate.runway5hMinutes != null
-                ? (state.lang === 'vi' ? `Còn ~${fmtMinutes(q.burnRate.runway5hMinutes, 'vi')} ở tốc độ này` : `~${fmtMinutes(q.burnRate.runway5hMinutes, 'en')} runway`)
-                : `${fmtTok(q.burnRate.lastHourTokens)} tok/h`}</div>
+          <div class="pacing-banner ${esc(pc.verdict || 'comfortable')}">
+            <div class="pacing-main">
+              <div class="pacing-headline">${esc(state.lang === 'vi' ? pc.headlineVi : pc.headlineEn)}</div>
+              <div class="pacing-action">${esc(state.lang === 'vi' ? pc.actionVi : pc.actionEn)}</div>
             </div>
-            <div class="driver-cell">
-              <div class="driver-label">${t.quotaHeavy7d}</div>
-              <div class="driver-val">${w7.heavyModelSharePct.toFixed(0)}%</div>
-              <div class="driver-sub">${moneyPrimary(w7.heavyModelCostUsd, vndRate)} (Carbon / Opus)</div>
-            </div>
-            <div class="driver-cell">
-              <div class="driver-label">${t.quotaSub7d}</div>
-              <div class="driver-val">${w7.subagentSharePct.toFixed(0)}%</div>
-              <div class="driver-sub">${w7.subagentSessions} subagent · ${fmtTok(w7.subagentColdStartInputTokens)} cold-start</div>
-            </div>
-            <div class="driver-cell">
-              <div class="driver-label">${t.quotaHighCtx}</div>
-              <div class="driver-val">${w7.highContextSteps.toLocaleString('en-US')}</div>
-              <div class="driver-sub">${state.lang === 'vi' ? 'Nén ngữ cảnh' : 'Compaction'}: ${moneyPrimary(w7.checkpointCostUsd, vndRate)}</div>
-            </div>
+            ${activeCtx >= 150000 ? `
+              <button class="btn primary" id="btn-copy-compact" title="${state.lang === 'vi' ? 'Sao chép hoặc gửi lệnh /compact cho phiên đang mở' : 'Copy or send /compact'}">
+                ${ICONS.zap} /compact (${fmtTok(activeCtx)})
+              </button>
+            ` : ''}
           </div>
+        </div>
+      </div>
 
-          <div class="callout" style="margin-bottom:0;">
-            ${ICONS.info}
-            <span>${state.lang === 'vi'
-              ? (isLiveAg
-                  ? 'Phần trăm quota & thời gian làm mới được đồng bộ trực tiếp từ máy chủ Antigravity, tách biệt hoàn toàn với chi phí token quy đổi API.'
-                  : 'Số tiền & token đo chính xác 100% từ log sử dụng trên máy bạn.')
-              : (isLiveAg
-                  ? 'Quota percentages & reset timers are synced directly from Antigravity, kept separate from API-equivalent token spend.'
-                  : 'Spend & tokens are measured 100% from local transcripts.')}</span>
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${state.lang === 'vi' ? 'Chẩn đoán Rò rỉ Quota Thực tế (7 Ngày)' : 'Measured Quota Leak Forensics (7 Days)'}</h2>
+            <div class="panel-sub">${state.lang === 'vi'
+              ? 'Đo trực tiếp từ transcript trên máy bạn: độ khớp KV cache, hiệu suất gộp tool, ngữ cảnh phình và model dư tải.'
+              : 'Measured directly from your local session transcripts: KV cache alignment, tool batching, context drift, and model overkill.'}</div>
+          </div>
+          ${(f.recoverableTotalUsd || 0) > 0.05 ? `
+            <span class="tag accent">${state.lang === 'vi'
+              ? `Có thể giữ lại ~${moneyPrimary(f.recoverableTotalUsd, vndRate)}`
+              : `~${moneyPrimary(f.recoverableTotalUsd, vndRate)} recoverable`}</span>
+          ` : `<span class="tag">${state.lang === 'vi' ? '7 ngày qua' : 'Last 7d'}</span>`}
+        </div>
+        <div class="panel-body">
+          <div class="driver-grid" style="margin-bottom:0;">
+            <div class="driver-cell">
+              <div class="driver-label">${state.lang === 'vi' ? 'Độ khớp KV Cache' : 'KV Cache Alignment'}</div>
+              <div class="driver-val">${f.prefixAlignmentPct != null ? `${f.prefixAlignmentPct.toFixed(1)}%` : '—'}</div>
+              <div class="driver-sub">${state.lang === 'vi'
+                ? `${f.cacheBreakCount || 0} lần vỡ cache (${f.idleGapBreaks || 0} nghỉ >5p · ${f.modelSwitchBreaks || 0} đổi model) · Hao ${moneyPrimary(f.cacheBreakWasteUsd || 0, vndRate)}`
+                : `${f.cacheBreakCount || 0} breaks (${f.idleGapBreaks || 0} >5m idle · ${f.modelSwitchBreaks || 0} model switch) · ${moneyPrimary(f.cacheBreakWasteUsd || 0, vndRate)}`}</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${state.lang === 'vi' ? 'Gộp lệnh (lượt / 10 tool)' : 'Batching (turns / 10 tools)'}</div>
+              <div class="driver-val">${f.turnsPer10Tools != null ? f.turnsPer10Tools.toFixed(1) : '—'} <span class="subtle" style="font-size:11px;font-weight:500;">${state.lang === 'vi' ? '(chuẩn <=3.8)' : '(target <=3.8)'}</span></div>
+              <div class="driver-sub">${state.lang === 'vi'
+                ? `${f.singleToolTurns || 0} lượt gọi lẻ 1 tool / ${f.totalToolCalls || 0} lệnh`
+                : `${f.singleToolTurns || 0} single-tool turns / ${f.totalToolCalls || 0} calls`}</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${state.lang === 'vi' ? `Bước vượt ${compactThresholdK}K ctx` : `Steps >${compactThresholdK}K ctx`}</div>
+              <div class="driver-val">${(f.overCompactSteps || 0).toLocaleString('en-US')}</div>
+              <div class="driver-sub">${state.lang === 'vi'
+                ? `${f.overCompactSessions || 0} phiên dài${f.multimodalHighCtxCount ? ` · ${f.multimodalHighCtxCount} nạp ảnh >150K` : ''} · Thuế dư ${moneyPrimary(f.overCompactTaxUsd || 0, vndRate)}`
+                : `${f.overCompactSessions || 0} sessions${f.multimodalHighCtxCount ? ` · ${f.multimodalHighCtxCount} >150K images` : ''} · ${moneyPrimary(f.overCompactTaxUsd || 0, vndRate)} drag`}</div>
+            </div>
+            <div class="driver-cell">
+              <div class="driver-label">${state.lang === 'vi' ? 'Lượt ngắn dùng Carbon/Opus' : 'Short Carbon/Opus turns'}</div>
+              <div class="driver-val">${(f.heavyShortTurns || 0).toLocaleString('en-US')}</div>
+              <div class="driver-sub">${state.lang === 'vi'
+                ? `Hao dư ${moneyPrimary(f.heavyShortWasteUsd || 0, vndRate)} · Subagent: ${w7.subagentSharePct.toFixed(0)}% tổng chi`
+                : `${moneyPrimary(f.heavyShortWasteUsd || 0, vndRate)} extra · Subagents: ${w7.subagentSharePct.toFixed(0)}%`}</div>
+            </div>
           </div>
         </div>
       </div>
@@ -2103,11 +2438,14 @@ export function mountDashboard(root, bridge) {
         </div>
         <div class="panel-body">
           <div class="opt-samples">
-            <span class="subtle" style="font-size:11.5px;">${state.lang === 'vi' ? 'Thử mẫu nhanh:' : 'Examples:'}</span>
+            <span class="subtle" style="font-size:11.5px;">${state.lang === 'vi' ? 'Mẫu thử nhanh:' : 'Quick samples:'}</span>
             ${PROMPT_SAMPLES.map((sp) => `<button class="btn" data-sample="${sp.id}">${esc(state.lang === 'vi' ? sp.vi : sp.en)}</button>`).join('')}
+            ${state.optPrompt ? `<button class="btn" id="btn-opt-clear">${ICONS.x} ${state.lang === 'vi' ? 'Xoá' : 'Clear'}</button>` : ''}
           </div>
 
           <textarea id="opt-input" placeholder="${t.optPlaceholder}">${esc(state.optPrompt)}</textarea>
+
+          <div id="opt-file-chips-mount">${renderOptFileChipsHtml()}</div>
 
           <div class="opt-controls">
             <div class="field" style="min-width:210px;">
@@ -2124,7 +2462,7 @@ export function mountDashboard(root, bridge) {
                 id: 'opt-ctx-mode',
                 value: state.optUseActiveCtx ? 'active' : (state.optCtxTokens >= 350000 ? 'heavy' : 'fresh'),
                 options: [
-                  { value: 'active', label: state.lang === 'vi' ? `Phiên gần nhất (${fmtTok(activeCtx)})` : `Latest session (${fmtTok(activeCtx)})` },
+                  { value: 'active', label: state.lang === 'vi' ? `Phiên đang mở (${fmtTok(activeCtx)})` : `Active session (${fmtTok(activeCtx)})` },
                   { value: 'fresh', label: state.lang === 'vi' ? 'Phiên chat mới (0 token)' : 'Fresh chat (0 tokens)' },
                   { value: 'heavy', label: state.lang === 'vi' ? 'Phiên dài nặng (400K token)' : 'Long heavy chat (400K)' }
                 ]
@@ -2133,67 +2471,7 @@ export function mountDashboard(root, bridge) {
             <button class="btn primary" id="btn-opt-run">${t.optAnalyzeBtn}</button>
           </div>
 
-          ${opt ? `
-            <div class="opt-result-grid">
-              <div>
-                <div class="opt-kpis">
-                  <div class="driver-cell">
-                    <div class="driver-label">${t.optScore}</div>
-                    <div class="driver-val">${opt.score}/100</div>
-                    <div class="driver-sub">${opt.promptTokens} tok input</div>
-                  </div>
-                  <div class="driver-cell">
-                    <div class="driver-label">${t.optRecModel}</div>
-                    <div class="driver-val" style="font-size:13px;">${esc(opt.recommendedModel.displayName)}</div>
-                    <div class="driver-sub">${esc(opt.planLabel)}</div>
-                  </div>
-                  <div class="driver-cell">
-                    <div class="driver-label">${t.optEstSave}</div>
-                    <div class="driver-val">${opt.estimate.savingsPct > 0 ? `-${opt.estimate.savingsPct.toFixed(0)}%` : '0%'}</div>
-                    <div class="driver-sub">${moneyPrimary(opt.estimate.beforeUsd, vndRate)} → ${moneyPrimary(opt.estimate.afterUsd, vndRate)}</div>
-                  </div>
-                </div>
-
-                <div class="callout" style="margin-bottom:10px;">
-                  ${ICONS.info}
-                  <span>${esc(state.lang === 'vi' ? opt.recommendedModel.reasonVi : opt.recommendedModel.reasonEn)}</span>
-                </div>
-
-                <div class="finding-list">
-                  ${opt.findings.length === 0 ? `
-                    <div class="finding-item">
-                      <div class="finding-title">${ICONS.check} ${t.optClean}</div>
-                    </div>
-                  ` : opt.findings.map((f) => `
-                    <div class="finding-item ${f.severity === 'high' ? 'high' : ''}">
-                      <div class="finding-head">
-                        <span class="finding-title">${esc(state.lang === 'vi' ? f.titleVi : f.titleEn)}</span>
-                        <span class="tag ${f.severity === 'high' ? 'accent' : ''}">${esc(f.impact)}</span>
-                      </div>
-                      <div class="finding-desc">${esc(state.lang === 'vi' ? f.detailVi : f.detailEn)}</div>
-                      <div class="finding-fix">${state.lang === 'vi' ? 'Gợi ý: ' : 'Action: '}${esc(state.lang === 'vi' ? f.fixVi : f.fixEn)}</div>
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-
-              <div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                  <span style="font-size:12px;font-weight:600;">${t.optRewritten}</span>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button class="btn ${bridge.canSendMessage?.() ? '' : 'primary'}" id="btn-opt-copy">${ICONS.copy} ${t.optCopyBtn}</button>
-                    ${bridge.canSendMessage?.() ? `<button class="btn primary" id="btn-opt-send">${ICONS.send} ${state.lang === 'vi' ? 'Gửi vào chat' : 'Send to chat'}</button>` : ''}
-                  </div>
-                </div>
-                <div class="prompt-out-box" id="opt-output">${esc(opt.optimizedPrompt)}</div>
-                <div class="subtle" style="font-size:11px;margin-top:6px;">
-                  ${state.lang === 'vi'
-                    ? `Ước tính vòng lặp agent: ${opt.estimate.beforeSteps} bước → ${opt.estimate.afterSteps} bước · Giữ nguyên yêu cầu chính của bạn.`
-                    : `Est. agent loop: ${opt.estimate.beforeSteps} → ${opt.estimate.afterSteps} steps · Preserves your core intent.`}
-                </div>
-              </div>
-            </div>
-          ` : ''}
+          <div id="opt-results-mount">${renderOptResultHtml(opt, vndRate, t)}</div>
         </div>
       </div>
 
@@ -3134,6 +3412,56 @@ export function mountDashboard(root, bridge) {
       });
     });
 
+    const btnCycleGuard = root.querySelector('#btn-cycle-guard');
+    if (btnCycleGuard) {
+      btnCycleGuard.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cur = state.quotaGuard?.mode || 'smart';
+        const next = cur === 'smart' ? 'strict' : (cur === 'strict' ? 'off' : 'smart');
+        updateQuotaGuard({ mode: next });
+      });
+    }
+
+    root.querySelectorAll('[data-guard-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-guard-mode');
+        if (mode && mode !== state.quotaGuard?.mode) {
+          updateQuotaGuard({ mode });
+        }
+      });
+    });
+
+    const chkGuardWs = root.querySelector('#chk-guard-ws');
+    if (chkGuardWs) {
+      chkGuardWs.addEventListener('change', () => {
+        updateQuotaGuard({ injectWorkspaceMap: Boolean(chkGuardWs.checked) });
+      });
+    }
+
+    const chkGuardAlerts = root.querySelector('#chk-guard-alerts');
+    if (chkGuardAlerts) {
+      chkGuardAlerts.addEventListener('change', () => {
+        updateQuotaGuard({ inlineAlerts: Boolean(chkGuardAlerts.checked) });
+      });
+    }
+
+    const btnCopyCompact = root.querySelector('#btn-copy-compact');
+    if (btnCopyCompact) {
+      btnCopyCompact.addEventListener('click', async () => {
+        if (bridge.canSendMessage?.() && bridge.sendMessage) {
+          try {
+            await bridge.sendMessage('/compact');
+            showToast(state.lang === 'vi' ? 'Đã gửi /compact vào ô chat.' : 'Sent /compact to chat.');
+            return;
+          } catch {}
+        }
+        try {
+          await navigator.clipboard.writeText('/compact');
+          showToast(state.lang === 'vi' ? 'Đã sao chép /compact — dán vào ô chat để nén ngữ cảnh.' : 'Copied /compact to clipboard.');
+        } catch {}
+      });
+    }
+
     const btnGotoQuota = root.querySelector('#btn-goto-quota');
     if (btnGotoQuota) {
       btnGotoQuota.addEventListener('click', () => {
@@ -3177,61 +3505,51 @@ export function mountDashboard(root, bridge) {
       });
     });
 
-    // Prompt Optimizer events
+    // Prompt Optimizer events (with IME-safe live debounce + clickable @file chips)
     root.querySelectorAll('[data-sample]').forEach((el) => {
       el.addEventListener('click', () => {
         const sp = PROMPT_SAMPLES.find((x) => x.id === el.getAttribute('data-sample'));
         if (!sp) return;
+        state.optPinnedFiles = [];
         state.optPrompt = state.lang === 'vi' ? sp.textVi : sp.textEn;
-        runOptimizePrompt();
+        runOptimizePrompt({ inPlace: false });
       });
     });
+    const btnOptClear = root.querySelector('#btn-opt-clear');
+    if (btnOptClear) {
+      btnOptClear.addEventListener('click', () => {
+        state.optPrompt = '';
+        state.optPinnedFiles = [];
+        state.optResult = null;
+        render();
+      });
+    }
     const optInput = root.querySelector('#opt-input');
     if (optInput) {
-      optInput.addEventListener('input', (e) => { state.optPrompt = e.target.value; });
+      optInput.addEventListener('input', (e) => {
+        state.optPrompt = e.target.value;
+        clearTimeout(optDebounceTimer);
+        optDebounceTimer = setTimeout(() => {
+          runOptimizePrompt({ inPlace: true });
+        }, 280);
+      });
       optInput.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
-          runOptimizePrompt();
+          clearTimeout(optDebounceTimer);
+          runOptimizePrompt({ inPlace: true });
         }
       });
     }
     const btnOptRun = root.querySelector('#btn-opt-run');
-    if (btnOptRun) btnOptRun.addEventListener('click', runOptimizePrompt);
-
-    const btnOptCopy = root.querySelector('#btn-opt-copy');
-    if (btnOptCopy && state.optResult?.optimizedPrompt) {
-      btnOptCopy.addEventListener('click', async () => {
-        const text = state.optResult.optimizedPrompt;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(text);
-          } else {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-          }
-          showToast(COPY[state.lang].optCopied);
-        } catch {
-          showToast(state.lang === 'vi' ? 'Hãy bôi đen và Ctrl+C khung prompt.' : 'Select text and press Ctrl+C.');
-        }
+    if (btnOptRun) {
+      btnOptRun.addEventListener('click', () => {
+        clearTimeout(optDebounceTimer);
+        runOptimizePrompt({ inPlace: false });
       });
     }
 
-    const btnOptSend = root.querySelector('#btn-opt-send');
-    if (btnOptSend && state.optResult?.optimizedPrompt && bridge.sendMessage) {
-      btnOptSend.addEventListener('click', async () => {
-        try {
-          await bridge.sendMessage(state.optResult.optimizedPrompt);
-          showToast(state.lang === 'vi' ? 'Đã gửi prompt vào ô chat.' : 'Sent prompt to chat.');
-        } catch (err) {
-          showToast((state.lang === 'vi' ? 'Không gửi được: ' : 'Send failed: ') + (err?.message || err));
-        }
-      });
-    }
+    bindOptInPlaceControls();
 
     // Per-project budget guards (click button OR press Enter inside input)
     const saveBudgetFor = async (pid) => {

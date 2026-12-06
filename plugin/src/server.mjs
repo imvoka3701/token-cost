@@ -87,7 +87,7 @@ function summarizeText(summary, label) {
 
 export function createTokenCostServer() {
   const server = new McpServer(
-    { name: 'token-cost', version: '2.1.0' },
+    { name: 'token-cost', version: '2.2.0' },
     { capabilities: { tools: {}, resources: {} } }
   );
 
@@ -432,6 +432,16 @@ export function createTokenCostServer() {
             subscriptionPlan: z.string().optional().describe('Official Antigravity plan: free, plus, pro, ultra, enterprise, or api.'),
             inlineHookBadge: z.boolean().optional(),
             includeLegacyEstimated: z.boolean().optional(),
+            quotaGuard: z
+              .object({
+                mode: z.enum(['off', 'smart', 'strict']).optional().describe('SessionStart active quota protection mode.'),
+                injectWorkspaceMap: z.boolean().optional(),
+                autoTightenLowQuota: z.boolean().optional(),
+                lowQuotaThresholdPct: z.number().min(10).max(60).optional(),
+                compactWarnTokens: z.number().min(80000).max(500000).optional(),
+                inlineAlerts: z.boolean().optional()
+              })
+              .optional(),
             appearance: z
               .object({
                 bgType: z.enum(['preset', 'gradient', 'image']).optional(),
@@ -509,9 +519,9 @@ export function createTokenCostServer() {
           ? `- 5h Limit: ${q.window5h.remainingPct.toFixed(0)}% left (${q.window5h.pct.toFixed(1)}% used · API-equiv ${formatUsd(q.window5h.usedUsd)})${q.window5h.nextReleaseInMinutes != null ? ` · resets in ${q.window5h.nextReleaseInMinutes}m` : ''}`
           : '- 5h Limit: N/A (weekly reset plan)',
         q.window7d.remainingPct != null
-          ? `- Weekly Limit: ${q.window7d.remainingPct.toFixed(0)}% left (${q.window7d.pct.toFixed(1)}% used · API-equiv ${formatUsd(q.window7d.usedUsd)})`
+          ? `- Weekly Limit: ${q.window7d.remainingPct.toFixed(0)}% left (${q.window7d.pct.toFixed(1)}% used · API-equiv ${formatUsd(q.window7d.usedUsd)})${q.pacing?.safeDailyPct != null ? ` · safe pace <= ${q.pacing.safeDailyPct}%/day` : ''}`
           : `- Weekly (7d): ${formatUsd(q.window7d.usedUsd)}`,
-        `- Burn rate: ${formatUsd(q.burnRate.lastHourUsd)}/h · Drivers (7d): Heavy models ${q.window7d.heavyModelSharePct.toFixed(0)}%, Subagents ${q.window7d.subagentSharePct.toFixed(0)}%`
+        `- Burn rate: ${formatUsd(q.burnRate.lastHourUsd)}/h · Guard=${q.quotaGuard?.mode || 'smart'} · KV Prefix Align=${q.forensics?.prefixAlignmentPct != null ? `${q.forensics.prefixAlignmentPct}%` : 'n/a'} · Batch=${q.forensics?.turnsPer10Tools != null ? `${q.forensics.turnsPer10Tools} turns/10 tools` : 'n/a'}`
       ];
       return {
         content: [{ type: 'text', text: lines.join('\n') }],
@@ -568,6 +578,11 @@ export function createTokenCostServer() {
         plan: z.string().optional().describe('free, plus, pro, ultra, enterprise, or api.'),
         currentModel: z.string().optional(),
         currentContextTokens: z.number().min(0).optional(),
+        remaining5hPct: z.number().min(0).max(100).optional(),
+        remaining7dPct: z.number().min(0).max(100).optional(),
+        workspacePath: z.string().optional(),
+        projectId: z.string().optional(),
+        pinnedFiles: z.array(z.string()).optional(),
         lang: z.enum(['vi', 'en']).optional()
       },
       _meta: { ui: { visibility: ['model', 'app'] } }

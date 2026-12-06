@@ -19,8 +19,14 @@ const {
 const {
   listTranscriptFiles,
   parseTranscriptRaw,
-  getUsageSummary
+  getUsageSummary,
+  loadRegisteredProjects,
+  loadWorkspaceMap
 } = require('./scanner');
+const {
+  isAgyFastActive,
+  listWorkspaceCandidateFiles
+} = require('./autopilot');
 
 /**
  * Official Google Antigravity subscription tiers (https://antigravity.google/pricing & /docs/plans).
@@ -636,6 +642,30 @@ function getQuotaStatus({
   let latestActiveSession = null;
   const detectedLimitEvents = [];
 
+  const compactThresholdTokens =
+    profile.id === 'ultra' || profile.id === 'enterprise' || profile.id === 'api'
+      ? 250_000
+      : (profile.id === 'free' || profile.id === 'plus' ? 150_000 : 180_000);
+
+  const forensicsAcc = {
+    eligibleCacheSteps: 0,
+    expectedCachedSum: 0,
+    actualAlignedCachedSum: 0,
+    cacheBreakCount: 0,
+    idleGapBreaks: 0,
+    modelSwitchBreaks: 0,
+    cacheBreakWasteUsd: 0,
+    plannerTurns: 0,
+    totalToolCalls: 0,
+    singleToolTurns: 0,
+    overCompactSteps: 0,
+    overCompactSessions: new Set(),
+    overCompactTaxUsd: 0,
+    multimodalHighCtxCount: 0,
+    heavyShortTurns: 0,
+    heavyShortWasteUsd: 0
+  };
+
   for (const meta of files) {
     if (meta.mtimeMs < cutoff7d - 60_000) continue;
     const raw = parseTranscriptRaw(meta);
@@ -651,6 +681,9 @@ function getQuotaStatus({
     let sessionPeakCtx = 0;
     let sessionLastModel = null;
     let sessionFirstStepSeen = false;
+    let prevPlannerCtx = 0;
+    let prevPlannerTsMs = null;
+    let prevPlannerModel = null;
 
     for (const s of raw.steps) {
       const tsMs = s.createdAt ? Date.parse(s.createdAt) : meta.mtimeMs;
@@ -670,6 +703,65 @@ function getQuotaStatus({
       const isHeavy = HEAVY_MODELS.has(c.canonicalId);
       const isHighCtx = c.totalContextTokens >= 300_000;
       const isCheckpoint = s.type === 'CHECKPOINT';
+
+      if (!isCheckpoint) {
+        const tcCount = Number(s.toolCallCount) || 0;
+        forensicsAcc.plannerTurns += 1;
+        forensicsAcc.totalToolCalls += tcCount;
+        if (tcCount === 1) forensicsAcc.singleToolTurns += 1;
+
+        if (prevPlannerCtx >= 25_000) {
+          forensicsAcc.eligibleCacheSteps += 1;
+          forensicsAcc.expectedCachedSum += prevPlannerCtx;
+          forensicsAcc.actualAlignedCachedSum += Math.min(prevPlannerCtx, c.cacheReadTokens);
+
+          if (c.cacheReadTokens < prevPlannerCtx * 0.5 && c.inputTokens >= 15_000) {
+            forensicsAcc.cacheBreakCount += 1;
+            const lostCacheTok = Math.max(0, Math.min(c.inputTokens, prevPlannerCtx - c.cacheReadTokens));
+            const spec = c.pricing || catalog.models['gemini-4-neon'];
+            const diffRate = Math.max(0, (spec?.inputPer1M || 2.5) - (spec?.cacheReadPer1M || 0.25));
+            forensicsAcc.cacheBreakWasteUsd += (lostCacheTok / 1_000_000) * diffRate;
+
+            if (prevPlannerModel && c.canonicalId !== prevPlannerModel) {
+              forensicsAcc.modelSwitchBreaks += 1;
+            } else if (prevPlannerTsMs && (tsMs - prevPlannerTsMs) >= 300_000) {
+              forensicsAcc.idleGapBreaks += 1;
+            }
+          }
+        }
+
+        if (c.totalContextTokens >= compactThresholdTokens) {
+          forensicsAcc.overCompactSteps += 1;
+          forensicsAcc.overCompactSessions.add(raw.conversationId);
+          const extraCtx = c.totalContextTokens - compactThresholdTokens;
+          const cacheRate = c.pricing?.cacheReadPer1M || 0.25;
+          forensicsAcc.overCompactTaxUsd += (extraCtx / 1_000_000) * cacheRate;
+        }
+
+        if (s.imageReadCall && c.totalContextTokens >= 150_000) {
+          forensicsAcc.multimodalHighCtxCount += 1;
+        }
+
+        if (isHeavy && c.outputTokens > 0 && c.outputTokens <= 260 && tcCount === 0) {
+          forensicsAcc.heavyShortTurns += 1;
+          const hydro = calculateStepCost({
+            model: 'gemini-4-hydrogen',
+            inputTokens: s.inputTokens,
+            cacheReadTokens: s.cacheReadTokens,
+            outputTokens: s.outputTokens,
+            catalog
+          });
+          forensicsAcc.heavyShortWasteUsd += Math.max(0, c.totalCostUsd - hydro.totalCostUsd);
+        }
+
+        prevPlannerCtx = c.totalContextTokens;
+        prevPlannerTsMs = tsMs;
+        prevPlannerModel = c.canonicalId;
+      } else {
+        // After compaction checkpoint, reset expected prefix baseline to compacted context
+        prevPlannerCtx = c.totalContextTokens;
+        prevPlannerTsMs = tsMs;
+      }
 
       w7d.costUsd += c.totalCostUsd;
       w7d.inputTokens += c.inputTokens;
@@ -817,6 +909,205 @@ function getQuotaStatus({
   if (useLive5h || useLive7d) quotaSource = liveUsage?.stale ? 'antigravity_cached' : 'antigravity_live';
   else if (cal.calibrated5h || cal.calibratedWeekly) quotaSource = 'user_calibrated';
 
+  // Plan-specific pacing (Plus weekly runway, Pro 5h+weekly dual pacing, Ultra KV/bucket balance)
+  const weeklyDaysRemaining =
+    liveReset7dMs != null && liveReset7dMs > nowMs
+      ? Math.max(0.15, (liveReset7dMs - nowMs) / 86_400_000)
+      : 7.0;
+  const safeDailyPct =
+    rem7dPct != null && Number.isFinite(rem7dPct)
+      ? Number(Math.min(100, rem7dPct / weeklyDaysRemaining).toFixed(1))
+      : null;
+  const hoursUntil5hReset =
+    nextRelease5hMin != null && nextRelease5hMin > 0
+      ? Math.max(0.25, nextRelease5hMin / 60)
+      : 5.0;
+  const safeHourly5hPct =
+    has5hWindow && rem5hPct != null && Number.isFinite(rem5hPct)
+      ? Number(Math.min(100, rem5hPct / hoursUntil5hReset).toFixed(1))
+      : null;
+
+  let estTurnsLeft5h = null;
+  if (has5hWindow && rem5hPct != null && pct5h != null && pct5h >= 1.5 && w5h.steps >= 3) {
+    const pctPerStep5h = pct5h / w5h.steps;
+    if (pctPerStep5h > 0.05) estTurnsLeft5h = Math.max(0, Math.round(rem5hPct / pctPerStep5h));
+  }
+  let estTurnsLeft7d = null;
+  if (rem7dPct != null && pct7d != null && pct7d >= 1.5 && w7d.steps >= 4) {
+    const pctPerStep7d = pct7d / w7d.steps;
+    if (pctPerStep7d > 0.02) estTurnsLeft7d = Math.max(0, Math.round(rem7dPct / pctPerStep7d));
+  }
+
+  let alternateGroup = null;
+  if (Array.isArray(liveUsage?.groups) && liveUsage.groups.length > 1 && activeLiveGroup) {
+    const other = liveUsage.groups.find((g) => g.id !== activeLiveGroup.id);
+    if (other) {
+      const otherRemCandidates = [
+        other.fiveHour?.remainingPct,
+        other.weekly?.remainingPct
+      ].filter((v) => v != null && Number.isFinite(v));
+      const otherMinRem = otherRemCandidates.length ? Math.min(...otherRemCandidates) : null;
+      if (otherMinRem != null && otherMinRem >= 50 && (minRemainingPct == null || otherMinRem >= minRemainingPct + 20)) {
+        alternateGroup = {
+          id: other.id,
+          name: other.name,
+          remainingPct: otherMinRem
+        };
+      }
+    }
+  }
+
+  let paceVerdict = 'comfortable';
+  if (activeCooldown || (minRemainingPct != null && minRemainingPct <= 15)) {
+    paceVerdict = 'critical';
+  } else if (
+    (minRemainingPct != null && minRemainingPct <= 35) ||
+    (safeDailyPct != null && safeDailyPct < 7.5)
+  ) {
+    paceVerdict = 'tight';
+  } else if (minRemainingPct != null && minRemainingPct <= 65) {
+    paceVerdict = 'on_track';
+  }
+
+  const buildPacingAdvice = () => {
+    const pid = profile.id;
+    if (paceVerdict === 'critical') {
+      const altVi = alternateGroup ? ` Nhóm ${alternateGroup.name} còn ${Math.round(alternateGroup.remainingPct)}% — có thể đổi qua dùng ngay.` : '';
+      const altEn = alternateGroup ? ` ${alternateGroup.name} still has ${Math.round(alternateGroup.remainingPct)}% left — switch family now.` : '';
+      return {
+        headlineVi: `Quota đang sát đáy${minRemainingPct != null ? ` (còn ${Math.round(minRemainingPct)}%)` : ''}`,
+        headlineEn: `Quota critically low${minRemainingPct != null ? ` (${Math.round(minRemainingPct)}% left)` : ''}`,
+        actionVi: `Chuyển ngay sang Gemini 4 Hydrogen (kéo dài ~2.5× số lượt), gõ /compact cho phiên dài và bật Quota Guard mức Tiết kiệm gắt.${altVi}`,
+        actionEn: `Switch to Gemini 4 Hydrogen (~2.5× more turns), run /compact on active chats, and set Quota Guard to Strict.${altEn}`
+      };
+    }
+    if (pid === 'plus' || pid === 'free') {
+      return {
+        headlineVi: safeDailyPct != null
+          ? `Nhịp an toàn gói ${profile.label}: <= ${safeDailyPct}% / ngày (${weeklyDaysRemaining.toFixed(1)} ngày tới kỳ làm mới)`
+          : `Gói ${profile.label} chỉ làm mới theo tuần (không nhả mỗi 5 giờ)`,
+        headlineEn: safeDailyPct != null
+          ? `Safe daily budget on ${profile.label}: <= ${safeDailyPct}% / day (${weeklyDaysRemaining.toFixed(1)}d until weekly reset)`
+          : `${profile.label} resets weekly only (no 5-hour refill)`,
+        actionVi: 'Ưu tiên Gemini 4 Hydrogen làm mặc định, gắn thẳng @file cần sửa và chạy /compact từ mốc 150K token để giữ đều quota cả tuần.',
+        actionEn: 'Default to Gemini 4 Hydrogen, pin explicit @file targets, and run /compact past 150K context so your weekly cap lasts all 7 days.'
+      };
+    }
+    if (pid === 'pro') {
+      return {
+        headlineVi: safeDailyPct != null
+          ? `Nhịp trần tuần: <= ${safeDailyPct}%/ngày${nextRelease5hMin ? ` · Cửa sổ 5h nhả sau ${nextRelease5hMin} phút` : ''}`
+          : 'Điều phối kép cửa sổ 5 giờ & trần tuần trên Google AI Pro',
+        headlineEn: safeDailyPct != null
+          ? `Weekly pace: <= ${safeDailyPct}%/day${nextRelease5hMin ? ` · 5h window resets in ${nextRelease5hMin}m` : ''}`
+          : 'Dual 5-hour & weekly pacing on Google AI Pro',
+        actionVi: paceVerdict === 'tight'
+          ? 'Cửa sổ Pro đang hẹp: code chính bằng Hydrogen/Neon, hạn chế Carbon/Opus cho tới khi cửa sổ 5h làm mới.'
+          : 'Code thường ngày bằng Hydrogen/Neon, chỉ bật Carbon cho kiến trúc/bug sâu và giữ ngữ cảnh dưới 180K token.',
+        actionEn: paceVerdict === 'tight'
+          ? 'Window is tightening: stick to Hydrogen/Neon and hold off Carbon/Opus until the 5h window resets.'
+          : 'Use Hydrogen/Neon for implementation, save Carbon for hard bugs, and compact sessions past 180K tokens.'
+      };
+    }
+    // Ultra / Enterprise / API
+    return {
+      headlineVi: safeDailyPct != null
+        ? `Dư địa tuần gói ${profile.label}: ~${safeDailyPct}%/ngày · Giữ KV Cache không bị đứt quãng`
+        : `Tối ưu hiệu suất ngữ cảnh dài & KV Cache cho gói ${profile.label}`,
+      headlineEn: safeDailyPct != null
+        ? `${profile.label} weekly allowance: ~${safeDailyPct}%/day · Protect KV cache alignment`
+        : `Long-context & KV cache optimization for ${profile.label}`,
+      actionVi: 'Tránh đổi model/effort giữa phiên (làm mất cache 95%), không nạp ảnh trực tiếp vào phiên >150K token và chạy /compact từ 250K token.',
+      actionEn: 'Avoid mid-session model/effort switches (wipes 95% cache discount), delegate images past 150K context, and compact past 250K tokens.'
+    };
+  };
+
+  const pacingAdvice = buildPacingAdvice();
+  const pacing = {
+    verdict: paceVerdict,
+    weeklyDaysRemaining: Number(weeklyDaysRemaining.toFixed(2)),
+    safeDailyPct,
+    safeHourly5hPct,
+    estTurnsLeft5h,
+    estTurnsLeft7d,
+    alternateGroup,
+    ...pacingAdvice
+  };
+
+  const prefixAlignmentPct =
+    forensicsAcc.expectedCachedSum > 0
+      ? Number(((forensicsAcc.actualAlignedCachedSum / forensicsAcc.expectedCachedSum) * 100).toFixed(1))
+      : null;
+  const turnsPer10Tools =
+    forensicsAcc.totalToolCalls >= 5
+      ? Number(((forensicsAcc.plannerTurns / forensicsAcc.totalToolCalls) * 10).toFixed(2))
+      : null;
+  const recoverableTotalUsd =
+    forensicsAcc.cacheBreakWasteUsd +
+    forensicsAcc.overCompactTaxUsd +
+    forensicsAcc.heavyShortWasteUsd;
+
+  const forensics = {
+    prefixAlignmentPct,
+    eligibleCacheSteps: forensicsAcc.eligibleCacheSteps,
+    cacheBreakCount: forensicsAcc.cacheBreakCount,
+    idleGapBreaks: forensicsAcc.idleGapBreaks,
+    modelSwitchBreaks: forensicsAcc.modelSwitchBreaks,
+    cacheBreakWasteUsd: forensicsAcc.cacheBreakWasteUsd,
+    cacheBreakWasteVnd: forensicsAcc.cacheBreakWasteUsd * vndRate,
+    turnsPer10Tools,
+    plannerTurns: forensicsAcc.plannerTurns,
+    totalToolCalls: forensicsAcc.totalToolCalls,
+    singleToolTurns: forensicsAcc.singleToolTurns,
+    compactThresholdTokens,
+    overCompactSteps: forensicsAcc.overCompactSteps,
+    overCompactSessions: forensicsAcc.overCompactSessions.size,
+    overCompactTaxUsd: forensicsAcc.overCompactTaxUsd,
+    overCompactTaxVnd: forensicsAcc.overCompactTaxUsd * vndRate,
+    multimodalHighCtxCount: forensicsAcc.multimodalHighCtxCount,
+    heavyShortTurns: forensicsAcc.heavyShortTurns,
+    heavyShortWasteUsd: forensicsAcc.heavyShortWasteUsd,
+    heavyShortWasteVnd: forensicsAcc.heavyShortWasteUsd * vndRate,
+    recoverableTotalUsd,
+    recoverableTotalVnd: recoverableTotalUsd * vndRate
+  };
+
+  // Resolve active workspace candidate @files for instant UI quick-pinning
+  let activeWorkspacePath = null;
+  let activeWorkspaceName = null;
+  try {
+    const liveDoc = readJsonSafe(getLiveStatePath(), { retries: 1 }).data;
+    if (liveDoc?.activeProject?.folderPath) {
+      activeWorkspacePath = liveDoc.activeProject.folderPath;
+      activeWorkspaceName = liveDoc.activeProject.name || null;
+    }
+    if (!activeWorkspacePath) {
+      const wsMap = loadWorkspaceMap();
+      const entries = Object.values(wsMap || {}).filter((x) => x && x.folderPath);
+      entries.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      if (entries[0]) {
+        activeWorkspacePath = entries[0].folderPath;
+        activeWorkspaceName = entries[0].name || null;
+      }
+    }
+    if (!activeWorkspacePath) {
+      const reg = loadRegisteredProjects(geminiHome);
+      if (reg[0]?.folderPath) {
+        activeWorkspacePath = reg[0].folderPath;
+        activeWorkspaceName = reg[0].name || null;
+      }
+    }
+  } catch {}
+
+  const candidateObjs = activeWorkspacePath
+    ? listWorkspaceCandidateFiles(activeWorkspacePath, { maxFiles: 220, timeoutMs: 90 })
+    : [];
+  const workspaceFiles = candidateObjs
+    .slice()
+    .sort((a, b) => (Number(b.isPriority) - Number(a.isPriority)) || (a.depth - b.depth) || a.relPath.localeCompare(b.relPath))
+    .slice(0, 14)
+    .map((f) => f.relPath);
+
   return {
     generatedAt: new Date(nowMs).toISOString(),
     vndPerUsd: vndRate,
@@ -908,6 +1199,13 @@ function getQuotaStatus({
       runway5hMinutes
     },
     latestActiveSession,
+    pacing,
+    forensics,
+    quotaGuard: catalog.settings?.quotaGuard || null,
+    agyFastDetected: isAgyFastActive(geminiHome),
+    activeWorkspace: activeWorkspacePath
+      ? { name: activeWorkspaceName || path.basename(activeWorkspacePath), folderPath: activeWorkspacePath, files: workspaceFiles }
+      : null,
     projectBudgets
   };
 }

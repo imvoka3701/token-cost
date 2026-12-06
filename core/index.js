@@ -5,6 +5,7 @@ module.exports = {
   ...require('./pricing'),
   ...require('./scanner'),
   ...require('./quota'),
+  ...require('./autopilot'),
   ...require('./optimizer'),
   ...require('./pet')
 };

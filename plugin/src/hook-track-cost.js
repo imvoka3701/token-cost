@@ -17,7 +17,12 @@ const {
   getConversationCost,
   recordConversationWorkspace
 } = require('../../core/scanner');
-const { getQuotaStatus, refreshLiveAntigravityUsage } = require('../../core/quota');
+const { getQuotaStatus, refreshLiveAntigravityUsage, readCachedAntigravityUsage } = require('../../core/quota');
+const {
+  isAgyFastActive,
+  buildSessionStartInjection,
+  checkMilestoneInlineAlert
+} = require('../../core/autopilot');
 const { launchAntigravityOverlay } = require('../../core/pet');
 
 function readStdin() {
@@ -148,6 +153,11 @@ async function main() {
     const normTp = normalizeCompactTranscriptPath(payload.transcriptPath) || normalizeCompactTranscriptPath(prev.transcriptPath) || null;
 
     if (eventName === 'SessionStart') {
+      const wsProj = recordConversationWorkspace({
+        conversationId: payload.conversationId || null,
+        workspacePaths: payload.workspacePaths || null,
+        cwd: payload.cwd || null
+      });
       writePhaseDoc(phasePath, {
         phase: 'idle',
         turnActive: false,
@@ -166,7 +176,47 @@ async function main() {
       const cfgFast = loadPricingConfig();
       ensureWindowOverlayAlive(cfgFast);
       spawnDetachedQuotaRefresh();
-      process.stdout.write('{}');
+
+      let outJson = '{}';
+      try {
+        const wsFolder =
+          wsProj?.folderPath ||
+          (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) ||
+          payload.cwd ||
+          null;
+
+        // Read cached live quota (<1ms, zero subprocess stall)
+        let minRemPct = null;
+        const cachedAg = readCachedAntigravityUsage();
+        if (cachedAg && Array.isArray(cachedAg.groups) && cachedAg.groups.length > 0) {
+          const wantClaude = String(payload.modelName || '').toLowerCase().includes('claude');
+          const grp = cachedAg.groups.find((g) => g.id === (wantClaude ? 'claude_gpt' : 'gemini')) || cachedAg.groups[0];
+          const rems = [grp?.fiveHour?.remainingPct, grp?.weekly?.remainingPct].filter((v) => v != null && Number.isFinite(v));
+          if (rems.length > 0) minRemPct = Math.min(...rems);
+        }
+
+        const inj = buildSessionStartInjection({
+          workspaceDir: wsFolder,
+          planId: cfgFast.settings?.subscriptionPlan || 'pro',
+          quotaGuard: cfgFast.settings?.quotaGuard || null,
+          minRemainingPct: minRemPct,
+          agyFastActive: isAgyFastActive()
+        });
+
+        if (inj.injected && inj.systemMessage) {
+          const sysMsg = { systemMessage: inj.systemMessage };
+          if (inj.userMarkdown) {
+            sysMsg.metadata = { user_markdown: inj.userMarkdown };
+          }
+          outJson = JSON.stringify({
+            injectSteps: [{ systemMessage: sysMsg }]
+          });
+        }
+      } catch {
+        outJson = '{}';
+      }
+
+      process.stdout.write(outJson);
       return;
     }
 
@@ -378,30 +428,47 @@ async function main() {
 
     writeJsonAtomic(getLiveStatePath(), liveState, { keepBackup: false });
 
-    if (
-      eventName === 'PostInvocation' &&
-      cfg.settings.inlineHookBadge &&
-      session &&
-      session.stepCount > 0
-    ) {
-      const mLabel = session.models[0]?.label || payload.modelName || 'Model';
-      const md =
-        `> **Token Cost** (${mLabel}) · Session: **${formatUsd(session.totalCostUsd)}** (${formatVnd(session.totalCostVnd)}) ` +
-        `· In \`${formatTokens(session.inputTokens)}\` · Cache \`${formatTokens(session.cacheReadTokens)}\` (${session.cacheHitRate.toFixed(0)}%) · Out \`${formatTokens(session.outputTokens)}\` ` +
-        `· Today: **${formatUsd(today.totals.totalCostUsd)}**`;
-      process.stdout.write(
-        JSON.stringify({
-          injectSteps: [
-            {
-              systemMessage: {
-                systemMessage: '',
-                metadata: { user_markdown: md }
+    if (eventName === 'PostInvocation') {
+      const mdBlocks = [];
+      if (cfg.settings.inlineHookBadge && session && session.stepCount > 0) {
+        const mLabel = session.models[0]?.label || payload.modelName || 'Model';
+        mdBlocks.push(
+          `> **Token Cost** (${mLabel}) · Session: **${formatUsd(session.totalCostUsd)}** (${formatVnd(session.totalCostVnd)}) ` +
+          `· In \`${formatTokens(session.inputTokens)}\` · Cache \`${formatTokens(session.cacheReadTokens)}\` (${session.cacheHitRate.toFixed(0)}%) · Out \`${formatTokens(session.outputTokens)}\` ` +
+          `· Today: **${formatUsd(today.totals.totalCostUsd)}**`
+        );
+      }
+
+      const convIdForAlert = payload.conversationId || session?.conversationId || null;
+      if (convIdForAlert) {
+        const alertCheck = checkMilestoneInlineAlert({
+          conversationId: convIdForAlert,
+          prevMilestones: prev.milestoneAlerts || null,
+          peakContextTokens: session?.peakContextTokens || 0,
+          quota,
+          quotaGuard: cfg.settings?.quotaGuard || null
+        });
+        if (alertCheck.userMarkdown) {
+          writePhaseDoc(phasePath, { milestoneAlerts: alertCheck.nextMilestones });
+          mdBlocks.push(alertCheck.userMarkdown);
+        }
+      }
+
+      if (mdBlocks.length > 0) {
+        process.stdout.write(
+          JSON.stringify({
+            injectSteps: [
+              {
+                systemMessage: {
+                  systemMessage: '',
+                  metadata: { user_markdown: mdBlocks.join('\n\n') }
+                }
               }
-            }
-          ]
-        })
-      );
-      return;
+            ]
+          })
+        );
+        return;
+      }
     }
 
     process.stdout.write('{}');

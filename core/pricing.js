@@ -262,6 +262,17 @@ const DEFAULT_PET = {
   patCount: 0
 };
 
+const VALID_QUOTA_GUARD_MODES = ['off', 'smart', 'strict'];
+
+const DEFAULT_QUOTA_GUARD = {
+  mode: 'smart', // 'off' | 'smart' | 'strict'
+  injectWorkspaceMap: true,
+  autoTightenLowQuota: true,
+  lowQuotaThresholdPct: 35,
+  compactWarnTokens: 180000,
+  inlineAlerts: true
+};
+
 const VALID_PLAN_IDS = ['free', 'plus', 'pro', 'ultra', 'enterprise', 'api'];
 const LEGACY_PLAN_MAP = {
   ultra5x: 'ultra',
@@ -288,6 +299,7 @@ const DEFAULT_SETTINGS = {
   subscriptionMonthlyUsd: null,
   inlineHookBadge: false,
   includeLegacyEstimated: false,
+  quotaGuard: { ...DEFAULT_QUOTA_GUARD },
   appearance: { ...DEFAULT_APPEARANCE },
   pet: { ...DEFAULT_PET }
 };
@@ -403,6 +415,26 @@ function saveWallpaper(dataUrl) {
   return { hasCustomImage: true };
 }
 
+function sanitizeQuotaGuard(raw, prev) {
+  const base = { ...DEFAULT_QUOTA_GUARD, ...(prev || {}) };
+  if (!VALID_QUOTA_GUARD_MODES.includes(base.mode)) base.mode = 'smart';
+  if (!raw || typeof raw !== 'object') return base;
+  if (typeof raw.mode === 'string') {
+    const m = raw.mode.trim().toLowerCase();
+    if (VALID_QUOTA_GUARD_MODES.includes(m)) base.mode = m;
+  }
+  if (typeof raw.injectWorkspaceMap === 'boolean') base.injectWorkspaceMap = raw.injectWorkspaceMap;
+  if (typeof raw.autoTightenLowQuota === 'boolean') base.autoTightenLowQuota = raw.autoTightenLowQuota;
+  if (raw.lowQuotaThresholdPct != null) {
+    base.lowQuotaThresholdPct = Math.max(10, Math.min(60, Math.round(Number(raw.lowQuotaThresholdPct) || 35)));
+  }
+  if (raw.compactWarnTokens != null) {
+    base.compactWarnTokens = Math.max(80000, Math.min(500000, Math.round(Number(raw.compactWarnTokens) || 180000)));
+  }
+  if (typeof raw.inlineAlerts === 'boolean') base.inlineAlerts = raw.inlineAlerts;
+  return base;
+}
+
 function sanitizeAppearance(raw, prev) {
   const base = { ...DEFAULT_APPEARANCE, ...(prev || {}) };
   if (!raw || typeof raw !== 'object') return base;
@@ -501,7 +533,12 @@ function consumeOverlayIntentIfPresent(fp, currentRaw) {
 function loadPricingConfig(configPath) {
   const fp = getPricingConfigPath(configPath);
   const models = JSON.parse(JSON.stringify(DEFAULT_MODELS));
-  const settings = { ...DEFAULT_SETTINGS, appearance: { ...DEFAULT_APPEARANCE }, pet: { ...DEFAULT_PET } };
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    quotaGuard: { ...DEFAULT_QUOTA_GUARD },
+    appearance: { ...DEFAULT_APPEARANCE },
+    pet: { ...DEFAULT_PET }
+  };
 
   let raw = readJsonSafe(fp, { retries: 4, useBackup: true }).data;
   if (!configPath) {
@@ -520,6 +557,9 @@ function loadPricingConfig(configPath) {
       }
       if (typeof raw.settings.includeLegacyEstimated === 'boolean') {
         settings.includeLegacyEstimated = raw.settings.includeLegacyEstimated;
+      }
+      if (raw.settings.quotaGuard && typeof raw.settings.quotaGuard === 'object') {
+        settings.quotaGuard = sanitizeQuotaGuard(raw.settings.quotaGuard, DEFAULT_QUOTA_GUARD);
       }
       if (raw.settings.appearance && typeof raw.settings.appearance === 'object') {
         settings.appearance = sanitizeAppearance(raw.settings.appearance, DEFAULT_APPEARANCE);
@@ -569,7 +609,8 @@ function savePricingConfig(update, configPath) {
       settings: {
         subscriptionPlan: DEFAULT_SETTINGS.subscriptionPlan,
         inlineHookBadge: DEFAULT_SETTINGS.inlineHookBadge,
-        includeLegacyEstimated: DEFAULT_SETTINGS.includeLegacyEstimated
+        includeLegacyEstimated: DEFAULT_SETTINGS.includeLegacyEstimated,
+        quotaGuard: { ...DEFAULT_QUOTA_GUARD }
       }
     };
   } else if (update && update.settings && typeof update.settings === 'object') {
@@ -582,6 +623,9 @@ function savePricingConfig(update, configPath) {
     }
     if (typeof u.includeLegacyEstimated === 'boolean') {
       existing.settings.includeLegacyEstimated = u.includeLegacyEstimated;
+    }
+    if (u.quotaGuard && typeof u.quotaGuard === 'object') {
+      existing.settings.quotaGuard = sanitizeQuotaGuard(u.quotaGuard, existing.settings.quotaGuard);
     }
     if (u.appearance && typeof u.appearance === 'object') {
       existing.settings.appearance = sanitizeAppearance(u.appearance, existing.settings.appearance);
@@ -923,11 +967,14 @@ module.exports = {
   DEFAULT_MODELS,
   DEFAULT_APPEARANCE,
   DEFAULT_PET,
+  DEFAULT_QUOTA_GUARD,
+  VALID_QUOTA_GUARD_MODES,
   VALID_PET_SKINS,
   VALID_PLAN_IDS,
   DEFAULT_SETTINGS,
   PLAN_PRICES_USD,
   normalizePlanId,
+  sanitizeQuotaGuard,
   sanitizePet,
   getConfigDir,
   getPricingConfigPath,

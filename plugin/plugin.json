@@ -1,12 +1,12 @@
 {
   "name": "token-cost",
-  "displayName": "Token Cost Tracker",
-  "version": "2.1.0",
-  "description": "Track real input, cached-read, and output tokens, live Antigravity quota, USD/VND costs across all models (App, IDE, CLI), and Shinnosuke Chibi companion.",
+  "displayName": "Token Cost & Quota Guard",
+  "version": "2.2.0",
+  "description": "Active Plus/Pro/Ultra quota guard, live 5h & weekly pacing, KV-cache leak forensics, zero-slop workspace @file prompt tightener, USD/VND token cost analytics, and Shinnosuke companion.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Show my token usage and USD/VND cost today and this month across all models",
-    "How much did this conversation cost so far, broken down by model and cache savings?",
-    "Compare the cost of 100K input, 400K cache read, and 15K output tokens across all Antigravity models"
+    "Kiểm tra quota Plus/Pro/Ultra còn lại, nhịp dùng an toàn theo ngày và rò rỉ KV cache 7 ngày qua",
+    "Mở bảng Quota & Prompt để bật Quota Guard tự động và gọt gọn prompt gắn @file dự án",
+    "Show my token usage, cache savings, and USD/VND cost today and this month across all models"
   ]
 }
