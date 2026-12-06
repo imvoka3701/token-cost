@@ -166,8 +166,8 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 242;
-        private const double STAGE_WIDTH = 252.0;
+        private const int OVERLAY_REV = 250;
+        private const double STAGE_WIDTH = 256.0;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -266,7 +266,7 @@ namespace AntigravityChibiOverlay
         private DateTime _alertUntilUtc = DateTime.MinValue;
 
         private double _relRight = 24.0;
-        private double _relBottom = 10.0;
+        private double _relBottom = 42.0;
 
         private Border _shell;
         private Grid _root;
@@ -311,8 +311,11 @@ namespace AntigravityChibiOverlay
 
         private string _activeBot = "shin-croc";
         private string _accessory = "none";
-        private string _fxStyle = "hearts";
-        private string _bubbleTheme = "manga-classic";
+        private double _accOffsetX = 0.0;
+        private double _accOffsetY = 0.0;
+        private double _accScale = 1.0;
+        private string _fxStyle = "bolts";
+        private string _bubbleTheme = "cyber-frost";
         private string _auraStyle = "soft";
         private string _customName = "";
         private string _customCatchphrase = "";
@@ -371,6 +374,7 @@ namespace AntigravityChibiOverlay
         private readonly string _agUsagePath;
         private readonly string _legacyAgUsagePath;
         private readonly string _intentPath;
+        private readonly string _alivePath;
 
         private string _activeTranscriptPath = null;
         private DateTime _lastFullBrainScanUtc = DateTime.MinValue;
@@ -427,6 +431,7 @@ namespace AntigravityChibiOverlay
             _agUsagePath = System.IO.Path.Combine(_dataDir, "ag-usage.json");
             _legacyAgUsagePath = System.IO.Path.Combine(_legacyConfigDir, "token-cost-ag-usage.json");
             _intentPath = System.IO.Path.Combine(_dataDir, "overlay-intent.json");
+            _alivePath = System.IO.Path.Combine(_dataDir, "overlay-alive.json");
 
             try { _lastCursorPos = Forms.Control.MousePosition; } catch { }
             _lastInputTime = QueryLastInputTick();
@@ -478,6 +483,7 @@ namespace AntigravityChibiOverlay
                 Top = -10000;
                 Opacity = 0.0;
                 _launchGraceUntilUtc = DateTime.UtcNow.AddSeconds(3.0);
+                WriteAliveMarker();
                 ApplySpriteAndText();
                 StartDataWatcher();
 
@@ -505,8 +511,46 @@ namespace AntigravityChibiOverlay
                 try { if (_transcriptWatcher != null) { _transcriptWatcher.EnableRaisingEvents = false; _transcriptWatcher.Dispose(); } } catch { }
                 try { if (_animTimer != null) _animTimer.Stop(); } catch { }
                 try { if (_pollTimer != null) _pollTimer.Stop(); } catch { }
-                if (string.IsNullOrEmpty(_cli.SnapshotPath)) SaveOverlayPos();
+                if (string.IsNullOrEmpty(_cli.SnapshotPath))
+                {
+                    SaveOverlayPos();
+                    ClearAliveMarker();
+                }
             };
+        }
+
+        private void WriteAliveMarker()
+        {
+            try
+            {
+                Directory.CreateDirectory(_dataDir);
+                var data = new Dictionary<string, object>
+                {
+                    { "pid", _myPid },
+                    { "rev", OVERLAY_REV }
+                };
+                string tmp = _alivePath + ".tmp." + _myPid;
+                File.WriteAllText(tmp, _json.Serialize(data), Encoding.UTF8);
+                File.Copy(tmp, _alivePath, true);
+                try { File.Delete(tmp); } catch { }
+            }
+            catch { }
+        }
+
+        private void ClearAliveMarker()
+        {
+            try
+            {
+                if (!File.Exists(_alivePath)) return;
+                string raw = ReadFileShared(_alivePath, 1);
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    var doc = _json.Deserialize<Dictionary<string, object>>(raw);
+                    if (doc != null && doc.ContainsKey("pid") && (int)GetDouble(doc, "pid") != _myPid) return;
+                }
+                File.Delete(_alivePath);
+            }
+            catch { }
         }
 
         private static string NormalizeCompactTranscriptPath(string rawPath)
@@ -586,7 +630,7 @@ namespace AntigravityChibiOverlay
         {
             if (string.IsNullOrEmpty(name)) return;
             string low = name.ToLowerInvariant();
-            if (low.Contains(".tmp") || low == "overlay-pos.json" || low == "overlay-intent.json" || low == "usage-index-v2.json") return;
+            if (low.Contains(".tmp") || low == "overlay-pos.json" || low == "overlay-intent.json" || low == "overlay-alive.json" || low == "usage-index-v2.json") return;
 
             if (low == "phase.json")
             {
@@ -1109,6 +1153,22 @@ namespace AntigravityChibiOverlay
             catch { }
         }
 
+        private string NormalizeAccessoryId(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "none";
+            string k = raw.Trim().ToLowerInvariant();
+            if (_accessories.ContainsKey(k)) return k;
+            if (k == "halo") return "aether-ring";
+            if (k == "ufo") return "bit-drone";
+            if (k == "crown") return "prism-crystal";
+            if (k == "sprout") return "kitsune-flame";
+            if (k == "duck") return "pixel-ghost";
+            if (k == "beret") return "holo-hud";
+            if (k == "devil") return "mecha-wing";
+            if (k == "wizard") return "orbital-sat";
+            return "none";
+        }
+
         private void InitBotCatalog()
         {
             _bots["shin-croc"] = new BotProfile { Id = "shin-croc", Name = "Shin Cá Sấu", SubtitleVi = "Cá Sấu Hồng Waniyama", Accent = Color.FromRgb(244, 114, 182) };
@@ -1116,34 +1176,34 @@ namespace AntigravityChibiOverlay
             _bots["shin-shiro"] = new BotProfile { Id = "shin-shiro", Name = "Shin & Bạch Tuyết", SubtitleVi = "Áo Đỏ + Bạch Tuyết", Accent = Color.FromRgb(239, 68, 68) };
             _bots["shin-pajama"] = new BotProfile { Id = "shin-pajama", Name = "Shin Siêu Nhân", SubtitleVi = "Pijama + Mũ Siêu Nhân", Accent = Color.FromRgb(245, 158, 11) };
 
-            AddAccessorySpec("none", "Không đội", 0.0, 0.0, 0.0, 0.0);
-            AddAccessorySpec("sprout", "Mầm Tài Lộc", 0.30, 0.055, 0.0, 0.0);
-            AddAccessorySpec("crown", "Vương Miện Mini", 0.32, 0.075, 0.0, 0.0);
-            AddAccessorySpec("halo", "Vòng Thiên Thần", 0.35, 0.012, 0.0, 3.5);
-            AddAccessorySpec("duck", "Vịt Vàng Đội Đầu", 0.30, 0.068, 0.0, 0.0);
-            AddAccessorySpec("beret", "Mũ Nồi Hoạ Sĩ", 0.36, 0.095, 0.0, 0.0);
-            AddAccessorySpec("devil", "Sừng Tiểu Quỷ", 0.36, 0.088, 0.0, 0.0);
-            AddAccessorySpec("wizard", "Mũ Phù Thuỷ", 0.38, 0.092, 0.0, 0.0);
-            AddAccessorySpec("ufo", "Đĩa Bay Hộ Vệ", 0.33, -0.02, -0.25, 4.5);
+            AddAccessorySpec("none", "Không gắn module", 0.0, 0.0, 0.0, 0.0);
+            AddAccessorySpec("bit-drone", "Drone Hộ Vệ MK-II", 0.34, 0.14, -0.31, 4.5);
+            AddAccessorySpec("holo-hud", "Màn Hình Radar Code", 0.34, 0.16, 0.32, 3.6);
+            AddAccessorySpec("aether-ring", "Vòng Quang Năng", 0.35, -0.14, 0.0, 3.8);
+            AddAccessorySpec("kitsune-flame", "Linh Hỏa Hồ Ly", 0.33, 0.15, -0.30, 5.0);
+            AddAccessorySpec("pixel-ghost", "Bóng Ma 8-Bit", 0.31, 0.15, 0.31, 4.4);
+            AddAccessorySpec("prism-crystal", "Tinh Thể Lăng Kính", 0.33, 0.13, -0.30, 4.2);
+            AddAccessorySpec("mecha-wing", "Cánh Quang Cơ Giáp", 0.38, 0.25, 0.28, 3.8);
+            AddAccessorySpec("orbital-sat", "Vệ Tinh Viễn Thám", 0.34, 0.11, 0.32, 4.2);
 
-            AddBubbleTheme("manga-classic", "Truyện Tranh", "#FFFFFF", "#FFFBEB", "#111111", "#111111", "#111111", "#F8FAFC", "#FDE047", "#111111");
-            AddBubbleTheme("cream-retro", "Giấy Kem Retro", "#FFFDF2", "#FEF3C7", "#3B2314", "#29170D", "#3B2314", "#FEF3C7", "#FBBF24", "#29170D");
-            AddBubbleTheme("sakura-blush", "Hồng Đào", "#FFF1F5", "#FFE4EC", "#6B1D3F", "#4A102A", "#831843", "#FFF1F5", "#FBCFE8", "#6B1D3F");
-            AddBubbleTheme("cyber-frost", "Đêm Neon", "#0F172A", "#172554", "#38BDF8", "#F8FAFC", "#020617", "#E0F2FE", "#22D3EE", "#020617");
-            AddBubbleTheme("mint-soda", "Bạc Hà", "#ECFDF5", "#D1FAE5", "#064E3B", "#064E3B", "#065F46", "#ECFDF5", "#6EE7B7", "#064E3B");
+            AddBubbleTheme("cyber-frost", "HUD Đêm Neon", "#0B1221", "#111C33", "#38BDF8", "#F1F5F9", "#16243E", "#7DD3FC", "#0EA5E9", "#082F49");
+            AddBubbleTheme("manga-classic", "Giấy Trắng Sắc Nét", "#FFFFFF", "#F8FAFC", "#1E293B", "#0F172A", "#0F172A", "#F8FAFC", "#E2E8F0", "#0F172A");
+            AddBubbleTheme("mint-soda", "Terminal Ngọc Lục", "#071A17", "#0B2924", "#34D399", "#ECFDF5", "#064E3B", "#A7F3D0", "#10B981", "#022C22");
+            AddBubbleTheme("cream-retro", "Hổ Phách Cổ Điển", "#FFFBEB", "#FEF3C7", "#78350F", "#29170D", "#451A03", "#FDE68A", "#F59E0B", "#29170D");
+            AddBubbleTheme("sakura-blush", "Tím Ánh Sao", "#17112B", "#22183E", "#C084FC", "#FAF5FF", "#2E1065", "#E9D5FF", "#A855F7", "#FAF5FF");
 
             _poseTiltDeg["idle"] = 0;
             _poseTiltDeg["walk1"] = -4;
             _poseTiltDeg["walk2"] = 4;
             _poseTiltDeg["typing"] = 3;
-            _poseTiltDeg["peek"] = 7;
+            _poseTiltDeg["peek"] = 6;
             _poseTiltDeg["thinking"] = -3;
             _poseTiltDeg["working"] = 2;
             _poseTiltDeg["happy"] = -4;
             _poseTiltDeg["alert"] = 0;
-            _poseTiltDeg["sleep"] = -8;
+            _poseTiltDeg["sleep"] = -6;
             _poseTiltDeg["butt"] = 4;
-            _poseTiltDeg["shy"] = -5;
+            _poseTiltDeg["shy"] = -4;
 
             LoadBuiltInSockets();
             ReloadCustomBotsCatalog();
@@ -1339,12 +1399,12 @@ namespace AntigravityChibiOverlay
                 if (!File.Exists(fp)) return false;
                 DateTime wt = File.GetLastWriteTimeUtc(fp);
                 if (!initial && wt <= _lastPricingWriteUtc) return false;
-                _lastPricingWriteUtc = wt;
 
                 string raw = ReadFileShared(fp, 3);
                 if (string.IsNullOrWhiteSpace(raw)) return false;
                 var doc = _json.Deserialize<Dictionary<string, object>>(raw);
                 if (doc == null || !doc.ContainsKey("settings")) return false;
+                _lastPricingWriteUtc = wt;
                 var settings = doc["settings"] as Dictionary<string, object>;
                 if (settings == null) return false;
                 if (settings.ContainsKey("quotaGuard") && settings["quotaGuard"] is Dictionary<string, object>)
@@ -1364,16 +1424,31 @@ namespace AntigravityChibiOverlay
                 string nextBot = NormalizeBotId(GetStr(pet, "skin"));
                 if (nextBot != _activeBot) { _activeBot = nextBot; changed = true; }
 
-                string nextAcc = GetStr(pet, "accessory").Trim().ToLowerInvariant();
-                if (string.IsNullOrEmpty(nextAcc) || !_accessories.ContainsKey(nextAcc)) nextAcc = "none";
+                string nextAcc = NormalizeAccessoryId(GetStr(pet, "accessory"));
                 if (nextAcc != _accessory) { _accessory = nextAcc; changed = true; }
 
+                if (pet.ContainsKey("accOffsetX"))
+                {
+                    double ox = Clamp(Convert.ToDouble(pet["accOffsetX"], CultureInfo.InvariantCulture), -0.5, 0.5);
+                    if (Math.Abs(ox - _accOffsetX) > 0.002) { _accOffsetX = ox; changed = true; }
+                }
+                if (pet.ContainsKey("accOffsetY"))
+                {
+                    double oy = Clamp(Convert.ToDouble(pet["accOffsetY"], CultureInfo.InvariantCulture), -0.4, 0.4);
+                    if (Math.Abs(oy - _accOffsetY) > 0.002) { _accOffsetY = oy; changed = true; }
+                }
+                if (pet.ContainsKey("accScale"))
+                {
+                    double asc = Clamp(Convert.ToDouble(pet["accScale"], CultureInfo.InvariantCulture), 0.6, 1.5);
+                    if (Math.Abs(asc - _accScale) > 0.009) { _accScale = asc; changed = true; }
+                }
+
                 string nextFx = GetStr(pet, "fxStyle").Trim().ToLowerInvariant();
-                if (nextFx != "hearts" && nextFx != "stars" && nextFx != "bolts" && nextFx != "sakura" && nextFx != "coins") nextFx = "hearts";
+                if (nextFx != "hearts" && nextFx != "stars" && nextFx != "bolts" && nextFx != "sakura" && nextFx != "coins") nextFx = "bolts";
                 if (nextFx != _fxStyle) { _fxStyle = nextFx; changed = true; }
 
                 string nextTheme = GetStr(pet, "bubbleTheme").Trim().ToLowerInvariant();
-                if (string.IsNullOrEmpty(nextTheme) || !_bubbleThemes.ContainsKey(nextTheme)) nextTheme = "manga-classic";
+                if (string.IsNullOrEmpty(nextTheme) || !_bubbleThemes.ContainsKey(nextTheme)) nextTheme = "cyber-frost";
                 if (nextTheme != _bubbleTheme) { _bubbleTheme = nextTheme; changed = true; }
 
                 string nextAura = GetStr(pet, "auraStyle").Trim().ToLowerInvariant();
@@ -1462,12 +1537,12 @@ namespace AntigravityChibiOverlay
             {
                 DateTime wt = File.GetLastWriteTimeUtc(fp);
                 if (!fromWatcher && wt <= _lastPhaseWriteUtc) return;
-                _lastPhaseWriteUtc = wt;
 
                 string raw = ReadFileShared(fp, 2);
                 if (string.IsNullOrWhiteSpace(raw)) return;
                 var doc = _json.Deserialize<Dictionary<string, object>>(raw);
                 if (doc == null) return;
+                _lastPhaseWriteUtc = wt;
 
                 string tp = NormalizeCompactTranscriptPath(GetStr(doc, "transcriptPath"));
                 if (!string.IsNullOrEmpty(tp) && File.Exists(tp))
@@ -1683,7 +1758,7 @@ namespace AntigravityChibiOverlay
             }
             if (!string.IsNullOrEmpty(_cli.AccOverride))
             {
-                string ao = _cli.AccOverride.Trim().ToLowerInvariant();
+                string ao = NormalizeAccessoryId(_cli.AccOverride);
                 if (_accessories.ContainsKey(ao)) _accessory = ao;
             }
             if (!string.IsNullOrEmpty(_cli.ThemeOverride))
@@ -1701,7 +1776,7 @@ namespace AntigravityChibiOverlay
 
         private void BuildUi()
         {
-            _shell = new Border { Background = Brushes.Transparent, Padding = new Thickness(4, 24, 4, 4) };
+            _shell = new Border { Background = Brushes.Transparent, Padding = new Thickness(6, 30, 6, 4) };
             _root = new Grid { Width = STAGE_WIDTH, HorizontalAlignment = HorizontalAlignment.Center };
             _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -1715,75 +1790,67 @@ namespace AntigravityChibiOverlay
 
             _bubbleShadowPath = new System.Windows.Shapes.Path
             {
-                Fill = new SolidColorBrush(Color.FromArgb(42, 17, 24, 39)),
-                RenderTransform = new TranslateTransform(2.5, 3.5),
+                Fill = new SolidColorBrush(Color.FromArgb(52, 8, 15, 30)),
+                RenderTransform = new TranslateTransform(0.0, 3.0),
                 IsHitTestVisible = false
             };
             _bubblePath = new System.Windows.Shapes.Path
             {
-                Fill = Brushes.White,
-                Stroke = new SolidColorBrush(Color.FromRgb(17, 17, 17)),
-                StrokeThickness = 2.8,
+                Fill = new SolidColorBrush(Color.FromRgb(11, 18, 33)),
+                Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
+                StrokeThickness = 1.7,
                 StrokeLineJoin = PenLineJoin.Round,
                 IsHitTestVisible = false
             };
-            _thoughtDot1 = new Ellipse
-            {
-                Width = 9, Height = 9, Fill = Brushes.White,
-                Stroke = new SolidColorBrush(Color.FromRgb(31, 41, 55)), StrokeThickness = 2.0,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(-8, 0, 0, 5), Visibility = Visibility.Collapsed, IsHitTestVisible = false
-            };
-            _thoughtDot2 = new Ellipse
-            {
-                Width = 5.5, Height = 5.5, Fill = Brushes.White,
-                Stroke = new SolidColorBrush(Color.FromRgb(31, 41, 55)), StrokeThickness = 1.8,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(4, 0, 0, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false
-            };
+            _thoughtDot1 = new Ellipse { Width = 1, Height = 1, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            _thoughtDot2 = new Ellipse { Width = 1, Height = 1, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
 
             _topPill = new Border
             {
-                CornerRadius = new CornerRadius(11),
-                Padding = new Thickness(9, 2.5, 5, 2.5),
-                Background = new SolidColorBrush(Color.FromRgb(17, 17, 17)),
-                BorderBrush = Brushes.White,
-                BorderThickness = new Thickness(1.5),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, -13, 0, 0),
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2, Opacity = 0.25 }
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(7, 3, 5, 3),
+                Background = new SolidColorBrush(Color.FromRgb(22, 36, 62)),
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0, 0, 0, 6)
             };
-            var pillRow = new StackPanel { Orientation = Orientation.Horizontal };
-            _statusDot = new Ellipse { Width = 6.5, Height = 6.5, Fill = new SolidColorBrush(Color.FromRgb(56, 189, 248)), Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-            _statusLbl = new TextBlock { Text = "Shin Cá Sấu · Sẵn sàng", Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 10, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-            _costPill = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(6, 0, 0, 0), Background = new SolidColorBrush(Color.FromRgb(253, 224, 71)), VerticalAlignment = VerticalAlignment.Center };
-            _costLbl = new TextBlock { Text = "0₫", Foreground = new SolidColorBrush(Color.FromRgb(17, 17, 17)), FontFamily = new FontFamily("Segoe UI"), FontSize = 9.8, FontWeight = FontWeights.ExtraBold, VerticalAlignment = VerticalAlignment.Center };
+            var pillDock = new DockPanel { LastChildFill = true };
+            _costPill = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(6, 0, 0, 0), Background = new SolidColorBrush(Color.FromRgb(14, 165, 233)), VerticalAlignment = VerticalAlignment.Center };
+            _costLbl = new TextBlock { Text = "0₫", Foreground = new SolidColorBrush(Color.FromRgb(8, 47, 73)), FontFamily = new FontFamily("Consolas, Segoe UI"), FontSize = 9.8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
             _costPill.Child = _costLbl;
-            pillRow.Children.Add(_statusDot);
-            pillRow.Children.Add(_statusLbl);
-            pillRow.Children.Add(_costPill);
-            _topPill.Child = pillRow;
+            DockPanel.SetDock(_costPill, Dock.Right);
+            pillDock.Children.Add(_costPill);
+
+            var leftHead = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _statusDot = new Ellipse { Width = 6.0, Height = 6.0, Fill = new SolidColorBrush(Color.FromRgb(56, 189, 248)), Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+            _statusLbl = new TextBlock { Text = "Shin Cá Sấu · Sẵn sàng", Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)), FontFamily = new FontFamily("Segoe UI"), FontSize = 10, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 168, VerticalAlignment = VerticalAlignment.Center };
+            leftHead.Children.Add(_statusDot);
+            leftHead.Children.Add(_statusLbl);
+            pillDock.Children.Add(leftHead);
+            _topPill.Child = pillDock;
 
             _bubbleContent = new StackPanel
             {
-                MaxWidth = 212,
+                MinWidth = 178,
+                MaxWidth = 224,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(22, 22, 22, 26)
+                Margin = new Thickness(11, 10, 11, 19)
             };
             _bubbleContent.SizeChanged += (s, e) => UpdateBubbleGeometry();
 
             _msgLbl = new TextBlock
             {
-                Text = "Shin đang đồng bộ dữ liệu thực từ Token Cost...",
-                Foreground = new SolidColorBrush(Color.FromRgb(17, 17, 17)),
+                Text = "Đồng bộ dữ liệu thực từ Token Cost...",
+                Foreground = new SolidColorBrush(Color.FromRgb(241, 245, 249)),
                 FontFamily = new FontFamily("Segoe UI"),
-                FontSize = 11.8,
-                FontWeight = FontWeights.Bold,
+                FontSize = 11.4,
+                FontWeight = FontWeights.Medium,
                 TextWrapping = TextWrapping.Wrap,
-                TextAlignment = TextAlignment.Center,
-                LineHeight = 16.4
+                TextAlignment = TextAlignment.Left,
+                LineHeight = 16.0
             };
+            _bubbleContent.Children.Add(_topPill);
             _bubbleContent.Children.Add(_msgLbl);
 
             _bubbleBackdrop = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = false, IsHitTestVisible = false };
@@ -1794,7 +1861,6 @@ namespace AntigravityChibiOverlay
             _bubbleHost.Children.Add(_thoughtDot1);
             _bubbleHost.Children.Add(_thoughtDot2);
             _bubbleHost.Children.Add(_bubbleContent);
-            _bubbleHost.Children.Add(_topPill);
 
             Grid.SetRow(_bubbleHost, 0);
             _root.Children.Add(_bubbleHost);
@@ -1852,6 +1918,8 @@ namespace AntigravityChibiOverlay
             };
             Canvas.SetLeft(_spriteImg, 0);
             Canvas.SetTop(_spriteImg, 0);
+            Panel.SetZIndex(_spriteImg, 2);
+            Panel.SetZIndex(_accImg, 4);
             _charStage.Children.Add(_spriteImg);
             _charStage.Children.Add(_accImg);
 
@@ -1923,14 +1991,14 @@ namespace AntigravityChibiOverlay
             }
             else if (_auraStyle == "prism")
             {
-                var lg = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
-                lg.GradientStops.Add(new GradientStop(Color.FromArgb(140, 56, 189, 248), 0.0));
-                lg.GradientStops.Add(new GradientStop(Color.FromArgb(140, 168, 85, 247), 0.35));
-                lg.GradientStops.Add(new GradientStop(Color.FromArgb(140, 244, 114, 182), 0.70));
-                lg.GradientStops.Add(new GradientStop(Color.FromArgb(140, 250, 204, 21), 1.0));
-                _auraDisc.Fill = lg;
-                _auraDisc.Stroke = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255));
-                _auraDisc.StrokeThickness = 1.6;
+                var rg = new RadialGradientBrush();
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(128, 56, 189, 248), 0.0));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(105, 168, 85, 247), 0.42));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(68, 244, 114, 182), 0.72));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(0, 244, 114, 182), 1.0));
+                _auraDisc.Fill = rg;
+                _auraDisc.Stroke = null;
+                _auraDisc.StrokeThickness = 0;
             }
             else
             {
@@ -2007,7 +2075,7 @@ namespace AntigravityChibiOverlay
             }
             cm.Items.Add(miBot);
 
-            var miAcc = new MenuItem { Header = "Phụ kiện đội đầu & Hộ vệ" };
+            var miAcc = new MenuItem { Header = "Module hộ vệ & Trang bị" };
             for (int i = 0; i < _accessoryOrder.Count; i++)
             {
                 AccessorySpec spec = _accessoryOrder[i];
@@ -2138,7 +2206,7 @@ namespace AntigravityChibiOverlay
             cm.Items.Add(miDock);
 
             var miReset = new MenuItem { Header = "Đưa về góc dưới phải Antigravity" };
-            miReset.Click += (s, e) => { _relRight = 24; _relBottom = 10; SaveOverlayPos(); PositionInsideAntigravity(); };
+            miReset.Click += (s, e) => { _relRight = 24; _relBottom = 42; SaveOverlayPos(); PositionInsideAntigravity(); };
             cm.Items.Add(miReset);
 
             var miQuit = new MenuItem { Header = "Ẩn Shin Chibi" };
@@ -2500,11 +2568,13 @@ namespace AntigravityChibiOverlay
                 if (_shouldCloseFromPricing) return;
             }
 
+            PollPhaseFile(now, false);
+            if (_shouldCloseFromPricing) return;
+
             TrackAntigravityWindow(now);
             if (!_isAttachedVisible) return;
 
             _phase += dt * 3.2;
-            PollPhaseFile(now, false);
             ProbeAntigravityTyping(now);
 
             bool needRefresh = false;
@@ -2693,7 +2763,7 @@ namespace AntigravityChibiOverlay
             }
 
             double px = Math.Round(152 * _scale);
-            string accKey = _activeBot + ":" + pose + ":" + px + ":" + _accessory;
+            string accKey = _activeBot + ":" + pose + ":" + px + ":" + _accessory + ":" + _accOffsetX + ":" + _accOffsetY + ":" + _accScale;
             if (_accImg != null && accKey != _lastAccRenderKey)
             {
                 _lastAccRenderKey = accKey;
@@ -2702,14 +2772,14 @@ namespace AntigravityChibiOverlay
                 if (accBmp == null || !_accessories.TryGetValue(_accessory, out spec) || spec.SizeRatio <= 0)
                 {
                     _accImg.Visibility = Visibility.Collapsed;
-                    _bubbleHost.Margin = new Thickness(0, 0, 0, 8);
+                    _bubbleHost.Margin = new Thickness(0, 0, 0, 6);
                 }
                 else
                 {
                     double[] sock = ResolveCrownSocket(_activeBot, pose);
-                    double accPx = Math.Max(24.0, Math.Round(px * spec.SizeRatio));
-                    double cxPx = Math.Round((sock[0] + spec.OffsetXRatio) * px - accPx * 0.5);
-                    double cyPx = Math.Round((sock[1] + spec.SeatRatio) * px - accPx * 0.92);
+                    double accPx = Math.Max(24.0, Math.Round(px * spec.SizeRatio * _accScale));
+                    double cxPx = Math.Round((sock[0] + spec.OffsetXRatio + _accOffsetX) * px - accPx * 0.5);
+                    double cyPx = Math.Round((sock[1] + spec.SeatRatio + _accOffsetY) * px - accPx * 0.55);
                     double tilt = 0;
                     _poseTiltDeg.TryGetValue(pose, out tilt);
                     _accImg.Source = accBmp;
@@ -2717,9 +2787,10 @@ namespace AntigravityChibiOverlay
                     _accImg.Height = accPx;
                     Canvas.SetLeft(_accImg, cxPx);
                     Canvas.SetTop(_accImg, cyPx);
+                    Panel.SetZIndex(_accImg, _accessory == "mecha-wing" ? 1 : 4);
                     _accRotate.Angle = tilt;
                     _accImg.Visibility = Visibility.Visible;
-                    _bubbleHost.Margin = new Thickness(0, 0, 0, 20);
+                    _bubbleHost.Margin = new Thickness(0, 0, 0, cyPx < 6 ? Math.Max(16.0, Math.Round(12.0 - cyPx)) : 8.0);
                 }
             }
 
@@ -2749,10 +2820,10 @@ namespace AntigravityChibiOverlay
             _lastRenderedBubbleKey = bubbleKey;
 
             BubbleThemeSpec bTheme;
-            if (!_bubbleThemes.TryGetValue(_bubbleTheme, out bTheme)) bTheme = _bubbleThemes["manga-classic"];
+            if (!_bubbleThemes.TryGetValue(_bubbleTheme, out bTheme)) bTheme = _bubbleThemes["cyber-frost"];
 
             _topPill.Background = new SolidColorBrush(bTheme.PillBg);
-            _topPill.BorderBrush = new SolidColorBrush(bTheme.Id == "cyber-frost" ? bTheme.Stroke : Colors.White);
+            _topPill.BorderBrush = Brushes.Transparent;
             _statusDot.Fill = new SolidColorBrush(dotColor);
             _statusLbl.Foreground = new SolidColorBrush(bTheme.PillFg);
             _statusLbl.Text = statusText;
@@ -2766,7 +2837,7 @@ namespace AntigravityChibiOverlay
             _bubbleHost.Visibility = vis ? Visibility.Visible : Visibility.Collapsed;
             if (vis)
             {
-                _bubbleContent.Measure(new Size(216, 360));
+                _bubbleContent.Measure(new Size(228, 360));
                 UpdateBubbleGeometry();
             }
             PositionInsideAntigravity();
@@ -2775,98 +2846,42 @@ namespace AntigravityChibiOverlay
         private void ApplyBubbleStyle(string style, BubbleThemeSpec th)
         {
             _currentBubbleStyle = style;
-            Color strokeCol = (style == "jagged" && th.Id == "cyber-frost") ? Color.FromRgb(251, 113, 133) : th.Stroke;
+            Color strokeCol = (style == "jagged") ? Color.FromRgb(244, 63, 94) : th.Stroke;
             var fillBrush = new SolidColorBrush(style == "burst" ? th.BurstFill : th.Fill);
             var strokeBrush = new SolidColorBrush(strokeCol);
 
-            if (style == "jagged")
-            {
-                _bubblePath.Fill = fillBrush;
-                _bubblePath.Stroke = strokeBrush;
-                _bubblePath.StrokeThickness = 3.0;
-                _bubblePath.StrokeLineJoin = PenLineJoin.Miter;
-                _bubbleShadowPath.Fill = new SolidColorBrush(Color.FromArgb(52, 17, 17, 17));
-                _thoughtDot1.Visibility = Visibility.Collapsed;
-                _thoughtDot2.Visibility = Visibility.Collapsed;
-                _bubbleContent.Margin = new Thickness(22, 23, 22, 28);
-                _msgLbl.FontFamily = new FontFamily("Segoe UI");
-                _msgLbl.FontWeight = FontWeights.ExtraBold;
-                _msgLbl.FontStyle = FontStyles.Normal;
-                _msgLbl.FontSize = 11.8;
-                _msgLbl.Foreground = new SolidColorBrush(th.Text);
-                _auraShadow.Color = Color.FromRgb(225, 29, 72);
-            }
-            else if (style == "thought")
-            {
-                _bubblePath.Fill = fillBrush;
-                _bubblePath.Stroke = strokeBrush;
-                _bubblePath.StrokeThickness = 2.2;
-                _bubblePath.StrokeLineJoin = PenLineJoin.Round;
-                _bubbleShadowPath.Fill = new SolidColorBrush(Color.FromArgb(30, 31, 41, 55));
-                _thoughtDot1.Fill = fillBrush;
-                _thoughtDot1.Stroke = strokeBrush;
-                _thoughtDot2.Fill = fillBrush;
-                _thoughtDot2.Stroke = strokeBrush;
-                _thoughtDot1.Visibility = Visibility.Visible;
-                _thoughtDot2.Visibility = Visibility.Visible;
-                _bubbleContent.Margin = new Thickness(20, 20, 20, 24);
-                _msgLbl.FontFamily = new FontFamily("Segoe UI");
-                _msgLbl.FontWeight = FontWeights.SemiBold;
-                _msgLbl.FontStyle = FontStyles.Italic;
-                _msgLbl.FontSize = 11.6;
-                _msgLbl.Foreground = new SolidColorBrush(th.Id == "cyber-frost" ? th.Text : Color.FromRgb(51, 65, 85));
-                _auraShadow.Color = Color.FromRgb(43, 29, 25);
-            }
-            else if (style == "burst")
-            {
-                _bubblePath.Fill = fillBrush;
-                _bubblePath.Stroke = strokeBrush;
-                _bubblePath.StrokeThickness = 2.8;
-                _bubblePath.StrokeLineJoin = PenLineJoin.Round;
-                _bubbleShadowPath.Fill = new SolidColorBrush(Color.FromArgb(44, 17, 17, 17));
-                _thoughtDot1.Visibility = Visibility.Collapsed;
-                _thoughtDot2.Visibility = Visibility.Collapsed;
-                _bubbleContent.Margin = new Thickness(22, 22, 22, 26);
-                _msgLbl.FontFamily = new FontFamily("Segoe UI");
-                _msgLbl.FontWeight = FontWeights.Bold;
-                _msgLbl.FontStyle = FontStyles.Normal;
-                _msgLbl.FontSize = 11.8;
-                _msgLbl.Foreground = new SolidColorBrush(th.Text);
-                _auraShadow.Color = Color.FromRgb(16, 185, 129);
-            }
-            else
-            {
-                _bubblePath.Fill = fillBrush;
-                _bubblePath.Stroke = strokeBrush;
-                _bubblePath.StrokeThickness = 2.8;
-                _bubblePath.StrokeLineJoin = PenLineJoin.Round;
-                _bubbleShadowPath.Fill = new SolidColorBrush(Color.FromArgb(42, 17, 17, 17));
-                _thoughtDot1.Visibility = Visibility.Collapsed;
-                _thoughtDot2.Visibility = Visibility.Collapsed;
-                _bubbleContent.Margin = new Thickness(24, 21, 24, 26);
-                _msgLbl.FontFamily = new FontFamily("Segoe UI");
-                _msgLbl.FontWeight = FontWeights.Bold;
-                _msgLbl.FontStyle = FontStyles.Normal;
-                _msgLbl.FontSize = 11.8;
-                _msgLbl.Foreground = new SolidColorBrush(th.Text);
-                _auraShadow.Color = Color.FromRgb(43, 29, 25);
-            }
+            _bubblePath.Fill = fillBrush;
+            _bubblePath.Stroke = strokeBrush;
+            _bubblePath.StrokeThickness = (style == "jagged") ? 2.1 : 1.7;
+            _bubblePath.StrokeLineJoin = PenLineJoin.Round;
+            _bubbleShadowPath.Fill = new SolidColorBrush(Color.FromArgb(56, 8, 15, 30));
+            _thoughtDot1.Visibility = Visibility.Collapsed;
+            _thoughtDot2.Visibility = Visibility.Collapsed;
+            _bubbleContent.Margin = new Thickness(11, 10, 11, 19);
+            _msgLbl.FontFamily = new FontFamily("Segoe UI");
+            _msgLbl.FontWeight = (style == "jagged" || style == "burst") ? FontWeights.SemiBold : FontWeights.Medium;
+            _msgLbl.FontStyle = FontStyles.Normal;
+            _msgLbl.FontSize = 11.4;
+            _msgLbl.Foreground = new SolidColorBrush(th.Text);
+
+            if (style == "jagged") _auraShadow.Color = Color.FromRgb(225, 29, 72);
+            else if (style == "burst") _auraShadow.Color = Color.FromRgb(16, 185, 129);
+            else _auraShadow.Color = Color.FromRgb(15, 23, 42);
         }
 
         private void UpdateBubbleGeometry()
         {
             double cw = _bubbleContent.ActualWidth > 10 ? _bubbleContent.ActualWidth : _bubbleContent.DesiredSize.Width;
             double ch = _bubbleContent.ActualHeight > 10 ? _bubbleContent.ActualHeight : _bubbleContent.DesiredSize.Height;
-            if (cw < 90) cw = 156;
-            if (ch < 22) ch = 36;
+            if (cw < 160) cw = 186;
+            if (ch < 38) ch = 54;
 
             double w = cw + _bubbleContent.Margin.Left + _bubbleContent.Margin.Right;
-            double bodyH = _bubbleContent.Margin.Top + ch + Math.Max(10, _bubbleContent.Margin.Bottom - 14);
-            double tailTipY = _bubbleContent.Margin.Top + ch + _bubbleContent.Margin.Bottom;
+            double bodyH = _bubbleContent.Margin.Top + ch + 10.0;
+            double tailTipY = bodyH + 9.0;
 
             Geometry geom;
             if (_currentBubbleStyle == "jagged") geom = BuildPolygonBubbleGeometry(w, bodyH, tailTipY);
-            else if (_currentBubbleStyle == "thought") geom = BuildThoughtBubbleGeometry(w, bodyH);
             else geom = BuildOvalBubbleGeometry(w, bodyH, tailTipY);
 
             geom.Freeze();
@@ -2876,29 +2891,39 @@ namespace AntigravityChibiOverlay
 
         private static Geometry BuildOvalBubbleGeometry(double w, double h, double tailTipY)
         {
-            double rx = Math.Min(46.0, w * 0.28);
+            double r = 13.0;
             double cx = w * 0.5;
-            double cy = h * 0.5;
-            var fig = new PathFigure { StartPoint = new Point(rx, 2.0), IsClosed = true, IsFilled = true };
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(cx, 0.0), new Point(w - rx, 2.0), true));
-            fig.Segments.Add(new BezierSegment(new Point(w - 4, 5), new Point(w - 1, h * 0.25), new Point(w - 1, cy), true));
-            fig.Segments.Add(new BezierSegment(new Point(w - 1, h * 0.75), new Point(w - 4, h - 5), new Point(w - rx, h - 2.0), true));
-            fig.Segments.Add(new LineSegment(new Point(cx + 8, h - 1.5), true));
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(cx, h + 6), new Point(cx - 8, tailTipY), true));
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(cx - 5, h + 3), new Point(cx - 10, h - 2.0), true));
-            fig.Segments.Add(new LineSegment(new Point(rx, h - 2.0), true));
-            fig.Segments.Add(new BezierSegment(new Point(4, h - 5), new Point(1, h * 0.75), new Point(1, cy), true));
-            fig.Segments.Add(new BezierSegment(new Point(1, h * 0.25), new Point(4, 5), new Point(rx, 2.0), true));
+            var fig = new PathFigure { StartPoint = new Point(r + 1.5, 1.5), IsClosed = true, IsFilled = true };
+            fig.Segments.Add(new LineSegment(new Point(w - r - 1.5, 1.5), true));
+            fig.Segments.Add(new ArcSegment(new Point(w - 1.5, r + 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            fig.Segments.Add(new LineSegment(new Point(w - 1.5, h - r - 1.5), true));
+            fig.Segments.Add(new ArcSegment(new Point(w - r - 1.5, h - 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            fig.Segments.Add(new LineSegment(new Point(cx + 7.5, h - 1.5), true));
+            fig.Segments.Add(new LineSegment(new Point(cx, tailTipY), true));
+            fig.Segments.Add(new LineSegment(new Point(cx - 7.5, h - 1.5), true));
+            fig.Segments.Add(new LineSegment(new Point(r + 1.5, h - 1.5), true));
+            fig.Segments.Add(new ArcSegment(new Point(1.5, h - r - 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            fig.Segments.Add(new LineSegment(new Point(1.5, r + 1.5), true));
+            fig.Segments.Add(new ArcSegment(new Point(r + 1.5, 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
             var pg = new PathGeometry(); pg.Figures.Add(fig); return pg;
         }
 
         private static Geometry BuildPolygonBubbleGeometry(double w, double h, double tailTipY)
         {
+            double c = 10.0;
             double cx = w * 0.5;
             Point[] pts = {
-                new Point(w * 0.26, 2), new Point(w * 0.78, 4), new Point(w - 3, h * 0.26), new Point(w - 1, h * 0.74),
-                new Point(w * 0.76, h - 2), new Point(cx + 8, h - 1), new Point(cx - 5, tailTipY), new Point(cx - 10, h - 2),
-                new Point(w * 0.16, h - 4), new Point(2, h * 0.66), new Point(6, h * 0.24)
+                new Point(c + 1.5, 1.5),
+                new Point(w - c - 1.5, 1.5),
+                new Point(w - 1.5, c + 1.5),
+                new Point(w - 1.5, h - c - 1.5),
+                new Point(w - c - 1.5, h - 1.5),
+                new Point(cx + 8.0, h - 1.5),
+                new Point(cx, tailTipY),
+                new Point(cx - 8.0, h - 1.5),
+                new Point(c + 1.5, h - 1.5),
+                new Point(1.5, h - c - 1.5),
+                new Point(1.5, c + 1.5)
             };
             var fig = new PathFigure { StartPoint = pts[0], IsClosed = true, IsFilled = true };
             for (int i = 1; i < pts.Length; i++) fig.Segments.Add(new LineSegment(pts[i], true));
@@ -2957,9 +2982,9 @@ namespace AntigravityChibiOverlay
             int cachePct = _live != null ? (int)Math.Round(_live.SessionCacheHitPct > 0 ? _live.SessionCacheHitPct : _live.TodayCacheHitPct) : 0;
             if (_live != null && _live.TodayCacheSavedVnd > 0 && (_clickCount % 3 != 0))
             {
-                return string.Format("Hí hí nhột quá! Nhờ cache {0}% mà hôm nay ví tiết kiệm được hẳn {1} đó!", cachePct, FormatCompactVnd(_live.TodayCacheSavedVnd));
+                return string.Format("Quá êm! Nhờ cache đạt {0}% mà hôm nay tiết kiệm được hẳn {1}.", cachePct, FormatCompactVnd(_live.TodayCacheSavedVnd));
             }
-            return string.Format("Hí hí! Hôm nay tiêu {0} ({1} lượt){2}!", todayCost, _live != null ? _live.TodaySteps : 0, qPhrase != null ? ", " + qPhrase : "");
+            return string.Format("Trực chiến mượt! Hôm nay tiêu {0} ({1} lượt){2}.", todayCost, _live != null ? _live.TodaySteps : 0, qPhrase != null ? ", " + qPhrase : "");
         }
 
         private string BuildShyQuip()
@@ -2968,10 +2993,10 @@ namespace AntigravityChibiOverlay
             int cachePct = _live != null ? (int)Math.Round(_live.SessionCacheHitPct > 0 ? _live.SessionCacheHitPct : _live.TodayCacheHitPct) : 0;
             if (ctxK > 0)
             {
-                return string.Format("Gãi đầu ngại ghê~ Mách nhỏ nè: phiên này đang giữ {0}K tok ngữ cảnh ({1}% cache) đó nha!", ctxK, cachePct);
+                return string.Format("Báo cáo nhỏ: phiên này đang giữ {0}K tok ngữ cảnh ({1}% cache).", ctxK, cachePct);
             }
             string qPhrase = BuildQuotaPhrase();
-            return string.Format("Ấy đừng chọc nữa ngại đỏ mặt rồi~ Nay mới {0}{1}!", FormatCompactVnd(_live != null ? _live.TodayCostVnd : 0), qPhrase != null ? ", " + qPhrase : "");
+            return string.Format("Đang tập trung canh quota nha! Hôm nay: {0}{1}.", FormatCompactVnd(_live != null ? _live.TodayCostVnd : 0), qPhrase != null ? ", " + qPhrase : "");
         }
 
         private string GetEffectiveName(BotProfile prof)
@@ -2988,7 +3013,7 @@ namespace AntigravityChibiOverlay
         {
             BotProfile prof = GetActiveProfile();
             string qPhrase = BuildQuotaPhrase();
-            return string.Format("Chọc liền 3 phát là {0} lắc mông trêu lại đó! Hôm nay: {1}{2}.",
+            return string.Format("Chọc liền 3 nhịp là {0} quẩy liền! Hôm nay: {1}{2}.",
                 GetEffectiveName(prof), FormatCompactVnd(_live != null ? _live.TodayCostVnd : 0), qPhrase != null ? " · " + qPhrase : "");
         }
 
@@ -3023,16 +3048,16 @@ namespace AntigravityChibiOverlay
             if (_clickPose != null && DateTime.UtcNow < _clickUntil)
             {
                 bubbleStyle = _clickPose == "butt" ? "oval" : "burst";
-                dotColor = _clickPose == "butt" ? prof.Accent : Color.FromRgb(244, 63, 94);
-                statusText = dispName + (_clickPose == "shy" ? " · Ngại ngùng" : (_clickPose == "butt" ? " · Lắc mông" : " · Khoái chí"));
+                dotColor = _clickPose == "butt" ? prof.Accent : Color.FromRgb(52, 211, 153);
+                statusText = dispName + (_clickPose == "shy" ? " · Ngượng" : (_clickPose == "butt" ? " · Quẩy nhịp" : " · Hào hứng"));
                 return _clickQuip ?? BuildHappyClickQuip();
             }
 
             if (pose == "shy")
             {
                 bubbleStyle = "burst";
-                dotColor = Color.FromRgb(244, 63, 94);
-                statusText = dispName + " · Ngại ngùng";
+                dotColor = Color.FromRgb(244, 114, 182);
+                statusText = dispName + " · Ngượng";
                 return BuildShyQuip();
             }
 
@@ -3041,7 +3066,7 @@ namespace AntigravityChibiOverlay
                 bubbleStyle = "oval";
                 dotColor = prof.Accent;
                 statusText = dispName + " · Giải lao";
-                return string.Format("Đứng canh lâu mỏi chân, lắc mông 1 nhịp! {0}: {1}{2}.", projHead, todayCost, qPhrase != null ? " · " + qPhrase : "");
+                return string.Format("Giãn cơ 1 nhịp giữa ca trực! {0}: {1}{2}.", projHead, todayCost, qPhrase != null ? " · " + qPhrase : "");
             }
 
             if (pose == "alert")
@@ -3123,8 +3148,8 @@ namespace AntigravityChibiOverlay
             {
                 bubbleStyle = "thought";
                 dotColor = Color.FromRgb(148, 163, 184);
-                statusText = dispName + " · Ngủ khò";
-                return string.Format("Tạm nghỉ... {0}: {1} ({2} lượt){3}... zzz", projHead, todayCost, todaySteps, qPhrase != null ? " · " + qPhrase : "");
+                statusText = dispName + " · Tạm nghỉ";
+                return string.Format("Chế độ chờ · {0}: {1} ({2} lượt){3}.", projHead, todayCost, todaySteps, qPhrase != null ? " · " + qPhrase : "");
             }
 
             if (pose == "happy")
@@ -3147,7 +3172,7 @@ namespace AntigravityChibiOverlay
             {
                 bubbleStyle = "oval";
                 dotColor = Color.FromRgb(56, 189, 248);
-                statusText = dispName + " · Chạy " + tool;
+                statusText = dispName + " · Thực thi";
                 string spendPart = sessSteps > 0 ? (" · phiên " + sessCost) : (" · nay " + todayCost);
                 return string.Format("AI đang chạy {0} (bước #{1} · {2}){3}!", tool, turnTools, model, spendPart);
             }

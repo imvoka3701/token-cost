@@ -562,7 +562,18 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 242;
+const OVERLAY_REV = 250;
+
+function isPidAlive(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
 
 function launchAntigravityOverlay(opts = {}) {
   if (process.platform !== 'win32') {
@@ -579,11 +590,30 @@ function launchAntigravityOverlay(opts = {}) {
     const cur = readJsonSafe(pp, { retries: 1 }).data || {};
     const nextPhase = {
       ...(typeof cur === 'object' ? cur : {}),
-      requiredOverlayRev: OVERLAY_REV
+      requiredOverlayRev: OVERLAY_REV,
+      pricingUpdatedAtMs: nowMs
     };
     if (force) nextPhase.wakeOverlayAtMs = nowMs;
     writeJsonAtomic(pp, nextPhase, { keepBackup: false });
   } catch {}
+
+  const aliveFp = resolveDataFile('overlay-alive.json');
+  const aliveDoc = readJsonSafe(aliveFp, { retries: 1 }).data;
+  const alivePid = Number(aliveDoc?.pid) || 0;
+  const aliveRev = Number(aliveDoc?.rev) || 0;
+  if (aliveRev === OVERLAY_REV && isPidAlive(alivePid)) {
+    return { launched: true, exePath: exe, alreadyRunning: true, pid: alivePid };
+  }
+
+  // Replace any outdated overlay revision still holding the single-instance mutex
+  if (aliveRev !== OVERLAY_REV) {
+    try {
+      execFileSync('taskkill', ['/IM', 'AntigravityChibiOverlay.exe', '/F'], { stdio: 'ignore' });
+      const waitBuf = new Int32Array(new SharedArrayBuffer(4));
+      Atomics.wait(waitBuf, 0, 0, 90);
+    } catch {}
+  }
+
   if (!force && (nowMs - _lastOverlaySpawnMs) < 3500) {
     return { launched: true, exePath: exe, throttled: true };
   }

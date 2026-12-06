@@ -242,7 +242,27 @@ const DEFAULT_APPEARANCE = {
 };
 
 const VALID_PET_SKINS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama'];
-const VALID_PET_ACCESSORIES = ['none', 'sprout', 'crown', 'halo', 'duck', 'beret', 'devil', 'wizard', 'ufo'];
+const VALID_PET_ACCESSORIES = [
+  'none',
+  'bit-drone',
+  'holo-hud',
+  'aether-ring',
+  'kitsune-flame',
+  'pixel-ghost',
+  'prism-crystal',
+  'mecha-wing',
+  'orbital-sat'
+];
+const LEGACY_PET_ACCESSORY_MAP = {
+  halo: 'aether-ring',
+  ufo: 'bit-drone',
+  crown: 'prism-crystal',
+  sprout: 'kitsune-flame',
+  duck: 'pixel-ghost',
+  beret: 'holo-hud',
+  devil: 'mecha-wing',
+  wizard: 'orbital-sat'
+};
 const VALID_PET_FX_STYLES = ['hearts', 'stars', 'bolts', 'sakura', 'coins'];
 const VALID_PET_BUBBLE_THEMES = ['manga-classic', 'cream-retro', 'sakura-blush', 'cyber-frost', 'mint-soda'];
 const VALID_PET_AURA_STYLES = ['soft', 'ring', 'prism', 'off'];
@@ -262,8 +282,11 @@ const DEFAULT_PET = {
   mode: 'panel', // 'panel' (inside Token Cost) | 'window' (across Antigravity window overlay)
   skin: 'shin-croc', // 'shin-croc' | 'shin-dino' | 'shin-shiro' | 'shin-pajama' | 'u-<id>'
   accessory: 'none',
-  fxStyle: 'hearts',
-  bubbleTheme: 'manga-classic',
+  accOffsetX: 0,
+  accOffsetY: 0,
+  accScale: 1.0,
+  fxStyle: 'bolts',
+  bubbleTheme: 'cyber-frost',
   auraStyle: 'soft',
   customName: '',
   customCatchphrase: '',
@@ -377,15 +400,26 @@ function sanitizeCleanText(val, maxLen) {
   return val.replace(/[\r\n\t<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
+function normalizePetAccessory(acc) {
+  if (typeof acc !== 'string') return 'none';
+  const k = acc.trim().toLowerCase();
+  if (VALID_PET_ACCESSORIES.includes(k)) return k;
+  if (LEGACY_PET_ACCESSORY_MAP[k]) return LEGACY_PET_ACCESSORY_MAP[k];
+  return 'none';
+}
+
 function sanitizePet(raw, prev) {
   const base = { ...DEFAULT_PET, ...(prev || {}) };
   delete base.petdexSlug;
   delete base.hasCustomSprite;
   base.skin = normalizePetSkin(base.skin);
   base.mode = base.mode === 'window' ? 'window' : 'panel';
-  if (!VALID_PET_ACCESSORIES.includes(base.accessory)) base.accessory = 'none';
-  if (!VALID_PET_FX_STYLES.includes(base.fxStyle)) base.fxStyle = 'hearts';
-  if (!VALID_PET_BUBBLE_THEMES.includes(base.bubbleTheme)) base.bubbleTheme = 'manga-classic';
+  base.accessory = normalizePetAccessory(base.accessory);
+  base.accOffsetX = Math.max(-0.5, Math.min(0.5, Math.round((Number(base.accOffsetX) || 0) * 1000) / 1000));
+  base.accOffsetY = Math.max(-0.4, Math.min(0.4, Math.round((Number(base.accOffsetY) || 0) * 1000) / 1000));
+  base.accScale = Math.max(0.6, Math.min(1.5, Math.round((Number(base.accScale) || 1) * 100) / 100));
+  if (!VALID_PET_FX_STYLES.includes(base.fxStyle)) base.fxStyle = 'bolts';
+  if (!VALID_PET_BUBBLE_THEMES.includes(base.bubbleTheme)) base.bubbleTheme = 'cyber-frost';
   if (!VALID_PET_AURA_STYLES.includes(base.auraStyle)) base.auraStyle = 'soft';
   base.customName = sanitizeCleanText(base.customName, 24);
   base.customCatchphrase = sanitizeCleanText(base.customCatchphrase, 80);
@@ -397,8 +431,16 @@ function sanitizePet(raw, prev) {
     base.skin = normalizePetSkin(raw.skin);
   }
   if (typeof raw.accessory === 'string') {
-    const acc = raw.accessory.trim().toLowerCase();
-    if (VALID_PET_ACCESSORIES.includes(acc)) base.accessory = acc;
+    base.accessory = normalizePetAccessory(raw.accessory);
+  }
+  if (raw.accOffsetX != null) {
+    base.accOffsetX = Math.max(-0.5, Math.min(0.5, Math.round((Number(raw.accOffsetX) || 0) * 1000) / 1000));
+  }
+  if (raw.accOffsetY != null) {
+    base.accOffsetY = Math.max(-0.4, Math.min(0.4, Math.round((Number(raw.accOffsetY) || 0) * 1000) / 1000));
+  }
+  if (raw.accScale != null) {
+    base.accScale = Math.max(0.6, Math.min(1.5, Math.round((Number(raw.accScale) || 1) * 100) / 100));
   }
   if (typeof raw.fxStyle === 'string') {
     const fx = raw.fxStyle.trim().toLowerCase();

@@ -128,14 +128,14 @@ function buildAntigravityOverlay() {
 
   const assetsSrc = path.join(ROOT, 'overlay', 'assets');
   if (fs.existsSync(assetsSrc)) {
-    copyDir(assetsSrc, path.join(distOvDir, 'assets'));
+    mirrorDir(assetsSrc, path.join(distOvDir, 'assets'));
   }
 
   // 1. Bundle directly inside `plugin/dist/overlay/` so the plugin folder is 100% self-contained on any Windows PC
   ensureDir(pluginOvDir);
   fs.copyFileSync(exeOut, path.join(pluginOvDir, 'AntigravityChibiOverlay.exe'));
   if (fs.existsSync(assetsSrc)) {
-    copyDir(assetsSrc, path.join(pluginOvDir, 'assets'));
+    mirrorDir(assetsSrc, path.join(pluginOvDir, 'assets'));
   }
 
   // 2. Sync to unified user plugin_data directory (`~/.gemini/plugin_data/token-cost/overlay/`)
@@ -146,7 +146,7 @@ function buildAntigravityOverlay() {
     console.log(`[build] Note: could not overwrite ${dataOvDir} (${err.code || err.message})`);
   }
   if (fs.existsSync(assetsSrc)) {
-    copyDir(assetsSrc, path.join(dataOvDir, 'assets'));
+    mirrorDir(assetsSrc, path.join(dataOvDir, 'assets'));
   }
 
   const sz = (fs.statSync(exeOut).size / 1024).toFixed(1);

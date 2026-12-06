@@ -156,54 +156,54 @@ export function getPetDialogue({
   // User direct click / poke triggers
   if (customTrigger === 'poke_butt') {
     const msg = loc === 'vi'
-      ? `Chọc liền 3 phát là ${char.name} lắc mông trêu lại đó! Hôm nay tiêu ${todayCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`
-      : `3 rapid pokes unlocked butt-wiggle! Today: ${todayCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}.`;
-    return { text: msg, bubbleStyle: 'oval', badgeText: `${char.name} · ${loc === 'vi' ? 'Lắc mông' : 'Wiggle'}` };
+      ? `Chọc liền 3 nhịp là ${char.name} quẩy liền! Hôm nay tiêu ${todayCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`
+      : `3 rapid pokes unlocked groove mode! Today: ${todayCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}.`;
+    return { text: msg, bubbleStyle: 'oval', badgeText: `${char.name} · ${loc === 'vi' ? 'Quẩy nhịp' : 'Groove'}` };
   }
 
   if (customTrigger === 'pat' || customTrigger === 'click_happy') {
     const hasSaved = (Number(live.todayCacheSavedVnd) || Number(live.todayCacheSavedUsd) || 0) > 0;
     const viLines = [
       hasSaved
-        ? `Hí hí nhột quá! Nhờ cache ${cachePct}% mà hôm nay ví tiết kiệm được hẳn ${todaySaved} đó!`
-        : `Hí hí! ${projLabelVi} mới tiêu ${todayCost} (${todaySteps} lượt)${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}!`,
+        ? `Quá êm! Nhờ cache đạt ${cachePct}% mà hôm nay tiết kiệm được hẳn ${todaySaved}.`
+        : `Sẵn sàng trực chiến! ${projLabelVi} mới tiêu ${todayCost} (${todaySteps} lượt)${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`,
       sessSteps > 0
-        ? `Được khen khoái ghê! Phiên này ${sessSteps} lượt (${sessCost})${ctxK > 0 ? `, ngữ cảnh ${ctxK}K tok` : ''}.`
-        : `${char.name} đang canh sát từng token cho bạn nè! Hôm nay: ${todayCost}.`
+        ? `Phiên này chạy ${sessSteps} lượt (${sessCost})${ctxK > 0 ? `, ngữ cảnh ${ctxK}K tok` : ''} — vẫn trong tầm kiểm soát!`
+        : `${char.name} đang theo sát từng token cho bạn. Hôm nay: ${todayCost}.`
     ];
     const enLines = [
       hasSaved
-        ? `Hehe! ${cachePct}% cache hit saved you ${todaySaved} today!`
-        : `Hehe! ${projLabelEn} spent ${todayCost} (${todaySteps} steps)${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}!`
+        ? `Nice! ${cachePct}% cache hit saved you ${todaySaved} today!`
+        : `All clear! ${projLabelEn} spent ${todayCost} (${todaySteps} steps)${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}!`
     ];
     return {
       text: pickLine(loc === 'vi' ? viLines : enLines, seed),
       bubbleStyle: 'burst',
-      badgeText: `${char.name} · ${loc === 'vi' ? 'Khoái chí' : 'Happy'}`
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Hào hứng' : 'Happy'}`
     };
   }
 
   if (customTrigger === 'click_shy' || pose === 'shy') {
     const viLines = [
-      `Ấy đừng chọc nữa ngại đỏ mặt rồi~ ${projLabelVi} tiêu ${todayCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}!`,
+      `Đừng chọc nữa ngại đó nha! ${projLabelVi} tiêu ${todayCost}${quotaPhraseVi ? `, ${quotaPhraseVi}` : ''}.`,
       ctxK > 0
-        ? `Gãi đầu ngại ghê~ Mách nhỏ nè: phiên này đang mở ${ctxK}K tok ngữ cảnh (${cachePct}% cache) đó nha!`
-        : `Ối giời ơi bấm nữa là trốn vô mũ luôn~ Hôm nay mới ${todayCost} thôi!`
+        ? `Báo cáo nhỏ: phiên này đang giữ ${ctxK}K tok ngữ cảnh (${cachePct}% cache).`
+        : `Đang tập trung canh quota mà cứ chọc hoài — hôm nay mới ${todayCost} thôi!`
     ];
     const enLines = [
-      `Stop poking, making me blush~ ${projLabelEn}: ${todayCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}!`
+      `Hey, focusing on telemetry here! ${projLabelEn}: ${todayCost}${quotaPhraseEn ? `, ${quotaPhraseEn}` : ''}.`
     ];
     return {
       text: pickLine(loc === 'vi' ? viLines : enLines, seed),
       bubbleStyle: 'burst',
-      badgeText: `${char.name} · ${loc === 'vi' ? 'Ngại ngùng' : 'Shy'}`
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Ngượng' : 'Bashful'}`
     };
   }
 
   if (pose === 'butt') {
     const text = loc === 'vi'
-      ? `Đứng canh lâu mỏi chân, lắc mông 1 nhịp! ${projLabelVi}: ${todayCost}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`
-      : `Quick stretch wiggle! ${projLabelEn}: ${todayCost}${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}.`;
+      ? `Giãn cơ 1 nhịp giữa ca trực! ${projLabelVi}: ${todayCost}${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`
+      : `Quick stretch break! ${projLabelEn}: ${todayCost}${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}.`;
     return { text, bubbleStyle: 'oval', badgeText: `${char.name} · ${loc === 'vi' ? 'Giải lao' : 'Stretch'}` };
   }
 
@@ -321,10 +321,10 @@ export function getPetDialogue({
   if (pose === 'sleep') {
     return {
       text: loc === 'vi'
-        ? `Tạm nghỉ... ${projLabelVi}: ${todayCost} (${todaySteps} lượt)${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}... zzz`
-        : `Resting... ${projLabelEn}: ${todayCost} (${todaySteps} steps)${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}... zzz`,
+        ? `Chế độ chờ · ${projLabelVi}: ${todayCost} (${todaySteps} lượt)${quotaPhraseVi ? ` · ${quotaPhraseVi}` : ''}.`
+        : `Standby · ${projLabelEn}: ${todayCost} (${todaySteps} steps)${quotaPhraseEn ? ` · ${quotaPhraseEn}` : ''}.`,
       bubbleStyle: 'thought',
-      badgeText: `${char.name} · ${loc === 'vi' ? 'Ngủ khò' : 'Sleep'}`
+      badgeText: `${char.name} · ${loc === 'vi' ? 'Tạm nghỉ' : 'Standby'}`
     };
   }
 

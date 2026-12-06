@@ -28,7 +28,7 @@ export function readFileAsDataUrl(file) {
   });
 }
 
-function removeUniformBackgroundBfs(imageData) {
+function removeUniformBackgroundBfs(imageData, tolerance = 42) {
   const { width: w, height: h, data } = imageData;
   if (w < 4 || h < 4) return;
 
@@ -39,7 +39,7 @@ function removeUniformBackgroundBfs(imageData) {
     ((h - 1) * w + (w - 1)) * 4
   ];
 
-  // If at least 2 corners are already transparent, keep original alpha intact!
+  // If at least 2 corners are already transparent, decontaminate existing bright matte edge only
   let transparentCorners = 0;
   const opaqueSamples = [];
   for (const idx of corners) {
@@ -51,7 +51,6 @@ function removeUniformBackgroundBfs(imageData) {
   }
   if (transparentCorners >= 2 || opaqueSamples.length === 0) return;
 
-  // Estimate background RGB from opaque corners
   let bgR = 0;
   let bgG = 0;
   let bgB = 0;
@@ -64,8 +63,13 @@ function removeUniformBackgroundBfs(imageData) {
   bgG = Math.round(bgG / opaqueSamples.length);
   bgB = Math.round(bgB / opaqueSamples.length);
 
-  const tolSq = 40 * 40;
-  const softSq = 58 * 58;
+  // Detect pure green-screen (#00FF00) so interior arm/leg loops are also keyed cleanly
+  const isGreenScreen = bgG > 175 && bgG - Math.max(bgR, bgB) > 95;
+  const tol = Math.max(12, Math.min(95, Number(tolerance) || 42));
+  const tolSq = tol * tol * 3;
+  const softDist = (tol + 22) * Math.sqrt(3);
+  const softSq = softDist * softDist;
+
   const visited = new Uint8Array(w * h);
   const queue = new Int32Array(w * h);
   let head = 0;
@@ -82,7 +86,8 @@ function removeUniformBackgroundBfs(imageData) {
     const i = y * w + x;
     if (visited[i]) return;
     const p4 = i * 4;
-    if (data[p4 + 3] < 24 || colorDistSq(p4) <= tolSq) {
+    const greenHit = isGreenScreen && data[p4 + 1] > 110 && (data[p4 + 1] - Math.max(data[p4], data[p4 + 2])) > 55;
+    if (data[p4 + 3] < 24 || greenHit || colorDistSq(p4) <= tolSq) {
       visited[i] = 1;
       queue[tail++] = i;
     }
@@ -96,10 +101,23 @@ function removeUniformBackgroundBfs(imageData) {
     trySeed(0, y);
     trySeed(w - 1, y);
   }
+  if (isGreenScreen) {
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const p4 = (y * w + x) * 4;
+        if (data[p4 + 1] > 140 && (data[p4 + 1] - Math.max(data[p4], data[p4 + 2])) > 75) {
+          trySeed(x, y);
+        }
+      }
+    }
+  }
 
   while (head < tail) {
     const cur = queue[head++];
     data[cur * 4 + 3] = 0;
+    data[cur * 4] = 0;
+    data[cur * 4 + 1] = 0;
+    data[cur * 4 + 2] = 0;
     const cx = cur % w;
     const cy = (cur - cx) / w;
 
@@ -109,18 +127,26 @@ function removeUniformBackgroundBfs(imageData) {
     if (cy + 1 < h) trySeed(cx, cy + 1);
   }
 
-  // 1px anti-aliased edge feathering along flood-fill boundary
+  // 2px anti-aliased edge feathering + un-premultiply RGB decontamination (kills white/green matte halos!)
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
       if (visited[i]) continue;
       const p4 = i * 4;
       if (data[p4 + 3] === 0) continue;
-      if (visited[i - 1] || visited[i + 1] || visited[i - w] || visited[i + w]) {
+      const nearBg =
+        visited[i - 1] || visited[i + 1] || visited[i - w] || visited[i + w] ||
+        visited[i - w - 1] || visited[i - w + 1] || visited[i + w - 1] || visited[i + w + 1];
+      if (nearBg) {
         const dSq = colorDistSq(p4);
         if (dSq < softSq) {
-          const ratio = Math.max(0.18, Math.min(1, Math.sqrt(dSq) / Math.sqrt(softSq)));
-          data[p4 + 3] = Math.round(data[p4 + 3] * ratio);
+          const aFrac = Math.max(0.16, Math.min(1, Math.sqrt(dSq) / softDist));
+          const invBg = 1 - aFrac;
+          // Unmix background color from semi-transparent edge RGB
+          data[p4] = Math.max(0, Math.min(255, Math.round((data[p4] - bgR * invBg) / aFrac)));
+          data[p4 + 1] = Math.max(0, Math.min(255, Math.round((data[p4 + 1] - bgG * invBg) / aFrac)));
+          data[p4 + 2] = Math.max(0, Math.min(255, Math.round((data[p4 + 2] - bgB * invBg) / aFrac)));
+          data[p4 + 3] = Math.round(data[p4 + 3] * aFrac);
         }
       }
     }
@@ -160,14 +186,14 @@ function measureCrownSocket(ctx, size = FRAME_SIZE) {
   ];
 }
 
-export function normalizeSourceCanvasToFrame(srcCanvas, { autoCutout = true } = {}) {
+export function normalizeSourceCanvasToFrame(srcCanvas, { autoCutout = true, tolerance = 42 } = {}) {
   const sw = srcCanvas.width;
   const sh = srcCanvas.height;
   const sctx = srcCanvas.getContext('2d', { willReadFrequently: true });
   const imgData = sctx.getImageData(0, 0, sw, sh);
 
   if (autoCutout) {
-    removeUniformBackgroundBfs(imgData);
+    removeUniformBackgroundBfs(imgData, tolerance);
     sctx.putImageData(imgData, 0, 0);
   }
 
@@ -218,7 +244,7 @@ export function normalizeSourceCanvasToFrame(srcCanvas, { autoCutout = true } = 
   };
 }
 
-export async function processUploadedPoseFile(file, { autoCutout = true } = {}) {
+export async function processUploadedPoseFile(file, { autoCutout = true, tolerance = 42 } = {}) {
   if (!file) throw new Error('Chưa chọn file ảnh.');
   const rawUrl = await readFileAsDataUrl(file);
   const img = await loadImageFromBlobOrUrl(rawUrl);
@@ -232,10 +258,10 @@ export async function processUploadedPoseFile(file, { autoCutout = true } = {}) 
   work.height = h;
   const wctx = work.getContext('2d', { willReadFrequently: true });
   wctx.drawImage(img, 0, 0, w, h);
-  return normalizeSourceCanvasToFrame(work, { autoCutout });
+  return normalizeSourceCanvasToFrame(work, { autoCutout, tolerance });
 }
 
-export async function sliceHorizontalStripFile(file, { autoCutout = true } = {}) {
+export async function sliceHorizontalStripFile(file, { autoCutout = true, tolerance = 42 } = {}) {
   if (!file) throw new Error('Chưa chọn ảnh Sprite Strip.');
   const rawUrl = await readFileAsDataUrl(file);
   const img = await loadImageFromBlobOrUrl(rawUrl);
@@ -266,7 +292,7 @@ export async function sliceHorizontalStripFile(file, { autoCutout = true } = {})
     const cctx = cell.getContext('2d', { willReadFrequently: true });
     cctx.drawImage(img, Math.round(i * cellW), 0, cw, ih, 0, 0, cw, ih);
     try {
-      results[pose] = normalizeSourceCanvasToFrame(cell, { autoCutout });
+      results[pose] = normalizeSourceCanvasToFrame(cell, { autoCutout, tolerance });
     } catch {
       // Skip empty frame cells
     }

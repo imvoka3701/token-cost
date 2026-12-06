@@ -102,100 +102,61 @@ function evaluateLocalDraftHint(text, modelId, lang) {
   };
 }
 
-function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
-  const w = Math.max(166, Math.round(wRaw || 220));
-  const h = Math.max(56, Math.round(hRaw || 76));
-  const tailY = h + 13;
+export function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
+  const w = Math.max(176, Math.round(wRaw || 226));
+  const h = Math.max(54, Math.round(hRaw || 72));
+  const tailH = 9;
+  const tailY = h + tailH;
   const cx = Math.round(w * 0.5);
-  const th = themeObj || PET_BUBBLE_THEME_MAP['manga-classic'];
+  const th = themeObj || PET_BUBBLE_THEME_MAP['cyber-frost'] || PET_BUBBLE_THEME_MAP['manga-classic'];
   const fillCol = style === 'burst' ? (th.burstFill || th.fill) : th.fill;
-  const strokeCol = style === 'jagged' && th.id === 'cyber-frost' ? '#FB7185' : th.stroke;
+  const strokeCol = style === 'jagged' ? '#F43F5E' : th.stroke;
+  const sw = style === 'jagged' ? 2.1 : 1.65;
 
   if (style === 'jagged') {
-    const pts = [
-      [Math.round(w * 0.26), 3],
-      [Math.round(w * 0.78), 5],
-      [w - 4, Math.round(h * 0.26)],
-      [w - 2, Math.round(h * 0.74)],
-      [Math.round(w * 0.76), h - 3],
-      [cx + 8, h - 2],
-      [cx - 5, tailY],
-      [cx - 10, h - 3],
-      [Math.round(w * 0.16), h - 5],
-      [3, Math.round(h * 0.66)],
-      [6, Math.round(h * 0.24)]
-    ];
-    const d = `M ${pts.map((p) => `${p[0]} ${p[1]}`).join(' L ')} Z`;
-    return `
-      <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 4}" width="${w}" height="${tailY + 4}" aria-hidden="true">
-        <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.5, 3.5)"/>
-        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.9" stroke-linejoin="miter" stroke-miterlimit="6"/>
-      </svg>
-    `;
-  }
-
-  if (style === 'thought') {
-    const r = Math.min(20, Math.round(h * 0.32));
+    // Chamfered tactical alert HUD callout (sharp octagonal corners, zero comic book spikes)
+    const c = 10;
     const d = [
-      `M ${r + 8} 4`,
-      `Q ${Math.round(w * 0.34)} -2 ${cx} 4`,
-      `Q ${Math.round(w * 0.68)} -2 ${w - r - 8} 4`,
-      `Q ${w - 2} 6 ${w - 4} ${Math.round(h * 0.5)}`,
-      `Q ${w - 2} ${h - 4} ${w - r - 8} ${h - 3}`,
-      `Q ${Math.round(w * 0.66)} ${h + 2} ${cx} ${h - 3}`,
-      `Q ${Math.round(w * 0.32)} ${h + 2} ${r + 8} ${h - 3}`,
-      `Q 2 ${h - 4} 4 ${Math.round(h * 0.5)}`,
-      `Q 2 6 ${r + 8} 4 Z`
-    ].join(' ');
-    return `
-      <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 6}" width="${w}" height="${tailY + 6}" aria-hidden="true">
-        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.3" stroke-linejoin="round"/>
-        <circle cx="${cx - 4}" cy="${h + 5}" r="4.5" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2"/>
-        <circle cx="${cx - 10}" cy="${h + 13}" r="2.8" fill="${fillCol}" stroke="${strokeCol}" stroke-width="1.8"/>
-      </svg>
-    `;
-  }
-
-  if (style === 'burst') {
-    const rx = Math.min(26, Math.round(w * 0.16));
-    const d = [
-      `M ${rx} 3`,
-      `Q ${cx} -1 ${w - rx} 3`,
-      `Q ${w - 2} 6 ${w - 3} ${Math.round(h * 0.5)}`,
-      `Q ${w - 2} ${h - 6} ${w - rx} ${h - 3}`,
-      `L ${cx + 9} ${h - 3}`,
-      `L ${cx - 4} ${tailY}`,
-      `L ${cx - 8} ${h - 3}`,
-      `L ${rx} ${h - 3}`,
-      `Q 2 ${h - 6} 3 ${Math.round(h * 0.5)}`,
-      `Q 2 6 ${rx} 3 Z`
+      `M ${c + 2} 2`,
+      `L ${w - c - 2} 2`,
+      `L ${w - 2} ${c + 2}`,
+      `L ${w - 2} ${h - c - 2}`,
+      `L ${w - c - 2} ${h - 2}`,
+      `L ${cx + 8} ${h - 2}`,
+      `L ${cx} ${tailY}`,
+      `L ${cx - 8} ${h - 2}`,
+      `L ${c + 2} ${h - 2}`,
+      `L 2 ${h - c - 2}`,
+      `L 2 ${c + 2} Z`
     ].join(' ');
     return `
       <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
-        <path d="${d}" fill="rgba(17,24,39,0.18)" transform="translate(2, 3)"/>
-        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.7" stroke-linejoin="round"/>
+        <path d="${d}" fill="rgba(15,23,42,0.28)" transform="translate(0, 3)"/>
+        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
       </svg>
     `;
   }
 
-  const rx = Math.min(46, Math.round(w * 0.28));
-  const cy = Math.round(h * 0.5);
+  // Sleek rounded-13px Developer HUD Callout with crisp geometric pointer tail
+  const r = 13;
   const d = [
-    `M ${rx} 2.5`,
-    `Q ${cx} 0.5 ${w - rx} 2.5`,
-    `C ${w - 4} 5 ${w - 2} ${Math.round(h * 0.25)} ${w - 2} ${cy}`,
-    `C ${w - 2} ${Math.round(h * 0.75)} ${w - 4} ${h - 5} ${w - rx} ${h - 2.5}`,
-    `L ${cx + 7} ${h - 2}`,
-    `Q ${cx} ${h + 6} ${cx - 8} ${tailY}`,
-    `Q ${cx - 5} ${h + 3} ${cx - 10} ${h - 2.5}`,
-    `L ${rx} ${h - 2.5}`,
-    `C 4 ${h - 5} 2 ${Math.round(h * 0.75)} 2 ${cy}`,
-    `C 2 ${Math.round(h * 0.25)} 4 5 ${rx} 2.5 Z`
+    `M ${r + 2} 2`,
+    `L ${w - r - 2} 2`,
+    `Q ${w - 2} 2 ${w - 2} ${r + 2}`,
+    `L ${w - 2} ${h - r - 2}`,
+    `Q ${w - 2} ${h - 2} ${w - r - 2} ${h - 2}`,
+    `L ${cx + 7.5} ${h - 2}`,
+    `L ${cx} ${tailY}`,
+    `L ${cx - 7.5} ${h - 2}`,
+    `L ${r + 2} ${h - 2}`,
+    `Q 2 ${h - 2} 2 ${h - r - 2}`,
+    `L 2 ${r + 2}`,
+    `Q 2 2 ${r + 2} 2 Z`
   ].join(' ');
   return `
     <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
-      <path d="${d}" fill="rgba(17,24,39,0.18)" transform="translate(2, 3)"/>
-      <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.8" stroke-linejoin="round"/>
+      <path d="${d}" fill="rgba(15,23,42,0.22)" transform="translate(0, 3)"/>
+      <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
     </svg>
   `;
 }
@@ -217,8 +178,11 @@ export function createPetCompanion({
     enabled: true,
     skin: DEFAULT_PET_ID,
     accessory: 'none',
-    fxStyle: 'hearts',
-    bubbleTheme: 'manga-classic',
+    accOffsetX: 0,
+    accOffsetY: 0,
+    accScale: 1.0,
+    fxStyle: 'bolts',
+    bubbleTheme: 'cyber-frost',
     auraStyle: 'soft',
     customName: '',
     customCatchphrase: '',
@@ -289,27 +253,26 @@ export function createPetCompanion({
   wrap.innerHTML = `
     <div class="pet-bubble" id="pet-bubble" data-bubble-style="oval">
       <div class="pet-bubble-bg" id="pet-bubble-bg"></div>
-      <div class="pet-bubble-pill" id="pet-bubble-pill">
-        <span class="pet-status-dot" id="pet-dot"></span>
-        <span class="pet-status-lbl" id="pet-status-lbl">Shin</span>
-        <span class="pet-cost-chip tabular" id="pet-cost-chip"></span>
-      </div>
       <div class="pet-bubble-inner">
+        <div class="pet-bubble-pill" id="pet-bubble-pill">
+          <span class="pet-status-dot" id="pet-dot"></span>
+          <span class="pet-status-lbl" id="pet-status-lbl">Shin</span>
+          <span class="pet-cost-chip tabular" id="pet-cost-chip"></span>
+        </div>
         <div class="pet-bubble-msg" id="pet-msg"></div>
       </div>
     </div>
     <div class="pet-avatar-shell" id="pet-avatar" title="Bấm để tương tác · Kéo để di chuyển">
       <div class="pet-aura" id="pet-aura" data-aura="soft"></div>
       <div class="pet-flip" id="pet-flip">
-        <div class="pet-sprite chibi-sheet" id="pet-sprite">
-          <img class="pet-acc-img hidden" id="pet-acc" alt="" draggable="false"/>
-        </div>
+        <div class="pet-sprite chibi-sheet" id="pet-sprite"></div>
+        <img class="pet-acc-img hidden" id="pet-acc" alt="" draggable="false"/>
       </div>
       <div class="pet-fx" id="pet-fx"></div>
     </div>
     <div class="pet-dock" id="pet-dock">
-      <button type="button" class="pet-mini-btn" id="pet-btn-bubble" title="Bật/tắt bong bóng thoại">${PET_ICONS.bubble}</button>
-      <button type="button" class="pet-mini-btn accent" id="pet-btn-overlay" title="Chạy khắp cửa sổ Antigravity (ẩn khi ra Desktop)">${PET_ICONS.popout}</button>
+      <button type="button" class="pet-mini-btn" id="pet-btn-bubble" title="Bật/tắt HUD thoại">${PET_ICONS.bubble}</button>
+      <button type="button" class="pet-mini-btn accent" id="pet-btn-overlay" title="Chạy khắp cửa sổ Antigravity">${PET_ICONS.popout}</button>
       <button type="button" class="pet-mini-btn" id="pet-btn-hide" title="Ẩn bot chibi">${PET_ICONS.close}</button>
     </div>
   `;
@@ -502,16 +465,19 @@ export function createPetCompanion({
     if (wrap.dataset.hasAcc !== (hasAcc ? '1' : '0')) {
       wrap.dataset.hasAcc = hasAcc ? '1' : '0';
     }
-    const accKey = `${botId}:${pose}:${px}:${accId}`;
+    const userOffX = Number(cfg.accOffsetX) || 0;
+    const userOffY = Number(cfg.accOffsetY) || 0;
+    const userAccScale = Math.max(0.6, Math.min(1.5, Number(cfg.accScale) || 1));
+    const accKey = `${botId}:${pose}:${px}:${accId}:${userOffX}:${userOffY}:${userAccScale}`;
     if (elAcc && accKey !== lastAccRenderKey) {
       lastAccRenderKey = accKey;
       if (!accMeta || accId === 'none' || !accImgUrl) {
         elAcc.classList.add('hidden');
       } else {
         const [sockX, sockY] = resolveCrownSocket(botId, pose);
-        const accPx = Math.max(22, Math.round(px * accMeta.sizeRatio));
-        const cxPx = Math.round((sockX + (accMeta.offsetXRatio || 0)) * px - accPx * 0.5);
-        const cyPx = Math.round((sockY + (accMeta.seatRatio || 0)) * px - accPx * 0.92);
+        const accPx = Math.max(22, Math.round(px * accMeta.sizeRatio * userAccScale));
+        const cxPx = Math.round((sockX + (accMeta.offsetXRatio || 0) + userOffX) * px - accPx * 0.5);
+        const cyPx = Math.round((sockY + (accMeta.seatRatio || 0) + userOffY) * px - accPx * 0.55);
         const tilt = POSE_TILT_DEG[pose] || 0;
         if (elAcc.getAttribute('src') !== accImgUrl) elAcc.setAttribute('src', accImgUrl);
         elAcc.style.width = `${accPx}px`;
@@ -520,7 +486,9 @@ export function createPetCompanion({
         elAcc.style.top = `${cyPx}px`;
         elAcc.style.setProperty('--acc-tilt', `${tilt}deg`);
         elAcc.classList.toggle('floating', (accMeta.floatAmp || 0) > 0);
+        elAcc.classList.toggle('behind', Boolean(accMeta.behind));
         elAcc.classList.remove('hidden');
+        if (elBubble) elBubble.style.marginBottom = cyPx < 4 ? `${Math.max(10, Math.round(8 - cyPx))}px` : '';
       }
     }
 
@@ -559,7 +527,7 @@ export function createPetCompanion({
     }
 
     const bStyle = dlg?.bubbleStyle || 'oval';
-    const bTheme = PET_BUBBLE_THEME_MAP[cfg.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
+    const bTheme = PET_BUBBLE_THEME_MAP[cfg.bubbleTheme] || PET_BUBBLE_THEME_MAP['cyber-frost'] || PET_BUBBLE_THEME_MAP['manga-classic'];
     const badgeText = dlg?.badgeText || (charOverride.name || charMeta.name);
     const costText = fmtCompactMoney(live.todayCostUsd, vndRate, currency);
     const msgText = dlg?.text || '';
@@ -581,14 +549,14 @@ export function createPetCompanion({
       elBubble.dataset.bubbleTheme = bTheme.id;
       if (elBubblePill) {
         elBubblePill.style.background = bTheme.pillBg;
-        elBubblePill.style.borderColor = bTheme.id === 'cyber-frost' ? '#38BDF8' : '#FFFFFF';
+        elBubblePill.style.borderColor = 'transparent';
       }
       elStatusLbl.style.color = bTheme.pillFg;
       elStatusLbl.textContent = badgeText;
       elCostChip.style.background = bTheme.chipBg;
       elCostChip.style.color = bTheme.chipFg;
       elCostChip.textContent = costText;
-      elMsg.style.color = bStyle === 'thought' && bTheme.id !== 'cyber-frost' ? '#334155' : bTheme.text;
+      elMsg.style.color = bTheme.text;
       elMsg.textContent = msgText;
       elBubble.classList.toggle('visible', showBub);
       wrap.querySelector('#pet-btn-bubble')?.classList.toggle('active', cfg.showBubble !== false);

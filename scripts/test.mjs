@@ -733,6 +733,7 @@ function testUiIntegrity() {
   const spritesSrc = fs.readFileSync(path.join(ROOT, 'ui', 'pet-sprites.js'), 'utf8');
   const accSrc = fs.readFileSync(path.join(ROOT, 'ui', 'pet-accessories.js'), 'utf8');
   const studioSrc = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-studio.js'), 'utf8');
+  const makerSrc = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-avatar-maker.js'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(ROOT, 'ui', 'styles.css'), 'utf8');
   const tplSrc = fs.readFileSync(path.join(ROOT, 'ui', 'template.html'), 'utf8');
   const pkgSrc = fs.readFileSync(path.join(ROOT, 'ide-extension', 'package.json'), 'utf8');
@@ -748,6 +749,7 @@ function testUiIntegrity() {
     ['ui/pet-roster.js', rosterSrc],
     ['ui/pet-accessories.js', accSrc.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, '')],
     ['ui/chibi-studio.js', studioSrc],
+    ['ui/chibi-avatar-maker.js', makerSrc],
     ['ui/styles.css', cssSrc],
     ['plugin/src/server.mjs', serverSrc],
     ['ide-extension/src/extension.js', extSrc],
@@ -760,14 +762,14 @@ function testUiIntegrity() {
   assert.ok(!/registerTool\(\s*'get_live_stamp'[\s\S]{0,500}launchAntigravityOverlay/.test(serverSrc), 'get_live_stamp must NEVER spawn AntigravityChibiOverlay.exe on 1.4s poll ticks');
   assert.ok(/\.pet-stage\.hidden\s*\{[\s\S]{0,120}display:\s*none\s*!important/.test(cssSrc), '.pet-stage.hidden must use display: none !important so hidden bubble never intercepts bottom-right clicks');
   assert.ok(!petSrc.includes('onOpenSettings()'), 'Speech bubble click must never hijack tab navigation to Settings');
-  assert.ok(!/<select\b/i.test(dashSrc) && !/<select\b/i.test(petSrc) && !/<select\b/i.test(rosterSrc), 'Zero native <select> tags');
+  assert.ok(!/<select\b/i.test(dashSrc) && !/<select\b/i.test(petSrc) && !/<select\b/i.test(rosterSrc) && !/<select\b/i.test(makerSrc), 'Zero native <select> tags');
 
   const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
-  assert.ok(!emojiRe.test(dashSrc) && !emojiRe.test(petSrc) && !emojiRe.test(rosterSrc) && !emojiRe.test(spritesSrc) && !emojiRe.test(accSrc) && !emojiRe.test(studioSrc) && !emojiRe.test(cssSrc), 'Zero emojis');
+  assert.ok(!emojiRe.test(dashSrc) && !emojiRe.test(petSrc) && !emojiRe.test(rosterSrc) && !emojiRe.test(spritesSrc) && !emojiRe.test(accSrc) && !emojiRe.test(studioSrc) && !emojiRe.test(makerSrc) && !emojiRe.test(cssSrc), 'Zero emojis');
 
   const spritesNonBase64 = spritesSrc.replace(/data:image\/webp;base64,[A-Za-z0-9+/=]+/g, '');
   const nyxRe = /nyx/i;
-  assert.ok(!nyxRe.test(dashSrc) && !nyxRe.test(petSrc) && !nyxRe.test(rosterSrc) && !nyxRe.test(cssSrc) && !nyxRe.test(pkgSrc) && !nyxRe.test(spritesNonBase64), 'Zero nyx references');
+  assert.ok(!nyxRe.test(dashSrc) && !nyxRe.test(petSrc) && !nyxRe.test(rosterSrc) && !nyxRe.test(makerSrc) && !nyxRe.test(cssSrc) && !nyxRe.test(pkgSrc) && !nyxRe.test(spritesNonBase64), 'Zero nyx references');
 
   const ovPath = path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs');
   const ovSrc = fs.readFileSync(ovPath, 'utf8');
@@ -802,46 +804,66 @@ function testUiIntegrity() {
     assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'AntigravityChibiOverlay.exe')), 'Self-contained plugin/dist/overlay/AntigravityChibiOverlay.exe missing');
     assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'roster.json')), 'Self-contained plugin/dist/overlay/assets/roster.json missing');
     assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'sockets.json')), 'Self-contained plugin/dist/overlay/assets/sockets.json missing');
-    for (const accId of ['sprout', 'crown', 'halo', 'duck', 'beret', 'devil', 'wizard', 'ufo']) {
-      assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'accessories', `${accId}.png`)), `Bundled overlay accessory ${accId}.png missing`);
+    for (const accId of ['bit-drone', 'holo-hud', 'aether-ring', 'kitsune-flame', 'pixel-ghost', 'prism-crystal', 'mecha-wing', 'orbital-sat']) {
+      assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'accessories', `${accId}.png`)), `Bundled overlay companion module ${accId}.png missing`);
+    }
+    for (const oldToy of ['duck', 'sprout', 'crown', 'wizard']) {
+      assert.ok(!fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'accessories', `${oldToy}.png`)), `Legacy toy accessory ${oldToy}.png must be purged from plugin/dist/overlay`);
     }
   }
 
-  console.log('[PASS] UI & Overlay v2 integrity tests (self-contained plugin/dist/overlay + 8 cel-shaded accessories verified)');
+  console.log('[PASS] UI & Overlay v2.5 integrity tests (self-contained plugin/dist/overlay + 8 pure-RGBA companion modules verified)');
 }
 
 async function testChibiAtelier() {
   const accMod = await import(pathToFileURL(path.join(ROOT, 'ui', 'pet-accessories.js')).href);
-  assert.strictEqual(accMod.PET_ACCESSORIES.length, 9, 'Expected none + 8 cel-shaded accessories');
-  assert.strictEqual(accMod.PET_BUBBLE_THEMES.length, 5, 'Expected 5 manga bubble themes');
+  const makerMod = await import(pathToFileURL(path.join(ROOT, 'ui', 'chibi-avatar-maker.js')).href);
+  assert.strictEqual(accMod.PET_ACCESSORIES.length, 9, 'Expected none + 8 orbital companion modules');
+  assert.strictEqual(accMod.PET_BUBBLE_THEMES.length, 5, 'Expected 5 HUD bubble themes');
   assert.strictEqual(accMod.PET_FX_STYLES.length, 5, 'Expected 5 vector FX trails');
   assert.strictEqual(accMod.PET_AURA_STYLES.length, 4, 'Expected 4 ground aura styles');
+  assert.strictEqual(makerMod.AVATAR_ARCHETYPES.length, 4, 'Expected 4 modular avatar archetypes');
+  assert.strictEqual(makerMod.AVATAR_HEAD_STYLES.length, 5, 'Expected 5 modular head styles');
+  assert.strictEqual(makerMod.AVATAR_EYE_STYLES.length, 5, 'Expected 5 modular eye/visor styles');
+  assert.strictEqual(makerMod.AVATAR_GEAR_PROPS.length, 5, 'Expected 5 modular signature props');
+  assert.strictEqual(makerMod.AVATAR_COLOR_PRESETS.length, 6, 'Expected 6 designer color palettes');
   for (const botId of ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama']) {
     assert.ok(accMod.BOT_CROWN_SOCKETS[botId]?.idle?.length === 2, `Missing measured socket for ${botId}`);
   }
 
-  // Wardrobe & custom u-* skin sanitization
+  // Wardrobe, rigging offsets, legacy accessory migration & custom u-* skin sanitization
   const san = core.sanitizePet({
     skin: 'u-meo-dev',
-    accessory: 'wizard',
+    accessory: 'bit-drone',
+    accOffsetX: -0.12,
+    accOffsetY: 0.08,
+    accScale: 1.25,
     fxStyle: 'sakura',
     bubbleTheme: 'cyber-frost',
     auraStyle: 'prism',
-    customName: 'Mèo Dev',
+    customName: 'Zero-Day',
     customCatchphrase: 'Giữ chặt từng đồng quota!'
   });
   assert.strictEqual(san.skin, 'u-meo-dev');
-  assert.strictEqual(san.accessory, 'wizard');
+  assert.strictEqual(san.accessory, 'bit-drone');
+  assert.strictEqual(san.accOffsetX, -0.12);
+  assert.strictEqual(san.accOffsetY, 0.08);
+  assert.strictEqual(san.accScale, 1.25);
   assert.strictEqual(san.fxStyle, 'sakura');
   assert.strictEqual(san.bubbleTheme, 'cyber-frost');
   assert.strictEqual(san.auraStyle, 'prism');
-  assert.strictEqual(san.customName, 'Mèo Dev');
+  assert.strictEqual(san.customName, 'Zero-Day');
   assert.strictEqual(san.customCatchphrase, 'Giữ chặt từng đồng quota!');
+
+  const legacyMigrated = core.sanitizePet({ accessory: 'halo' });
+  assert.strictEqual(legacyMigrated.accessory, 'aether-ring', 'Legacy halo accessory must migrate cleanly to aether-ring');
+  assert.strictEqual(core.sanitizePet({ accessory: 'ufo' }).accessory, 'bit-drone');
+  assert.strictEqual(core.sanitizePet({ accessory: 'crown' }).accessory, 'prism-crystal');
 
   // Custom Chibi disk lifecycle + 12-pose overlay PNG materialization + .chibipack export
   const tmpGem = fs.mkdtempSync(path.join(os.tmpdir(), 'token-cost-atelier-'));
   try {
-    const samplePngB64 = fs.readFileSync(path.join(ROOT, 'overlay', 'assets', 'accessories', 'duck.png')).toString('base64');
+    const samplePngB64 = fs.readFileSync(path.join(ROOT, 'overlay', 'assets', 'accessories', 'bit-drone.png')).toString('base64');
     const sampleDataUrl = `data:image/png;base64,${samplePngB64}`;
     const saved = core.saveCustomChibi(
       {
@@ -1166,21 +1188,26 @@ async function testMcpServer() {
       arguments: {
         settings: {
           pet: {
-            accessory: 'crown',
+            accessory: 'bit-drone',
+            accOffsetX: -0.05,
+            accOffsetY: 0.04,
+            accScale: 1.15,
             bubbleTheme: 'cyber-frost',
-            fxStyle: 'sakura',
+            fxStyle: 'bolts',
             auraStyle: 'prism',
-            customName: 'Shin Vương Miện',
+            customName: 'Shin Drone MK-II',
             customCatchphrase: 'Canh chuẩn từng % quota!'
           }
         }
       }
     });
-    assert.strictEqual(updWardrobe.structuredContent.settings.pet.accessory, 'crown');
+    assert.strictEqual(updWardrobe.structuredContent.settings.pet.accessory, 'bit-drone');
+    assert.strictEqual(updWardrobe.structuredContent.settings.pet.accOffsetX, -0.05);
+    assert.strictEqual(updWardrobe.structuredContent.settings.pet.accScale, 1.15);
     assert.strictEqual(updWardrobe.structuredContent.settings.pet.bubbleTheme, 'cyber-frost');
-    assert.strictEqual(updWardrobe.structuredContent.settings.pet.customName, 'Shin Vương Miện');
+    assert.strictEqual(updWardrobe.structuredContent.settings.pet.customName, 'Shin Drone MK-II');
 
-    const samplePng = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'overlay', 'assets', 'accessories', 'sprout.png')).toString('base64');
+    const samplePng = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'overlay', 'assets', 'accessories', 'holo-hud.png')).toString('base64');
     const saveChibiRpc = await rpc('tools/call', {
       name: 'save_custom_chibi',
       arguments: {
