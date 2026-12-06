@@ -6,7 +6,7 @@
 
 **Bảo vệ chủ động từng % quota gói Plus · Pro · Ultra ngay từ đầu phiên, bắt tận gốc các điểm đứt gãy KV Cache và đo chính xác từng đồng token ngay lúc đang code.**
 
-[![Version](https://img.shields.io/badge/version-v2.2.0-3B82F6?style=flat-square)](https://github.com/imvoka3701/token-cost/releases)
+[![Version](https://img.shields.io/badge/version-v2.3.0-3B82F6?style=flat-square)](https://github.com/imvoka3701/token-cost/releases)
 [![Platform](https://img.shields.io/badge/Antigravity-App%20%C2%B7%20IDE%20%C2%B7%20CLI-7C3AED?style=flat-square)](https://antigravity.google)
 [![Protocol](https://img.shields.io/badge/MCP%20App-ext--apps%20v1-10B981?style=flat-square)](https://modelcontextprotocol.io)
 [![Zero Cloud](https://img.shields.io/badge/telemetry-100%25%20local-F59E0B?style=flat-square)](#kiến-trúc--điểm-nhấn-kỹ-thuật)
@@ -115,12 +115,12 @@ flowchart LR
 
 Tải 2 gói cài đặt tại mục [**Releases**](https://github.com/imvoka3701/token-cost/releases):
 
-- **Cho Antigravity App:** giải nén `token-cost-plugin-2.2.0.zip` vào thư mục:
+- **Cho Antigravity App:** giải nén `token-cost-plugin-2.3.0.zip` vào thư mục:
   - **Windows:** `%USERPROFILE%\.gemini\config\plugins\token-cost`
   - **macOS / Linux:** `~/.gemini/config/plugins/token-cost`
-- **Cho Antigravity IDE / VS Code:** mở Command Palette -> `Extensions: Install from VSIX...` và chọn file `antigravity-token-cost-2.2.0.vsix` (hoặc cài qua dòng lệnh):
+- **Cho Antigravity IDE / VS Code:** mở Command Palette -> `Extensions: Install from VSIX...` và chọn file `antigravity-token-cost-2.3.0.vsix` (hoặc cài qua dòng lệnh):
   ```bash
-  antigravity --install-extension antigravity-token-cost-2.2.0.vsix --force
+  antigravity --install-extension antigravity-token-cost-2.3.0.vsix --force
   ```
 
 ### Cách 2: Tự build và đồng bộ trực tiếp từ mã nguồn

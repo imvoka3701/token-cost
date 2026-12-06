@@ -931,11 +931,27 @@ function testHook() {
     ph = JSON.parse(fs.readFileSync(phasePath, 'utf8'));
     assert.strictEqual(ph.previewPose, 'shy');
 
+    // Verify 1:1 SessionStart/PreInvocation live.json context binding + notifyOverlayTyping + overlay-intent quotaGuardMode
+    const liveAfterStart = JSON.parse(fs.readFileSync(core.getLiveStatePath(), 'utf8'));
+    assert.strictEqual(liveAfterStart.activeConversationId, convId, 'live.json must bind activeConversationId immediately on PreInvocation/SessionStart');
+
     // User-canceled turn settles cleanly to idle (not happy)
     runHook({ hookEventName: 'Stop', terminationReason: 'USER_CANCELED', conversationId: convId });
     ph = JSON.parse(fs.readFileSync(phasePath, 'utf8'));
     assert.strictEqual(ph.phase, 'idle');
     assert.strictEqual(ph.turnActive, false);
+
+    const typRes = core.notifyOverlayTyping({ text: 'Sửa toàn bộ dự án giúp mình ngay bây giờ', modelId: 'gemini-4-carbon', lang: 'vi' });
+    assert.strictEqual(typRes.ok, true, 'notifyOverlayTyping must sync draft warning into phase.json when idle');
+    ph = JSON.parse(fs.readFileSync(phasePath, 'utf8'));
+    assert.strictEqual(ph.typingDraft?.bubbleKind, 'jagged');
+
+    // Verify overlay-intent.json 2-way sync of quotaGuardMode -> pricing.json
+    fs.writeFileSync(core.getOverlayIntentPath(), JSON.stringify({ skin: 'shin-pajama', quotaGuardMode: 'strict' }), 'utf8');
+    const syncedCfg = core.loadPricingConfig();
+    assert.strictEqual(syncedCfg.settings.pet.skin, 'shin-pajama');
+    assert.strictEqual(syncedCfg.settings.quotaGuard.mode, 'strict', 'overlay-intent.json must sync quotaGuardMode 1:1 into pricing.json');
+
     assert.ok(fs.existsSync(core.getLiveStatePath()), 'Live state file should exist in plugin_data after hook run');
   } finally {
     if (prevEnvPhase === undefined) delete process.env.TOKEN_COST_PHASE_PATH;
@@ -1002,7 +1018,7 @@ async function testMcpServer() {
 
     const tools = await rpc('tools/list');
     const names = tools.tools.map((t) => t.name);
-    for (const req of ['open_dashboard', 'get_usage_summary', 'get_conversation_cost', 'calculate_cost', 'get_model_pricing', 'update_pricing', 'get_quota_status', 'calibrate_quota', 'optimize_prompt', 'get_live_stamp', 'get_wallpaper', 'save_wallpaper', 'control_ag_overlay']) {
+    for (const req of ['open_dashboard', 'get_usage_summary', 'get_conversation_cost', 'calculate_cost', 'get_model_pricing', 'update_pricing', 'get_quota_status', 'calibrate_quota', 'optimize_prompt', 'get_live_stamp', 'notify_typing', 'get_wallpaper', 'save_wallpaper', 'control_ag_overlay']) {
       assert.ok(names.includes(req), `Missing MCP tool ${req}`);
     }
     for (const retired of ['browse_petdex', 'get_pet_sprite', 'save_pet_sprite']) {

@@ -522,6 +522,12 @@ function consumeOverlayIntentIfPresent(fp, currentRaw) {
     const base = currentRaw && typeof currentRaw === 'object' ? { ...currentRaw } : { settings: {} };
     base.settings = { ...(base.settings || {}) };
     base.settings.pet = sanitizePet(intentDoc, base.settings.pet);
+    if (typeof intentDoc.quotaGuardMode === 'string') {
+      base.settings.quotaGuard = sanitizeQuotaGuard(
+        { mode: intentDoc.quotaGuardMode },
+        base.settings.quotaGuard
+      );
+    }
     base.updatedAtMs = Date.now();
     writeJsonAtomic(fp, base, { keepBackup: true });
     return base;

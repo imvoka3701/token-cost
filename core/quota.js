@@ -6,6 +6,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const {
   getGeminiRoot,
+  getPluginDataDir,
   resolveDataFile,
   readJsonSafe,
   writeJsonAtomic
@@ -570,10 +571,50 @@ function getEffectiveCalibrations(planId, quotaState) {
   };
 }
 
+let _memQuotaRollup = { path: '', mtimeMs: 0, doc: null };
+
+function getQuotaRollupPath(geminiHome) {
+  if (geminiHome) return path.join(getPluginDataDir(geminiHome), 'quota-rollup-v2.json');
+  return resolveDataFile('quota-rollup-v2.json');
+}
+
+function loadQuotaRollupCache(geminiHome) {
+  const fp = getQuotaRollupPath(geminiHome);
+  try {
+    if (fs.existsSync(fp)) {
+      const st = fs.statSync(fp);
+      if (_memQuotaRollup.path === fp && _memQuotaRollup.doc && _memQuotaRollup.mtimeMs === st.mtimeMs) {
+        return { fp, doc: _memQuotaRollup.doc };
+      }
+      const parsed = readJsonSafe(fp, { retries: 2 }).data;
+      if (parsed && parsed.v === 2 && parsed.entries && typeof parsed.entries === 'object') {
+        _memQuotaRollup = { path: fp, mtimeMs: st.mtimeMs, doc: parsed };
+        return { fp, doc: parsed };
+      }
+    }
+  } catch {}
+  return { fp, doc: { v: 2, entries: {} } };
+}
+
+function saveQuotaRollupCache(fp, doc, nowMs) {
+  try {
+    const pruneBefore = nowMs - 8 * 86_400_000;
+    for (const [k, v] of Object.entries(doc.entries)) {
+      if (!v || (Number(v.mtimeMs) || 0) < pruneBefore) {
+        delete doc.entries[k];
+      }
+    }
+    writeJsonAtomic(fp, doc, { keepBackup: false });
+    const st = fs.statSync(fp);
+    _memQuotaRollup = { path: fp, mtimeMs: st.mtimeMs, doc };
+  } catch {}
+}
+
 function getQuotaStatus({
   plan = null,
   nowMs = Date.now(),
   summary30d = null,
+  skipProjectBudgets = false,
   geminiHome = null,
   configPath = null,
   quotaStatePath = null
@@ -666,13 +707,43 @@ function getQuotaStatus({
     heavyShortWasteUsd: 0
   };
 
+  const { fp: rollupFp, doc: rollupDoc } = loadQuotaRollupCache(geminiHome);
+  let rollupDirty = false;
+
   for (const meta of files) {
     if (meta.mtimeMs < cutoff7d - 60_000) continue;
-    const raw = parseTranscriptRaw(meta);
-    if (!raw || !raw.hasExactTokens || raw.steps.length === 0) continue;
 
-    if (Array.isArray(raw.quotaEvents)) {
-      for (const ev of raw.quotaEvents) {
+    let cached = rollupDoc.entries[meta.transcriptPath];
+    if (!cached || cached.mtimeMs !== meta.mtimeMs || cached.size !== meta.size || !Array.isArray(cached.steps)) {
+      const raw = parseTranscriptRaw(meta);
+      cached = {
+        mtimeMs: meta.mtimeMs,
+        size: meta.size,
+        hasExactTokens: Boolean(raw && raw.hasExactTokens && raw.steps.length > 0),
+        conversationId: raw?.conversationId || meta.conversationId,
+        title: raw?.title || '',
+        updatedAt: raw?.updatedAt || null,
+        isSubagent: Boolean(raw?.isSubagent),
+        quotaEvents: Array.isArray(raw?.quotaEvents) ? raw.quotaEvents : [],
+        steps: (raw && raw.hasExactTokens ? raw.steps : []).map((s) => [
+          s.createdAt ? Date.parse(s.createdAt) : Math.round(meta.mtimeMs),
+          s.model || 'unknown',
+          s.type === 'CHECKPOINT' ? 1 : 0,
+          Number(s.inputTokens) || 0,
+          Number(s.cacheReadTokens) || 0,
+          Number(s.outputTokens) || 0,
+          Number(s.toolCallCount) || 0,
+          s.imageReadCall ? 1 : 0
+        ])
+      };
+      rollupDoc.entries[meta.transcriptPath] = cached;
+      rollupDirty = true;
+    }
+
+    if (!cached.hasExactTokens || cached.steps.length === 0) continue;
+
+    if (Array.isArray(cached.quotaEvents)) {
+      for (const ev of cached.quotaEvents) {
         const evMs = ev.createdAt ? Date.parse(ev.createdAt) : 0;
         if (evMs >= cutoff7d) detectedLimitEvents.push(ev);
       }
@@ -685,15 +756,24 @@ function getQuotaStatus({
     let prevPlannerTsMs = null;
     let prevPlannerModel = null;
 
-    for (const s of raw.steps) {
-      const tsMs = s.createdAt ? Date.parse(s.createdAt) : meta.mtimeMs;
+    for (let idx = 0; idx < cached.steps.length; idx++) {
+      const tup = cached.steps[idx];
+      const tsMs = tup[0];
       if (!Number.isFinite(tsMs) || tsMs < cutoff7d || tsMs > nowMs + 60_000) continue;
 
+      const sModel = tup[1];
+      const isCheckpoint = tup[2] === 1;
+      const sIn = tup[3];
+      const sCache = tup[4];
+      const sOut = tup[5];
+      const tcCount = tup[6];
+      const sImgRead = tup[7] === 1;
+
       const c = calculateStepCost({
-        model: s.model,
-        inputTokens: s.inputTokens,
-        cacheReadTokens: s.cacheReadTokens,
-        outputTokens: s.outputTokens,
+        model: sModel,
+        inputTokens: sIn,
+        cacheReadTokens: sCache,
+        outputTokens: sOut,
         catalog
       });
 
@@ -702,10 +782,8 @@ function getQuotaStatus({
 
       const isHeavy = HEAVY_MODELS.has(c.canonicalId);
       const isHighCtx = c.totalContextTokens >= 300_000;
-      const isCheckpoint = s.type === 'CHECKPOINT';
 
       if (!isCheckpoint) {
-        const tcCount = Number(s.toolCallCount) || 0;
         forensicsAcc.plannerTurns += 1;
         forensicsAcc.totalToolCalls += tcCount;
         if (tcCount === 1) forensicsAcc.singleToolTurns += 1;
@@ -732,13 +810,13 @@ function getQuotaStatus({
 
         if (c.totalContextTokens >= compactThresholdTokens) {
           forensicsAcc.overCompactSteps += 1;
-          forensicsAcc.overCompactSessions.add(raw.conversationId);
+          forensicsAcc.overCompactSessions.add(cached.conversationId);
           const extraCtx = c.totalContextTokens - compactThresholdTokens;
           const cacheRate = c.pricing?.cacheReadPer1M || 0.25;
           forensicsAcc.overCompactTaxUsd += (extraCtx / 1_000_000) * cacheRate;
         }
 
-        if (s.imageReadCall && c.totalContextTokens >= 150_000) {
+        if (sImgRead && c.totalContextTokens >= 150_000) {
           forensicsAcc.multimodalHighCtxCount += 1;
         }
 
@@ -746,9 +824,9 @@ function getQuotaStatus({
           forensicsAcc.heavyShortTurns += 1;
           const hydro = calculateStepCost({
             model: 'gemini-4-hydrogen',
-            inputTokens: s.inputTokens,
-            cacheReadTokens: s.cacheReadTokens,
-            outputTokens: s.outputTokens,
+            inputTokens: sIn,
+            cacheReadTokens: sCache,
+            outputTokens: sOut,
             catalog
           });
           forensicsAcc.heavyShortWasteUsd += Math.max(0, c.totalCostUsd - hydro.totalCostUsd);
@@ -758,7 +836,6 @@ function getQuotaStatus({
         prevPlannerTsMs = tsMs;
         prevPlannerModel = c.canonicalId;
       } else {
-        // After compaction checkpoint, reset expected prefix baseline to compacted context
         prevPlannerCtx = c.totalContextTokens;
         prevPlannerTsMs = tsMs;
       }
@@ -769,11 +846,11 @@ function getQuotaStatus({
       w7d.outputTokens += c.outputTokens;
       w7d.totalTokens += c.totalTokens;
       w7d.steps += 1;
-      w7d.sessions.add(raw.conversationId);
-      if (raw.isSubagent) {
+      w7d.sessions.add(cached.conversationId);
+      if (cached.isSubagent) {
         w7d.subagentCostUsd += c.totalCostUsd;
         w7d.subagentSteps += 1;
-        w7d.subagentSessions.add(raw.conversationId);
+        w7d.subagentSessions.add(cached.conversationId);
         if (!sessionFirstStepSeen) {
           w7d.subagentColdStartInputTokens += c.inputTokens;
         }
@@ -791,11 +868,11 @@ function getQuotaStatus({
         w5h.outputTokens += c.outputTokens;
         w5h.totalTokens += c.totalTokens;
         w5h.steps += 1;
-        w5h.sessions.add(raw.conversationId);
-        if (raw.isSubagent) {
+        w5h.sessions.add(cached.conversationId);
+        if (cached.isSubagent) {
           w5h.subagentCostUsd += c.totalCostUsd;
           w5h.subagentSteps += 1;
-          w5h.subagentSessions.add(raw.conversationId);
+          w5h.subagentSessions.add(cached.conversationId);
         }
         if (isHeavy) w5h.heavyModelCostUsd += c.totalCostUsd;
         if (isHighCtx) w5h.highContextSteps += 1;
@@ -811,15 +888,19 @@ function getQuotaStatus({
       }
     }
 
-    if (!latestActiveSession && !raw.isSubagent) {
+    if (!latestActiveSession && !cached.isSubagent) {
       latestActiveSession = {
-        conversationId: raw.conversationId,
-        title: raw.title,
+        conversationId: cached.conversationId,
+        title: cached.title,
         peakContextTokens: sessionPeakCtx,
         modelId: sessionLastModel || 'gemini-4-neon',
-        updatedAt: raw.updatedAt
+        updatedAt: cached.updatedAt
       };
     }
+  }
+
+  if (rollupDirty) {
+    saveQuotaRollupCache(rollupFp, rollupDoc, nowMs);
   }
 
   const activeModelId = String(latestActiveSession?.modelId || '').toLowerCase();
@@ -879,7 +960,9 @@ function getQuotaStatus({
   const overage5hUsd = cal.limit5hUsd != null ? Math.max(0, w5h.costUsd - cal.limit5hUsd) : 0;
   const overage7dUsd = cal.limitWeeklyUsd != null ? Math.max(0, w7d.costUsd - cal.limitWeeklyUsd) : 0;
 
-  const s30 = summary30d || getUsageSummary({ days: 30, surface: 'all', limitSessions: 5, geminiHome, configPath });
+  const s30 = skipProjectBudgets
+    ? { byProject: [] }
+    : (summary30d || getUsageSummary({ days: 30, surface: 'all', limitSessions: 5, geminiHome, configPath }));
   const projectBudgets = (s30.byProject || []).map((p) => {
     const b = qState.projectBudgets[p.id];
     const limitUsd = b && Number(b.limitUsd) > 0 ? Number(b.limitUsd) : null;

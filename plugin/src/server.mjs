@@ -17,6 +17,7 @@ const {
   launchAntigravityOverlay,
   stopAntigravityOverlay,
   triggerOverlayPreview,
+  notifyOverlayTyping,
   calculateStepCost,
   compareModels,
   estimateTokensFromText,
@@ -87,7 +88,7 @@ function summarizeText(summary, label) {
 
 export function createTokenCostServer() {
   const server = new McpServer(
-    { name: 'token-cost', version: '2.2.0' },
+    { name: 'token-cost', version: '2.3.0' },
     { capabilities: { tools: {}, resources: {} } }
   );
 
@@ -615,18 +616,47 @@ export function createTokenCostServer() {
       _meta: { ui: { visibility: ['app'] } }
     },
     async () => {
-      const pet = getLivePetState({ includeQuota: false });
       const catalog = loadPricingConfig();
+      const pet = getLivePetState({ includeQuota: false });
       return {
-        content: [{ type: 'text', text: `${pet.liveMtime}:${pet.todaySteps}:${pet.state}` }],
+        content: [{ type: 'text', text: `${pet.liveMtime}:${pet.phaseSeq}:${pet.agUsageMtime}:${pet.todaySteps}:${pet.state}` }],
         structuredContent: {
           liveMtime: pet.liveMtime,
+          phaseSeq: pet.phaseSeq,
+          agUsageMtime: pet.agUsageMtime,
+          pricingMtime: pet.pricingMtime,
           liveSteps: pet.todaySteps,
           liveAt: pet.liveAt,
           transcriptMtime: pet.transcriptMtime,
+          activeProjectId: pet.projectId || null,
+          activeConversationId: pet.conversationId || null,
           petState: pet,
-          pet: catalog.settings.pet
+          pet: catalog.settings.pet,
+          quotaGuard: catalog.settings.quotaGuard,
+          subscriptionPlan: catalog.settings.subscriptionPlan
         }
+      };
+    }
+  );
+
+  // App-only live typing draft sync so Window Overlay Shin reacts 1:1 to Prompt Tightener typing
+  server.registerTool(
+    'notify_typing',
+    {
+      title: 'Notify Chibi Companion of Live Draft Typing',
+      description: 'Sync live prompt draft risk metadata to the Shinnosuke Window Overlay.',
+      inputSchema: {
+        text: z.string().optional(),
+        modelId: z.string().optional(),
+        lang: z.enum(['vi', 'en']).optional()
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const res = notifyOverlayTyping(args);
+      return {
+        content: [{ type: 'text', text: res.ok ? 'ok' : 'skip' }],
+        structuredContent: res
       };
     }
   );

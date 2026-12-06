@@ -328,7 +328,27 @@ function detectProjectFromTranscriptText(content, folderIndex) {
   return best;
 }
 
+let _dirScanCache = { key: '', atMs: 0, list: null };
+
 function listTranscriptFiles({ surface = 'all', geminiHome = null } = {}) {
+  const nowMs = Date.now();
+  const cacheKey = !geminiHome ? `${surface}|${process.env.TOKEN_COST_DATA_DIR || ''}` : '';
+  if (cacheKey && _dirScanCache.key === cacheKey && _dirScanCache.list && (nowMs - _dirScanCache.atMs) < 220) {
+    // Re-stat top 4 most recent transcripts so millisecond writes on active chats + subagents are never stale
+    const cloned = _dirScanCache.list.slice();
+    const checkN = Math.min(4, cloned.length);
+    for (let i = 0; i < checkN; i++) {
+      try {
+        const st = fs.statSync(cloned[i].transcriptPath);
+        if (st.isFile() && st.size > 0) {
+          cloned[i] = { ...cloned[i], mtimeMs: st.mtimeMs, size: st.size };
+        }
+      } catch {}
+    }
+    cloned.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    return cloned;
+  }
+
   const dirs = getSurfaceBrainDirs(geminiHome);
   const results = [];
 
@@ -366,6 +386,9 @@ function listTranscriptFiles({ surface = 'all', geminiHome = null } = {}) {
   }
 
   results.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (cacheKey) {
+    _dirScanCache = { key: cacheKey, atMs: nowMs, list: results };
+  }
   return results;
 }
 

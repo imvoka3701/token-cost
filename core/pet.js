@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const {
+  getPluginDataDir,
   resolveDataFile,
   readJsonSafe,
   writeJsonAtomic
@@ -11,11 +12,12 @@ const {
 const {
   getLiveStatePath,
   getPhaseStatePath,
+  getPricingConfigPath,
   loadPricingConfig,
   resolveModel
 } = require('./pricing');
 const { listTranscriptFiles } = require('./scanner');
-const { getQuotaStatus, readCachedAntigravityUsage } = require('./quota');
+const { getQuotaStatus, getLiveUsageCachePath, readCachedAntigravityUsage } = require('./quota');
 const { analyzeAndOptimizePrompt } = require('./optimizer');
 
 const ROSTER_CHARACTERS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama'];
@@ -145,6 +147,18 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
   let liveDoc = null;
   let phaseDoc = null;
   let phaseUpdatedMs = 0;
+  let phaseSeq = 0;
+  let agUsageMtime = 0;
+  let pricingMtime = 0;
+
+  try {
+    const pCfgPath = getPricingConfigPath();
+    if (fs.existsSync(pCfgPath)) pricingMtime = Math.round(fs.statSync(pCfgPath).mtimeMs);
+  } catch {}
+  try {
+    const agPath = getLiveUsageCachePath();
+    if (fs.existsSync(agPath)) agUsageMtime = Math.round(fs.statSync(agPath).mtimeMs);
+  } catch {}
 
   try {
     const pp = geminiHome
@@ -154,6 +168,7 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
       const parsedPhase = readJsonSafe(pp, { retries: 2 }).data;
       if (parsedPhase && typeof parsedPhase === 'object') {
         phaseDoc = parsedPhase;
+        phaseSeq = Number(parsedPhase.seq) || 0;
         const ts = Number(parsedPhase.updatedAtMs) || Date.parse(parsedPhase.updatedAt || '');
         if (Number.isFinite(ts) && ts > 0) phaseUpdatedMs = ts;
         else phaseUpdatedMs = Math.round(fs.statSync(pp).mtimeMs);
@@ -459,13 +474,15 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
   const lastTurnCostUsd = Number(lastTurnObj.costUsd ?? phaseDoc?.lastTurnCostUsd ?? 0);
   const lastTurnCostVnd = Number(lastTurnObj.costVnd ?? phaseDoc?.lastTurnCostVnd ?? lastTurnCostUsd * vndRate);
 
+  const projectId = liveDoc?.activeProject?.id || null;
   const projectName = liveDoc?.activeProject?.name || null;
 
   return {
     state,
     ageSeconds,
     surface: latestFile?.surface || 'antigravity',
-    conversationId: latestFile?.conversationId || null,
+    conversationId: phaseDoc?.conversationId || liveDoc?.activeConversationId || latestFile?.conversationId || null,
+    projectId,
     projectName,
     model,
     modelLabel,
@@ -502,6 +519,9 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
     quotaLow30,
     planLabel,
     liveMtime,
+    phaseSeq,
+    agUsageMtime,
+    pricingMtime,
     transcriptMtime,
     liveAt,
     currentContextTokens: currentContextTokens || Number(sessObj.peakContextTokens || 0) || null,
@@ -612,6 +632,45 @@ function triggerOverlayPreview(pose, durationMs = 5000) {
   return ok ? { ok: true, pose: p, durationMs: dur } : { ok: false, error: 'Failed to write phase preview' };
 }
 
+function notifyOverlayTyping({ text = '', modelId = null, lang = 'vi' } = {}) {
+  try {
+    const nowMs = Date.now();
+    const pp = getPhaseStatePath();
+    const cur = readJsonSafe(pp, { retries: 1 }).data || {};
+    if (cur.turnActive === true && (cur.phase === 'thinking' || cur.phase === 'working')) {
+      return { ok: false, busy: true };
+    }
+    let draftMeta = null;
+    const trimmed = String(text || '').trim();
+    if (trimmed.length >= 8) {
+      const opt = analyzeAndOptimizePrompt({
+        prompt: trimmed,
+        currentModel: modelId || cur.modelName || null,
+        lang
+      });
+      const top = opt.findings.find((f) => f.severity === 'high') || opt.findings[0] || null;
+      const topId = top ? top.id : null;
+      draftMeta = {
+        score: opt.score,
+        burnLevel: opt.burnLevel,
+        topFindingId: topId,
+        bubbleKind: (opt.burnLevel === 'high' || opt.score < 65 || (topId && JAGGED_FINDING_IDS.has(topId))) ? 'jagged' : 'oval',
+        tipVi: top ? top.fixVi : (opt.recommendedModel?.reasonVi || null)
+      };
+    }
+    const next = {
+      ...(typeof cur === 'object' ? cur : {}),
+      typingUntilMs: nowMs + 2200,
+      typingNonce: nowMs,
+      typingDraft: draftMeta
+    };
+    writeJsonAtomic(pp, next, { keepBackup: false });
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
 module.exports = {
   ROSTER_CHARACTERS,
   DEFAULT_PET_ID,
@@ -622,5 +681,6 @@ module.exports = {
   getPlatformCapabilities,
   launchAntigravityOverlay,
   stopAntigravityOverlay,
-  triggerOverlayPreview
+  triggerOverlayPreview,
+  notifyOverlayTyping
 };

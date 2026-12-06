@@ -622,29 +622,31 @@ export function mountDashboard(root, bridge) {
       state.petLive.projectName ||
       state.activeSession?.projectName ||
       null;
+    const hasFreshLive = (Number(state.petLive.liveMtime) || 0) > 0;
+    const hasFreshLiveQuota = state.petLive.quotaSource === 'antigravity_live' || state.petLive.quotaSource === 'antigravity_cached';
     const mergedLive = {
       ...state.petLive,
-      projectName: activeProjName,
-      todayCostUsd: state.todayTotals?.totalCostUsd ?? state.petLive.todayCostUsd ?? 0,
-      todayCostVnd: state.todayTotals?.totalCostVnd ?? state.petLive.todayCostVnd ?? 0,
-      todayCacheSavedUsd: state.todayTotals?.cacheSavingsUsd ?? state.petLive.todayCacheSavedUsd ?? 0,
-      todayCacheSavedVnd: (state.todayTotals?.cacheSavingsUsd != null ? state.todayTotals.cacheSavingsUsd * vndRate : state.petLive.todayCacheSavedVnd) ?? 0,
-      todayCacheHitPct: state.todayTotals?.cacheHitRate ?? state.petLive.todayCacheHitPct ?? 0,
-      todaySteps: state.todayTotals?.steps ?? state.petLive.todaySteps ?? 0,
-      todaySessions: state.todayTotals?.sessions ?? state.petLive.todaySessions ?? 0,
-      sessionCostUsd: state.activeSession?.totalCostUsd ?? state.petLive.sessionCostUsd ?? 0,
-      sessionCostVnd: state.activeSession?.totalCostVnd ?? state.petLive.sessionCostVnd ?? 0,
-      sessionSteps: state.activeSession?.stepCount ?? state.petLive.sessionSteps ?? 0,
-      sessionCacheHitPct: state.activeSession?.cacheHitRate ?? state.petLive.sessionCacheHitPct ?? 0,
-      sessionCacheSavedUsd: state.activeSession?.cacheSavingsUsd ?? state.petLive.sessionCacheSavedUsd ?? 0,
-      sessionCacheSavedVnd: (state.activeSession?.cacheSavingsUsd != null ? state.activeSession.cacheSavingsUsd * vndRate : state.petLive.sessionCacheSavedVnd) ?? 0,
-      quotaSource: state.quota?.quotaSource ?? state.petLive.quotaSource ?? 'unavailable',
-      quota5hPct: state.quota?.window5h?.enabled ? state.quota.window5h.pct : state.petLive.quota5hPct,
-      quota7dPct: state.quota?.window7d?.pct ?? state.petLive.quota7dPct,
-      quota5hRemainingPct: state.quota?.window5h?.enabled ? state.quota.window5h.remainingPct : state.petLive.quota5hRemainingPct,
-      quota7dRemainingPct: state.quota?.window7d?.remainingPct ?? state.petLive.quota7dRemainingPct,
-      reset5hMinutes: state.quota?.window5h?.enabled ? state.quota.window5h.nextReleaseInMinutes : state.petLive.reset5hMinutes,
-      quotaLow30: state.quota?.isLowQuota30 ?? state.petLive.quotaLow30
+      projectName: state.petLive.projectName || activeProjName,
+      todayCostUsd: hasFreshLive ? (state.petLive.todayCostUsd ?? state.todayTotals?.totalCostUsd ?? 0) : (state.todayTotals?.totalCostUsd ?? state.petLive.todayCostUsd ?? 0),
+      todayCostVnd: hasFreshLive ? (state.petLive.todayCostVnd ?? state.todayTotals?.totalCostVnd ?? 0) : (state.todayTotals?.totalCostVnd ?? state.petLive.todayCostVnd ?? 0),
+      todayCacheSavedUsd: hasFreshLive ? (state.petLive.todayCacheSavedUsd ?? state.todayTotals?.cacheSavingsUsd ?? 0) : (state.todayTotals?.cacheSavingsUsd ?? state.petLive.todayCacheSavedUsd ?? 0),
+      todayCacheSavedVnd: hasFreshLive ? (state.petLive.todayCacheSavedVnd ?? 0) : ((state.todayTotals?.cacheSavingsUsd != null ? state.todayTotals.cacheSavingsUsd * vndRate : state.petLive.todayCacheSavedVnd) ?? 0),
+      todayCacheHitPct: hasFreshLive ? (state.petLive.todayCacheHitPct ?? state.todayTotals?.cacheHitRate ?? 0) : (state.todayTotals?.cacheHitRate ?? state.petLive.todayCacheHitPct ?? 0),
+      todaySteps: hasFreshLive ? (state.petLive.todaySteps ?? state.todayTotals?.steps ?? 0) : (state.todayTotals?.steps ?? state.petLive.todaySteps ?? 0),
+      todaySessions: hasFreshLive ? (state.petLive.todaySessions ?? state.todayTotals?.sessions ?? 0) : (state.todayTotals?.sessions ?? state.petLive.todaySessions ?? 0),
+      sessionCostUsd: hasFreshLive ? (state.petLive.sessionCostUsd ?? state.activeSession?.totalCostUsd ?? 0) : (state.activeSession?.totalCostUsd ?? state.petLive.sessionCostUsd ?? 0),
+      sessionCostVnd: hasFreshLive ? (state.petLive.sessionCostVnd ?? state.activeSession?.totalCostVnd ?? 0) : (state.activeSession?.totalCostVnd ?? state.petLive.sessionCostVnd ?? 0),
+      sessionSteps: hasFreshLive ? (state.petLive.sessionSteps ?? state.activeSession?.stepCount ?? 0) : (state.activeSession?.stepCount ?? state.petLive.sessionSteps ?? 0),
+      sessionCacheHitPct: hasFreshLive ? (state.petLive.sessionCacheHitPct ?? state.activeSession?.cacheHitRate ?? 0) : (state.activeSession?.cacheHitRate ?? state.petLive.sessionCacheHitPct ?? 0),
+      sessionCacheSavedUsd: hasFreshLive ? (state.petLive.sessionCacheSavedUsd ?? state.activeSession?.cacheSavingsUsd ?? 0) : (state.activeSession?.cacheSavingsUsd ?? state.petLive.sessionCacheSavedUsd ?? 0),
+      sessionCacheSavedVnd: hasFreshLive ? (state.petLive.sessionCacheSavedVnd ?? 0) : ((state.activeSession?.cacheSavingsUsd != null ? state.activeSession.cacheSavingsUsd * vndRate : state.petLive.sessionCacheSavedVnd) ?? 0),
+      quotaSource: hasFreshLiveQuota ? state.petLive.quotaSource : (state.quota?.quotaSource ?? state.petLive.quotaSource ?? 'unavailable'),
+      quota5hPct: hasFreshLiveQuota && state.petLive.quota5hPct != null ? state.petLive.quota5hPct : (state.quota?.window5h?.enabled ? state.quota.window5h.pct : state.petLive.quota5hPct),
+      quota7dPct: hasFreshLiveQuota && state.petLive.quota7dPct != null ? state.petLive.quota7dPct : (state.quota?.window7d?.pct ?? state.petLive.quota7dPct),
+      quota5hRemainingPct: hasFreshLiveQuota && state.petLive.quota5hRemainingPct != null ? state.petLive.quota5hRemainingPct : (state.quota?.window5h?.enabled ? state.quota.window5h.remainingPct : state.petLive.quota5hRemainingPct),
+      quota7dRemainingPct: hasFreshLiveQuota && state.petLive.quota7dRemainingPct != null ? state.petLive.quota7dRemainingPct : (state.quota?.window7d?.remainingPct ?? state.petLive.quota7dRemainingPct),
+      reset5hMinutes: hasFreshLiveQuota && state.petLive.reset5hMinutes != null ? state.petLive.reset5hMinutes : (state.quota?.window5h?.enabled ? state.quota.window5h.nextReleaseInMinutes : state.petLive.reset5hMinutes),
+      quotaLow30: hasFreshLiveQuota ? Boolean(state.petLive.quotaLow30) : Boolean(state.quota?.isLowQuota30 ?? state.petLive.quotaLow30)
     };
     petWidget.update({
       pet: {
@@ -1416,25 +1418,87 @@ export function mountDashboard(root, bridge) {
     }
   }
 
+  let lastAgUsageMtime = 0;
+  let lastPricingMtime = 0;
+  let overlayTypingTimer = null;
+
+  function notifyCompanionTyping(text, modelId) {
+    if (petWidget) {
+      petWidget.notifyTyping({ text, modelId: modelId || state.optModel });
+    }
+    if (state.pet.enabled && state.pet.mode === 'window') {
+      clearTimeout(overlayTypingTimer);
+      overlayTypingTimer = setTimeout(() => {
+        bridge.callTool('notify_typing', {
+          text: String(text || '').slice(0, 600),
+          modelId: modelId || state.optModel,
+          lang: state.lang
+        }).catch(() => {});
+      }, 280);
+    }
+  }
+
+  function applyStampSettings(stamp) {
+    if (!stamp) return false;
+    let uiNeedsRender = false;
+    if (stamp.activeProjectId && stamp.activeProjectId !== state.detectedProjectId) {
+      state.detectedProjectId = stamp.activeProjectId;
+      uiNeedsRender = true;
+    }
+    if (stamp.pet) {
+      applyIncomingPetSettings(stamp.pet);
+      //Also render Header/Overview if Chibi enabled/mode changed externally via Overlay right-click!
+      if (stamp.pricingMtime && stamp.pricingMtime !== lastPricingMtime) {
+        uiNeedsRender = true;
+      }
+    }
+    if (stamp.quotaGuard && (!petSaveInFlight && Date.now() >= petDirtyUntil)) {
+      if (stamp.quotaGuard.mode && stamp.quotaGuard.mode !== state.quotaGuard?.mode) {
+        state.quotaGuard = { ...state.quotaGuard, ...stamp.quotaGuard };
+        if (state.quota) state.quota.quotaGuard = { ...state.quotaGuard };
+        uiNeedsRender = true;
+      }
+    }
+    if (stamp.pricingMtime) lastPricingMtime = stamp.pricingMtime;
+    return uiNeedsRender;
+  }
+
   async function refreshLiveSilent() {
     if (!state.autoRefresh || state.loading || liveInFlight) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     liveInFlight = true;
     try {
       liveTickCount++;
-      const forceFallback = liveTickCount % 5 === 0; // fallback scan every ~10s for subagents/CLI
+      const forceFallback = liveTickCount % 8 === 0; // fallback scan every ~8s for CLI
       const stamp = await bridge.callTool('get_live_stamp', {});
-      if (stamp?.pet) {
-        applyIncomingPetSettings(stamp.pet);
-      }
+      const settingsChangedUi = applyStampSettings(stamp);
       if (stamp?.petState) {
         state.petLive = { ...state.petLive, ...stamp.petState };
         syncPetWidget();
       }
-      const key = `${stamp?.liveMtime || 0}:${stamp?.liveSteps || 0}`;
+      const key = `${stamp?.liveMtime || 0}:${stamp?.liveSteps || 0}:${stamp?.activeProjectId || ''}:${stamp?.activeConversationId || ''}`;
       const hookChanged = key !== lastLiveStamp;
       if (hookChanged) lastLiveStamp = key;
-      if (!hookChanged && !forceFallback) return;
+
+      const agUsageChanged = Boolean(stamp?.agUsageMtime && stamp.agUsageMtime !== lastAgUsageMtime);
+      if (stamp?.agUsageMtime) lastAgUsageMtime = stamp.agUsageMtime;
+
+      if (!hookChanged && !agUsageChanged && !forceFallback) {
+        if (settingsChangedUi && !isEditingNow()) {
+          animateBarsNext = false;
+          render();
+        }
+        return;
+      }
+
+      if (agUsageChanged && !hookChanged && !forceFallback) {
+        const quota = await bridge.callTool('get_quota_status', {});
+        state.quota = quota;
+        syncPetWidget();
+        if (isEditingNow()) deferredLiveRender = true;
+        else { animateBarsNext = false; render(); }
+        return;
+      }
 
       const [summary, quota, active] = await Promise.all([
         bridge.callTool('get_usage_summary', {
@@ -1450,13 +1514,16 @@ export function mountDashboard(root, bridge) {
           : Promise.resolve(null)
       ]);
       const newSig = computeSig(summary, quota, active || state.activeSession);
-      if (newSig === lastDataSig && !hookChanged) return;
+      if (newSig === lastDataSig && !hookChanged && !settingsChangedUi) return;
       lastDataSig = newSig;
       state.summary = summary;
       state.quota = quota;
       if (summary?.todayTotals) state.todayTotals = summary.todayTotals;
       else if (state.days === 1 && summary?.totals) state.todayTotals = summary.totals;
       if (active) state.activeSession = active;
+      if (quota?.latestActiveSession?.modelId && !isEditingNow()) {
+        state.optModel = quota.latestActiveSession.modelId;
+      }
 
       if (isEditingNow()) {
         deferredLiveRender = true;
@@ -1495,25 +1562,27 @@ export function mountDashboard(root, bridge) {
   }
 
   if (!bridge.isLivePush) {
-    setInterval(refreshLiveSilent, 1400);
+    setInterval(refreshLiveSilent, 950);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refreshLiveSilent();
     });
   } else {
-    // Lightweight pet live-state poller inside Antigravity IDE so Shin reacts crisply to thinking/coding turns
+    // Fast 900ms 1:1 pet & settings poller inside Antigravity IDE so Shin reacts crisply to thinking/coding/menu intents
     setInterval(async () => {
       if (document.visibilityState === 'hidden') return;
       try {
         const stamp = await bridge.callTool('get_live_stamp', {});
-        if (stamp?.pet) {
-          applyIncomingPetSettings(stamp.pet);
-        }
-        if (state.pet.enabled && stamp?.petState) {
+        const uiNeedsRender = applyStampSettings(stamp);
+        if (stamp?.petState) {
           state.petLive = { ...state.petLive, ...stamp.petState };
-          syncPetWidget();
+          if (state.pet.enabled) syncPetWidget();
+        }
+        if (uiNeedsRender && !isEditingNow()) {
+          animateBarsNext = false;
+          render();
         }
       } catch {}
-    }, 1500);
+    }, 950);
   }
   document.addEventListener('focusout', () => {
     if (deferredLiveRender && !isEditingNow()) {
@@ -3528,6 +3597,7 @@ export function mountDashboard(root, bridge) {
     if (optInput) {
       optInput.addEventListener('input', (e) => {
         state.optPrompt = e.target.value;
+        notifyCompanionTyping(state.optPrompt, state.optModel);
         clearTimeout(optDebounceTimer);
         optDebounceTimer = setTimeout(() => {
           runOptimizePrompt({ inPlace: true });
@@ -3719,6 +3789,13 @@ export function mountDashboard(root, bridge) {
     };
     const btnCalc = root.querySelector('#btn-calc');
     if (btnCalc) btnCalc.addEventListener('click', () => { syncCalc(); runCompare(); });
+    const calcTextInEl = root.querySelector('#calc-text-in');
+    if (calcTextInEl) {
+      calcTextInEl.addEventListener('input', (e) => {
+        state.calcTextIn = e.target.value;
+        notifyCompanionTyping(state.calcTextIn, state.calcBaseline);
+      });
+    }
 
     // Chibi Companion Studio events (4-bot Shinnosuke Roster + 1-click Panel/Window mode + 12-pose live preview)
     root.querySelector('#btn-start-ag-overlay')?.addEventListener('click', startAntigravityOverlay);

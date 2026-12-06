@@ -269,6 +269,12 @@ namespace AntigravityChibiOverlay
         private double _scale = 1.0;
         private bool _showBubble = true;
         private bool _roamEnabled = true;
+        private string _quotaGuardMode = "smart";
+        private long _lastPhaseSeq = 0;
+        private long _transcriptPromotedSeq = -1;
+        private long _lastTypingNonce = 0;
+        private string _uiDraftTipVi = null;
+        private string _uiDraftBubbleKind = null;
 
         // Deterministic user click / poke & preview state
         private string _manualPose = null;
@@ -795,7 +801,9 @@ namespace AntigravityChibiOverlay
 
         private void TrackAntigravityWindow(DateTime now, bool forceImmediate = false)
         {
-            if (!forceImmediate && (now - _lastWindowProbeUtc).TotalMilliseconds < 50) return;
+            // Fast path: when attached & visible, track DWM bounds at 60 FPS (every 16ms tick) so dragging/resizing Antigravity has zero lag!
+            // Slow path: when hidden/unattached, throttle window search to 120ms for 0% background CPU.
+            if (!forceImmediate && !_isAttachedVisible && (now - _lastWindowProbeUtc).TotalMilliseconds < 120) return;
             _lastWindowProbeUtc = now;
 
             if ((now - _lastHostProcCheckUtc).TotalSeconds >= 3.0)
@@ -1045,9 +1053,20 @@ namespace AntigravityChibiOverlay
                 var doc = _json.Deserialize<Dictionary<string, object>>(raw);
                 if (doc == null || !doc.ContainsKey("settings")) return false;
                 var settings = doc["settings"] as Dictionary<string, object>;
-                if (settings == null || !settings.ContainsKey("pet")) return false;
+                if (settings == null) return false;
+                if (settings.ContainsKey("quotaGuard") && settings["quotaGuard"] is Dictionary<string, object>)
+                {
+                    var qg = (Dictionary<string, object>)settings["quotaGuard"];
+                    string gm = GetStr(qg, "mode").Trim().ToLowerInvariant();
+                    if ((gm == "off" || gm == "smart" || gm == "strict") && gm != _quotaGuardMode)
+                    {
+                        _quotaGuardMode = gm;
+                        changed = true;
+                    }
+                }
+                if (!settings.ContainsKey("pet")) return changed;
                 var pet = settings["pet"] as Dictionary<string, object>;
-                if (pet == null) return false;
+                if (pet == null) return changed;
 
                 string nextBot = NormalizeBotId(GetStr(pet, "skin"));
                 if (nextBot != _activeBot) { _activeBot = nextBot; changed = true; }
@@ -1153,7 +1172,35 @@ namespace AntigravityChibiOverlay
                     }
                 }
 
+                // 1b. Live draft typing synced from Token Cost Prompt Tightener / Calculator
+                long typingNonce = (long)GetDouble(doc, "typingNonce");
+                long typingUntilMs = (long)GetDouble(doc, "typingUntilMs");
+                if (typingNonce > _lastTypingNonce && typingUntilMs > nowUnixMs)
+                {
+                    _lastTypingNonce = typingNonce;
+                    string curSt = (_live != null && !string.IsNullOrEmpty(_live.State)) ? _live.State : "idle";
+                    if (curSt != "working" && curSt != "thinking" && curSt != "happy")
+                    {
+                        _uiDraftTipVi = null;
+                        _uiDraftBubbleKind = null;
+                        if (doc.ContainsKey("typingDraft") && doc["typingDraft"] is Dictionary<string, object>)
+                        {
+                            var td = (Dictionary<string, object>)doc["typingDraft"];
+                            _uiDraftTipVi = GetStr(td, "tipVi");
+                            _uiDraftBubbleKind = GetStr(td, "bubbleKind");
+                        }
+                        _buttUntil = DateTime.MinValue;
+                        _peekUntil = DateTime.MinValue;
+                        _typingUntil = now.AddSeconds(1.55);
+                        _typingPeekPending = true;
+                        _dialogueSeed++;
+                        ApplySpriteAndText();
+                    }
+                }
+
                 // 2. Deterministic hook FSM (`thinking`, `working`, `done_happy`, `alert`, `idle`)
+                long seq = (long)GetDouble(doc, "seq");
+                if (seq > 0) _lastPhaseSeq = seq;
                 string ph = GetStr(doc, "phase").Trim().ToLowerInvariant();
                 long phMs = (long)GetDouble(doc, "updatedAtMs");
                 long happyUntilMs = (long)GetDouble(doc, "happyUntilMs");
@@ -1170,10 +1217,11 @@ namespace AntigravityChibiOverlay
                     int ltSteps = (int)Math.Round(GetDouble(doc, "lastTurnSteps"));
                     double ltVnd = GetDouble(doc, "lastTurnCostVnd");
 
+                    _live.TurnToolCount = Math.Max(0, tCount);
                     if (!string.IsNullOrEmpty(tool)) _live.LastTool = tool;
-                    if (tCount > 0) _live.TurnToolCount = tCount;
+                    else if (ph == "thinking" && tCount == 0) _live.LastTool = "";
                     if (ltSteps > 0) _live.LastTurnSteps = ltSteps;
-                    if (ltVnd > 0) _live.LastTurnCostVnd = ltVnd;
+                    if (ltVnd >= 0 && doc.ContainsKey("lastTurnCostVnd")) _live.LastTurnCostVnd = ltVnd;
                     if (!string.IsNullOrEmpty(model))
                     {
                         _live.Model = model;
@@ -1186,7 +1234,15 @@ namespace AntigravityChibiOverlay
                     {
                         _happyUntilUtc = DateTime.MinValue;
                         _alertUntilUtc = DateTime.MinValue;
-                        _live.State = ph == "working" ? "working" : "thinking";
+                        if (ph == "working" || (ph == "thinking" && seq > 0 && _transcriptPromotedSeq == seq))
+                        {
+                            _live.State = "working";
+                            if (_live.TurnToolCount < 1) _live.TurnToolCount = 1;
+                        }
+                        else
+                        {
+                            _live.State = "thinking";
+                        }
                         _live.ErrorText = "";
                     }
                     else
@@ -1428,6 +1484,29 @@ namespace AntigravityChibiOverlay
                 miBot.Items.Add(sub);
             }
             cm.Items.Add(miBot);
+
+            var miGuard = new MenuItem { Header = "Quota Guard đầu phiên (Plus/Pro/Ultra)" };
+            var guardOpts = new[] {
+                new[] { "smart", "Cân bằng (Khuyên dùng)" },
+                new[] { "strict", "Tiết kiệm gắt (Khoá gọn output)" },
+                new[] { "off", "Tắt bảo vệ chủ động" }
+            };
+            foreach (var gopt in guardOpts)
+            {
+                string gmVal = gopt[0];
+                var subG = new MenuItem { Header = gopt[1], IsCheckable = true, IsChecked = (_quotaGuardMode == gmVal) };
+                subG.Click += (s, e) =>
+                {
+                    _quotaGuardMode = gmVal;
+                    WriteOverlayIntent("quotaGuardMode", gmVal);
+                    _dialogueSeed++;
+                    _lastRenderedBubbleKey = "";
+                    SpawnParticles(false);
+                    ApplySpriteAndText();
+                };
+                miGuard.Items.Add(subG);
+            }
+            cm.Items.Add(miGuard);
 
             var miRoam = new MenuItem { Header = "Chạy khi AI đang thực thi tool", IsCheckable = true, IsChecked = _roamEnabled };
             miRoam.Click += (s, e) =>
@@ -1753,15 +1832,15 @@ namespace AntigravityChibiOverlay
                 uint deltaTick = curTick >= _lastInputTime ? (curTick - _lastInputTime) : 50;
                 _lastInputTime = curTick;
 
-                if ((now - _lastMouseMoveUtc).TotalMilliseconds < 250) return;
+                if ((now - _lastMouseMoveUtc).TotalMilliseconds < 130) return;
 
                 double gapMs = (_lastTypingTickUtc == DateTime.MinValue) ? 9999.0 : Math.Min((now - _lastTypingTickUtc).TotalMilliseconds, (double)deltaTick > 0 ? (double)deltaTick : 9999.0);
                 _lastTypingTickUtc = now;
 
-                // Guard 5 (Anti-Scroll Gate): Mouse wheel & trackpad 2-finger scroll emit rapid <42ms bursts (>24 Hz)!
-                if (gapMs > 0 && gapMs < 42.0)
+                // Guard 5 (Anti-Scroll Gate): Mouse wheel & trackpad 2-finger scroll emit rapid <38ms bursts (>26 Hz)!
+                if (gapMs > 0 && gapMs < 38.0)
                 {
-                    _scrollCooldownUntilUtc = now.AddMilliseconds(550);
+                    _scrollCooldownUntilUtc = now.AddMilliseconds(520);
                     _typingStreak = 0;
                     _typingBurstStartUtc = DateTime.MinValue;
                     return;
@@ -1773,25 +1852,25 @@ namespace AntigravityChibiOverlay
                     return;
                 }
 
-                // Guard 6: Human keystroke cadence (42ms..700ms) + Windows cursor-hide signal
+                // Guard 6: Human keystroke cadence (38ms..850ms) + Windows cursor-hide / Electron 3-key streak
                 bool cursorHidden = IsMouseCursorHiddenByTyping();
-                if (_typingStreak == 0 || gapMs > 900.0)
+                if (_typingStreak == 0 || gapMs > 950.0)
                 {
                     _typingStreak = 1;
                     _typingBurstStartUtc = now;
                 }
-                else if (gapMs >= 42.0 && gapMs <= 750.0)
+                else if (gapMs >= 38.0 && gapMs <= 850.0)
                 {
                     _typingStreak++;
                 }
 
-                int requiredStreak = cursorHidden ? 2 : 4;
+                int requiredStreak = cursorHidden ? 2 : 3;
                 bool alreadyTyping = now < _typingUntil;
                 if (alreadyTyping || _typingStreak >= requiredStreak)
                 {
                     _buttUntil = DateTime.MinValue;
                     _peekUntil = DateTime.MinValue;
-                    _typingUntil = now.AddSeconds(1.35);
+                    _typingUntil = now.AddSeconds(1.55);
                     _typingPeekPending = true;
 
                     if (!_agRect.IsEmpty)
@@ -1850,7 +1929,7 @@ namespace AntigravityChibiOverlay
                 }
                 needRefresh = true;
             }
-            if (_peekUntil != DateTime.MinValue && now >= _peekUntil) { _peekUntil = DateTime.MinValue; needRefresh = true; }
+            if (_peekUntil != DateTime.MinValue && now >= _peekUntil) { _peekUntil = DateTime.MinValue; _uiDraftTipVi = null; _uiDraftBubbleKind = null; needRefresh = true; }
             if (_buttUntil != DateTime.MinValue && now >= _buttUntil) { _buttUntil = DateTime.MinValue; needRefresh = true; }
             if (_happyUntilUtc != DateTime.MinValue && now >= _happyUntilUtc)
             {
@@ -2325,6 +2404,14 @@ namespace AntigravityChibiOverlay
 
             if (pose == "peek")
             {
+                if (!string.IsNullOrEmpty(_uiDraftTipVi))
+                {
+                    bool draftJagged = _uiDraftBubbleKind == "jagged";
+                    bubbleStyle = draftJagged ? "jagged" : "oval";
+                    dotColor = draftJagged ? Color.FromRgb(245, 158, 11) : prof.Accent;
+                    statusText = prof.Name + (draftJagged ? " · Cảnh báo Prompt!" : " · Gợi ý Prompt");
+                    return _uiDraftTipVi;
+                }
                 PromptPeekInfo peek = _live != null ? _live.PromptPeek : null;
                 bool isJagged = peek != null && peek.HasPrompt && peek.BubbleKind == "jagged";
                 bubbleStyle = isJagged ? "jagged" : "oval";
@@ -2731,6 +2818,7 @@ namespace AntigravityChibiOverlay
                 try
                 {
                     long nowUnixMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                    long seq = (long)GetDouble(phaseDoc, "seq");
                     string ph = GetStr(phaseDoc, "phase").Trim().ToLowerInvariant();
                     string tool = GetStr(phaseDoc, "activeTool");
                     string model = GetStr(phaseDoc, "modelName");
@@ -2743,8 +2831,10 @@ namespace AntigravityChibiOverlay
                     double ltVnd = GetDouble(phaseDoc, "lastTurnCostVnd");
                     double phaseAgeSec = Math.Max(0, (DateTime.UtcNow - phaseUtc).TotalSeconds);
 
+                    snap.TurnToolCount = Math.Max(0, tCount);
                     if (!string.IsNullOrEmpty(tool)) snap.LastTool = tool;
-                    if (tCount > 0) snap.TurnToolCount = tCount;
+                    else if (ph == "thinking" && tCount == 0 && !(newestMtime > phaseUtc.AddMilliseconds(80) && anchorType == "PLANNER_RESPONSE" && anchorHasTools))
+                        snap.LastTool = "";
                     if (ltSteps > 0) snap.LastTurnSteps = ltSteps;
                     if (ltVnd > 0) snap.LastTurnCostVnd = ltVnd;
                     if (!string.IsNullOrEmpty(model) && string.IsNullOrEmpty(snap.Model)) snap.Model = model;
@@ -2768,6 +2858,7 @@ namespace AntigravityChibiOverlay
                             {
                                 snap.State = "working";
                                 if (snap.TurnToolCount < 1) snap.TurnToolCount = 1;
+                                if (seq > 0) _transcriptPromotedSeq = seq;
                             }
                             else
                             {

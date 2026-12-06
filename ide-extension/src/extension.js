@@ -14,6 +14,7 @@ const {
   launchAntigravityOverlay,
   stopAntigravityOverlay,
   triggerOverlayPreview,
+  notifyOverlayTyping,
   compareModels,
   estimateTokensFromText,
   getPricingConfigPath,
@@ -313,17 +314,26 @@ async function handleWebviewToolCall(name, args = {}) {
       };
     }
     case 'get_live_stamp': {
-      const pet = getLivePetState({ includeQuota: false });
       const catalog = loadPricingConfig();
+      const pet = getLivePetState({ includeQuota: false });
       return {
         liveMtime: pet.liveMtime,
+        phaseSeq: pet.phaseSeq,
+        agUsageMtime: pet.agUsageMtime,
+        pricingMtime: pet.pricingMtime,
         liveSteps: pet.todaySteps,
         liveAt: pet.liveAt,
         transcriptMtime: pet.transcriptMtime,
+        activeProjectId: pet.projectId || null,
+        activeConversationId: pet.conversationId || null,
         petState: pet,
-        pet: catalog.settings.pet
+        pet: catalog.settings.pet,
+        quotaGuard: catalog.settings.quotaGuard,
+        subscriptionPlan: catalog.settings.subscriptionPlan
       };
     }
+    case 'notify_typing':
+      return notifyOverlayTyping(args);
     case 'control_ag_overlay': {
       const action = args.action === 'stop' ? 'stop' : (args.action === 'preview' ? 'preview' : 'start');
       let res;

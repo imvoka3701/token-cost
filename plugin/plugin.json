@@ -1,7 +1,7 @@
 {
   "name": "token-cost",
   "displayName": "Token Cost & Quota Guard",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Active Plus/Pro/Ultra quota guard, live 5h & weekly pacing, KV-cache leak forensics, zero-slop workspace @file prompt tightener, USD/VND token cost analytics, and Shinnosuke companion.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

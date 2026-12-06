@@ -116,6 +116,22 @@ function writePhaseDoc(pp, patch) {
   return next;
 }
 
+function patchLiveContextFast({ eventName, activeProject, conversationId, modelName }) {
+  try {
+    const lp = getLiveStatePath();
+    const cur = readJsonSafe(lp, { retries: 1 }).data;
+    const base = cur && typeof cur === 'object' ? { ...cur } : {};
+    base.updatedAt = new Date().toISOString();
+    base.event = eventName;
+    if (conversationId) base.activeConversationId = conversationId;
+    if (modelName) base.modelName = modelName;
+    if (activeProject) base.activeProject = activeProject;
+    writeJsonAtomic(lp, base, { keepBackup: false });
+  } catch {
+    // non-fatal
+  }
+}
+
 function spawnDetachedQuotaRefresh() {
   if (process.env.TOKEN_COST_NO_BG_USAGE === '1') return;
   try {
@@ -174,6 +190,12 @@ async function main() {
         error: null
       });
       const cfgFast = loadPricingConfig();
+      patchLiveContextFast({
+        eventName: 'SessionStart',
+        activeProject: wsProj,
+        conversationId: payload.conversationId || prev.conversationId || null,
+        modelName: payload.modelName || null
+      });
       ensureWindowOverlayAlive(cfgFast);
       spawnDetachedQuotaRefresh();
 
@@ -224,6 +246,13 @@ async function main() {
       const invNum = Number(payload.invocationNum || 1);
       const isSameConv = Boolean(payload.conversationId && prev.conversationId && payload.conversationId === prev.conversationId);
       const isNewTurn = !prev.turnActive || !isSameConv || invNum <= 1;
+      const wsProj = isNewTurn
+        ? recordConversationWorkspace({
+            conversationId: payload.conversationId || null,
+            workspacePaths: payload.workspacePaths || null,
+            cwd: payload.cwd || null
+          })
+        : null;
       writePhaseDoc(phasePath, {
         phase: 'thinking',
         turnActive: true,
@@ -231,6 +260,7 @@ async function main() {
         stoppedAtMs: 0,
         happyUntilMs: 0,
         alertUntilMs: 0,
+        typingUntilMs: 0,
         event: 'PreInvocation',
         invocationNum: invNum,
         turnToolCount: isNewTurn ? 0 : (Number(prev.turnToolCount) || 0),
@@ -242,6 +272,14 @@ async function main() {
         activeTool: null,
         error: null
       });
+      if (isNewTurn) {
+        patchLiveContextFast({
+          eventName: 'PreInvocation',
+          activeProject: wsProj,
+          conversationId: payload.conversationId || prev.conversationId || null,
+          modelName: payload.modelName || prev.modelName || null
+        });
+      }
       process.stdout.write('{}');
       return;
     }
@@ -332,7 +370,7 @@ async function main() {
       limitSessions: 5
     });
 
-    const quota = getQuotaStatus();
+    const quota = getQuotaStatus({ skipProjectBudgets: true });
 
     let lastTurnSteps = Number(prev.lastTurnSteps) || 0;
     let lastTurnCostUsd = Number(prev.lastTurnCostUsd) || 0;
@@ -367,6 +405,7 @@ async function main() {
     const liveState = {
       updatedAt: new Date().toISOString(),
       event: eventName,
+      activeConversationId: payload.conversationId || session?.conversationId || null,
       modelName: payload.modelName || (session && session.models[0]?.id) || null,
       activeProject: activeProject || (session ? { id: session.projectId, name: session.projectName, folderPath: session.projectPath } : null),
       lastTurn: {

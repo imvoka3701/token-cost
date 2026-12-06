@@ -2,7 +2,7 @@
   "name": "antigravity-token-cost",
   "displayName": "Antigravity Token Cost & Quota Guard",
   "description": "Active Plus/Pro/Ultra quota pacing, KV-cache forensics, workspace-grounded prompt tightener, live status bar token counter, and USD/VND cost dashboard for Antigravity.",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "publisher": "spraxys",
   "license": "MIT",
   "engines": {
