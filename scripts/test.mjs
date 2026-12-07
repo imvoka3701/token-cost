@@ -830,6 +830,8 @@ function testUiIntegrity() {
   assert.ok(overlaySrcV255.includes('OVERLAY_REV = 255'), 'Overlay revision must match rev 255');
   const studioSrcV255 = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-studio.js'), 'utf8');
   assert.ok(studioSrcV255.includes('hasCleanGridSeparators'), 'chibi-studio.js must guard against false-positive 2x2 slicing on single images');
+  const exprSrcV2 = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-expression-engine.js'), 'utf8');
+  assert.ok(exprSrcV2.includes('detectFaceLandmarksCV') && exprSrcV2.includes('paintSurgicalPatch') && exprSrcV2.includes('EYE_STYLES'), 'chibi-expression-engine.js must export CV eye-pair detector and surgical face patcher');
 
   console.log('[PASS] UI & Overlay v2.5 integrity tests (self-contained plugin/dist/overlay + 8 pure-RGBA companion modules verified)');
 }

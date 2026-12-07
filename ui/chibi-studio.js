@@ -7,12 +7,13 @@
 import { PET_STATES } from './pet-sprites.js';
 import {
   EXPRESSION_MODES,
+  EYE_STYLES,
   RIG_PRESETS,
   detectCharacterRig,
   synthesizeExpressiveChibiPose
 } from './chibi-expression-engine.js';
 
-export { EXPRESSION_MODES, RIG_PRESETS, detectCharacterRig };
+export { EXPRESSION_MODES, EYE_STYLES, RIG_PRESETS, detectCharacterRig };
 
 const FRAME_SIZE = 320;
 const SHEET_CELL = 224;
@@ -510,11 +511,14 @@ export async function buildCompositeChibiBundle({
   accent,
   catchphrase,
   slots,
-  expressionMode = 'anime-express',
+  expressionMode = 'anime-face-rebuild',
+  eyeStyle = 'auto',
   rigPreset = 'auto',
-  faceOffsetY = 0
+  faceOffsetX = 0,
+  faceOffsetY = 0,
+  eyeScale = 0
 }) {
-  const exprOpts = { expressionMode, rigPreset, faceOffsetY };
+  const exprOpts = { expressionMode, eyeStyle, rigPreset, faceOffsetX, faceOffsetY, eyeScale };
   const hydrated = {};
   for (const st of PET_STATES) {
     if (slots[st]) {

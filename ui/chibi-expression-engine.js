@@ -1,17 +1,24 @@
-// Dedicated Chibi Facial Expression & 2-Zone Articulated Live-Rig Synthesizer
-// Brings ANY single uploaded image (anime PNG, Pikachu, cat photo, sticker) genuinely alive across all 12 poses:
-//  1. Alpha-silhouette landmark detector (auto-locates head, neck pivot, eyes, cheeks, mouth + preset/offset controls)
-//  2. Feathered 2-zone Head/Body independent articulation (head tilts/bobs independently of torso; hip-sway shear on dance/walk)
-//  3. Clipped head-alpha Manga mood shading (forehead dread gloom, rosy /// anime blush, sleep bubble, anger vein, sparkles)
-//  4. Optional "Tái tạo Mắt-Miệng Anime Động" mode (local median skin/fur sampling + dynamic anime eyes/mouths for all 12 poses!)
+// Dedicated Chibi Facial Expression & 2-Zone Articulated Live-Rig Synthesizer (v2 — CV Eye-Pair Edition)
+// Brings ANY single uploaded image (Pikachu, anime PNG, mascot, cat photo, sticker) genuinely alive across all 12 poses:
+//  1. Main-core horizontal-run tracker (ignores protruding tails, weapons, or floating Pokéballs!)
+//  2. Automatic CV dark eye-pair + mouth landmark detector & original eye-style/color classifier (chibi-dot vs anime-iris)
+//  3. Surgical 3-zone local skin/fur patcher (replaces ONLY eyes & mouth — preserves iconic cheeks, ears, hair & props!)
+//  4. Porter-Duff-exact 2-zone Head/Body independent articulation (zero dark alpha seam)
+//  5. 12 distinct cel-shaded facial expressions + Manga head mood & world FX
 
 const FRAME_SIZE = 320;
 const BASELINE_Y = 310;
 
 export const EXPRESSION_MODES = [
-  { id: 'anime-express', nameVi: 'Biểu cảm Manga + Khớp động', nameEn: 'Manga Express + Live Rig' },
-  { id: 'anime-face-rebuild', nameVi: 'Tái tạo Mắt-Miệng Anime', nameEn: 'Rebuild Dynamic Anime Face' },
+  { id: 'anime-face-rebuild', nameVi: 'Tái tạo Mắt-Miệng Động', nameEn: 'Dynamic Eyes & Mouth' },
+  { id: 'anime-express', nameVi: 'Giữ mặt gốc + Hiệu ứng Manga', nameEn: 'Keep Face + Manga FX' },
   { id: 'rig-only', nameVi: 'Chỉ Khớp chuyển động 2D', nameEn: '2D Motion Rig Only' }
+];
+
+export const EYE_STYLES = [
+  { id: 'auto', nameVi: 'Tự nhận theo ảnh', nameEn: 'Auto-match' },
+  { id: 'chibi-dot', nameVi: 'Mắt Chibi Tròn', nameEn: 'Round Chibi' },
+  { id: 'anime-iris', nameVi: 'Mắt Anime Màu', nameEn: 'Anime Iris' }
 ];
 
 export const RIG_PRESETS = [
@@ -20,10 +27,261 @@ export const RIG_PRESETS = [
   { id: 'round', nameVi: 'Thú tròn (Pikachu...)', nameEn: 'Round Mascot' }
 ];
 
+function clamp(v, lo, hi) {
+  return v < lo ? lo : (v > hi ? hi : v);
+}
+
+function rgbToHslSat(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return max - min;
+}
+
 /**
- * Analyze normalized 320x320 RGBA character silhouette to detect head, neck pivot, eye/cheek/mouth bands.
+ * Detect actual left/right eye blobs and mouth position inside the character's main opaque head core.
  */
-export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetY = 0 } = {}) {
+function detectFaceLandmarksCV(data, w, h, coreMinX, coreMaxX, solidHeadTopY, neckY, headCxFallback, headW) {
+  const headSpan = Math.max(48, neckY - solidHeadTopY);
+  const searchY0 = Math.max(4, Math.round(solidHeadTopY + headSpan * 0.14));
+  const searchY1 = Math.min(h - 6, Math.round(solidHeadTopY + headSpan * 0.88));
+  if (searchY1 <= searchY0 + 10) return null;
+
+  // Compute safe interior mask: pixel is dark AND at least marginPx inside the horizontal & vertical silhouette
+  const marginX = Math.max(10, Math.round(headW * 0.08));
+  const visited = new Uint8Array(w * h);
+  const darkMask = new Uint8Array(w * h);
+
+  for (let y = searchY0; y <= searchY1; y++) {
+    const cL = coreMinX[y];
+    const cR = coreMaxX[y];
+    if (cR <= cL + marginX * 2 + 12) continue;
+    const xStart = cL + marginX;
+    const xEnd = cR - marginX;
+    const rowOff = y * w * 4;
+    for (let x = xStart; x <= xEnd; x++) {
+      const idx = rowOff + x * 4;
+      if (data[idx + 3] < 190) continue;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      // Dark eye/pupil/lash pixel (exclude pure red cheeks: R high & G,B low has luma ~76, so require r < 110)
+      if (luma < 82 && r < 110) {
+        // Verify opaque body above & below (not outer top/bottom contour)
+        const upIdx = (Math.max(0, y - 6) * w + x) * 4 + 3;
+        const dnIdx = (Math.min(h - 1, y + 6) * w + x) * 4 + 3;
+        if (data[upIdx] >= 160 && data[dnIdx] >= 160) {
+          darkMask[y * w + x] = 1;
+        }
+      }
+    }
+  }
+
+  // BFS connected components for candidate dark eye blobs
+  const blobs = [];
+  const queue = new Int32Array(w * h);
+  for (let y = searchY0; y <= searchY1; y++) {
+    for (let x = 4; x < w - 4; x++) {
+      const start = y * w + x;
+      if (!darkMask[start] || visited[start]) continue;
+      let qh = 0;
+      let qt = 0;
+      visited[start] = 1;
+      queue[qt++] = start;
+      let minX = x;
+      let maxX = x;
+      let minY = y;
+      let maxY = y;
+      let sumX = 0;
+      let sumY = 0;
+      let area = 0;
+
+      while (qh < qt) {
+        const cur = queue[qh++];
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        area++;
+        sumX += cx;
+        sumY += cy;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+
+        const nb = [cur - 1, cur + 1, cur - w, cur + w];
+        for (let k = 0; k < 4; k++) {
+          const ni = nb[k];
+          if (ni >= 0 && ni < w * h && darkMask[ni] && !visited[ni]) {
+            visited[ni] = 1;
+            queue[qt++] = ni;
+          }
+        }
+      }
+
+      const bw = maxX - minX + 1;
+      const bh = maxY - minY + 1;
+      if (area < 24 || area > 2200) continue;
+      if (bw < 5 || bh < 5 || bw > 54 || bh > 54) continue;
+      const ratio = bw / bh;
+      if (ratio < 0.42 || ratio > 2.4) continue;
+      const density = area / (bw * bh);
+      if (density < 0.28) continue;
+
+      blobs.push({
+        cx: sumX / area,
+        cy: sumY / area,
+        minX, maxX, minY, maxY, bw, bh, area, density
+      });
+    }
+  }
+
+  if (blobs.length < 2) return null;
+
+  const expectedY = solidHeadTopY + headSpan * 0.50;
+  let bestPair = null;
+  let bestScore = -1e9;
+
+  for (let i = 0; i < blobs.length; i++) {
+    for (let j = i + 1; j < blobs.length; j++) {
+      const a = blobs[i].cx <= blobs[j].cx ? blobs[i] : blobs[j];
+      const b = blobs[i].cx <= blobs[j].cx ? blobs[j] : blobs[i];
+      const dx = b.cx - a.cx;
+      const dy = Math.abs(b.cy - a.cy);
+
+      if (dx < Math.max(18, headW * 0.16) || dx > headW * 0.72) continue;
+      if (dy > Math.max(11, dx * 0.22)) continue;
+
+      const sizeSim = Math.min(a.area, b.area) / Math.max(a.area, b.area);
+      if (sizeSim < 0.42) continue;
+      const dimSim = Math.min(a.bw + a.bh, b.bw + b.bh) / Math.max(a.bw + a.bh, b.bw + b.bh);
+      if (dimSim < 0.55) continue;
+
+      const midX = (a.cx + b.cx) * 0.5;
+      const midY = (a.cy + b.cy) * 0.5;
+      const symErr = Math.abs(midX - headCxFallback) / Math.max(30, headW * 0.5);
+      const yErr = Math.abs(midY - expectedY) / Math.max(30, headSpan * 0.5);
+
+      // Prefer compact filled round/oval eyes on bright skin/fur background
+      const avgDensity = (a.density + b.density) * 0.5;
+      const avgSize = Math.min(1.0, Math.sqrt((a.area + b.area) * 0.5) / 14);
+      const score =
+        sizeSim * 3.0 +
+        dimSim * 2.0 +
+        avgDensity * 2.2 +
+        avgSize * 1.6 -
+        (dy / Math.max(10, dx)) * 4.5 -
+        symErr * 1.8 -
+        yErr * 1.4;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestPair = [a, b];
+      }
+    }
+  }
+
+  if (!bestPair || bestScore < 2.2) return null;
+
+  const [leftEye, rightEye] = bestPair;
+  const cx = (leftEye.cx + rightEye.cx) * 0.5;
+  const eyeY = (leftEye.cy + rightEye.cy) * 0.5;
+  const eyeSpread = (rightEye.cx - leftEye.cx) * 0.5;
+  const eyeRx = Math.max(6.5, Math.min(20, (leftEye.bw + rightEye.bw) * 0.27));
+  const eyeRy = Math.max(6.5, Math.min(22, (leftEye.bh + rightEye.bh) * 0.27));
+
+  // Classify original eye style (compact black chibi-dot vs colored anime-iris) + sample iris color!
+  let darkCount = 0;
+  let scleraCount = 0;
+  let irisR = 0;
+  let irisG = 0;
+  let irisB = 0;
+  let irisCount = 0;
+  let totalEyePx = 0;
+  for (const eb of [leftEye, rightEye]) {
+    const pad = 3;
+    const x0 = Math.max(0, eb.minX - pad);
+    const x1 = Math.min(w - 1, eb.maxX + pad);
+    const y0 = Math.max(0, eb.minY - pad);
+    const y1 = Math.min(h - 1, eb.maxY + pad);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const p = (y * w + x) * 4;
+        if (data[p + 3] < 180) continue;
+        const r = data[p];
+        const g = data[p + 1];
+        const b = data[p + 2];
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const sat = rgbToHslSat(r, g, b);
+        totalEyePx++;
+        if (luma < 65) darkCount++;
+        else if (luma > 225 && sat < 28) scleraCount++;
+        else if (sat > 52 && luma >= 45 && luma <= 205 && !(r > 190 && g > 175 && b < 90)) {
+          // Exclude yellow fur around eye when sampling colored iris
+          irisR += r;
+          irisG += g;
+          irisB += b;
+          irisCount++;
+        }
+      }
+    }
+  }
+
+  const isCompactDot = (eyeRx <= 13 && irisCount < totalEyePx * 0.14 && scleraCount < totalEyePx * 0.28);
+  const detectedEyeStyle = isCompactDot ? 'chibi-dot' : 'anime-iris';
+  const detectedIrisColor = irisCount >= 14
+    ? `rgb(${Math.round(irisR / irisCount)},${Math.round(irisG / irisCount)},${Math.round(irisB / irisCount)})`
+    : '#0EA5E9';
+
+  // Detect actual mouth center directly below the midpoint between eyes
+  const mScanY0 = Math.round(eyeY + eyeRy * 0.95);
+  const mScanY1 = Math.min(h - 10, Math.round(eyeY + Math.max(24, eyeSpread * 1.18)));
+  const mScanX0 = Math.max(0, Math.round(cx - eyeSpread * 0.42));
+  const mScanX1 = Math.min(w - 1, Math.round(cx + eyeSpread * 0.42));
+  let mSumY = 0;
+  let mMinX = mScanX1;
+  let mMaxX = mScanX0;
+  let mMinY = mScanY1;
+  let mMaxY = mScanY0;
+  let mCnt = 0;
+  for (let y = mScanY0; y <= mScanY1; y++) {
+    for (let x = mScanX0; x <= mScanX1; x++) {
+      const p = (y * w + x) * 4;
+      if (data[p + 3] < 180) continue;
+      const luma = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+      if (luma < 95) {
+        mSumY += y;
+        mCnt++;
+        if (x < mMinX) mMinX = x;
+        if (x > mMaxX) mMaxX = x;
+        if (y < mMinY) mMinY = y;
+        if (y > mMaxY) mMaxY = y;
+      }
+    }
+  }
+
+  const mouthY = mCnt >= 4 ? (mSumY / mCnt) : (eyeY + Math.max(14, eyeSpread * 0.62));
+  const mouthRx = mCnt >= 4 ? clamp((mMaxX - mMinX) * 0.62 + 4, 7, Math.max(12, eyeSpread * 0.48)) : Math.max(9, eyeSpread * 0.34);
+  const mouthRy = mCnt >= 4 ? clamp((mMaxY - mMinY) * 0.62 + 4, 6, 15) : 9;
+
+  return {
+    detected: true,
+    headCx: cx,
+    eyeY,
+    eyeSpread,
+    eyeRx,
+    eyeRy,
+    mouthY,
+    mouthRx,
+    mouthRy,
+    detectedEyeStyle,
+    detectedIrisColor
+  };
+}
+
+/**
+ * Analyze normalized 320x320 RGBA character silhouette to detect main head core, neck pivot, and CV eye/mouth landmarks.
+ */
+export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetX = 0, faceOffsetY = 0, eyeScale = 0 } = {}) {
   const w = canvas.width || FRAME_SIZE;
   const h = canvas.height || FRAME_SIZE;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -33,103 +291,156 @@ export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetY = 0
   let maxY = 0;
   let minX = w;
   let maxX = 0;
-  const rowMinX = new Int16Array(h).fill(w);
-  const rowMaxX = new Int16Array(h).fill(-1);
-  const rowMass = new Int32Array(h);
+  const coreMinX = new Int16Array(h).fill(w);
+  const coreMaxX = new Int16Array(h).fill(-1);
+  const coreWidth = new Int16Array(h);
 
+  // Per row, find the WIDEST contiguous opaque run (isolates the real character body from detached tails or floating Pokéballs!)
   for (let y = 0; y < h; y++) {
-    let rMin = w;
-    let rMax = -1;
-    let cnt = 0;
     const rowOff = y * w * 4;
-    for (let x = 0; x < w; x++) {
-      if (data[rowOff + x * 4 + 3] >= 48) {
-        if (x < rMin) rMin = x;
-        if (x > rMax) rMax = x;
-        cnt++;
+    let bestL = w;
+    let bestR = -1;
+    let bestLen = 0;
+    let runL = -1;
+    for (let x = 0; x <= w; x++) {
+      const opaque = x < w && data[rowOff + x * 4 + 3] >= 64;
+      if (opaque) {
+        if (runL < 0) runL = x;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      } else if (runL >= 0) {
+        const len = x - runL;
+        if (len > bestLen) {
+          bestLen = len;
+          bestL = runL;
+          bestR = x - 1;
+        }
+        runL = -1;
       }
     }
-    if (cnt > 0) {
-      rowMinX[y] = rMin;
-      rowMaxX[y] = rMax;
-      rowMass[y] = cnt;
+    if (bestLen > 0) {
+      coreMinX[y] = bestL;
+      coreMaxX[y] = bestR;
+      coreWidth[y] = bestLen;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
-      if (rMin < minX) minX = rMin;
-      if (rMax > maxX) maxX = rMax;
     }
   }
 
   if (maxY <= minY) {
     return {
-      minY: 50, maxY: 310, height: 260, width: 180,
+      minY: 50, solidHeadTopY: 70, maxY: 310, height: 260, width: 180,
       headCx: 160, neckY: 196, headCy: 132, headR: 54,
-      eyeY: 140, eyeSpread: 24, cheekY: 156, mouthY: 164
+      eyeY: 140, eyeSpread: 24, eyeRx: 10, eyeRy: 10,
+      cheekY: 156, mouthY: 164, mouthRx: 10, mouthRy: 8,
+      cvDetected: false, detectedEyeStyle: 'anime-iris', detectedIrisColor: '#0EA5E9'
     };
   }
 
   const charH = maxY - minY + 1;
   const charW = maxX - minX + 1;
 
-  // Detect head top ignoring thin antenna / tall ears (e.g. Pikachu ears / ahoge): first row with >= 42% of charW
+  // Peak contiguous core width (used to ignore thin protruding ears/ahoge at top of head)
+  let peakCoreW = 0;
+  for (let y = minY; y <= maxY; y++) {
+    if (coreWidth[y] > peakCoreW) peakCoreW = coreWidth[y];
+  }
+  const solidThresh = Math.max(28, peakCoreW * 0.56);
   let solidHeadTopY = minY;
-  const solidThresh = Math.max(24, charW * 0.42);
-  for (let y = minY; y <= Math.min(maxY, minY + Math.round(charH * 0.48)); y++) {
-    if (rowMass[y] >= solidThresh) {
+  for (let y = minY; y <= Math.min(maxY, minY + Math.round(charH * 0.50)); y++) {
+    if (coreWidth[y] >= solidThresh) {
       solidHeadTopY = y;
       break;
     }
   }
   const effectiveH = Math.max(80, maxY - solidHeadTopY + 1);
 
-  // Scan middle band for natural neck pinch width minimum (works for chibi AND round mascots like Pikachu!)
-  const scanStart = solidHeadTopY + Math.round(effectiveH * 0.34);
-  const scanEnd = solidHeadTopY + Math.round(effectiveH * 0.70);
-  const fallbackFrac = rigPreset === 'round' ? 0.56 : rigPreset === 'chibi' ? 0.54 : 0.56;
+  // Scan middle band for natural neck pinch width minimum
+  const scanStart = solidHeadTopY + Math.round(effectiveH * 0.36);
+  const scanEnd = solidHeadTopY + Math.round(effectiveH * 0.72);
+  const fallbackFrac = rigPreset === 'round' ? 0.64 : rigPreset === 'chibi' ? 0.54 : 0.60;
   let neckY = solidHeadTopY + Math.round(effectiveH * fallbackFrac);
   if (scanEnd > scanStart + 6) {
     let minSpan = 99999;
     let pinchY = neckY;
     for (let y = scanStart; y <= scanEnd; y++) {
-      const span = rowMaxX[y] >= rowMinX[y] ? (rowMaxX[y] - rowMinX[y] + 1) : 99999;
-      if (span < minSpan && span > 18) {
+      const span = coreWidth[y] > 0 ? coreWidth[y] : 99999;
+      if (span < minSpan && span > 20) {
         minSpan = span;
         pinchY = y;
       }
     }
     let headPeakW = 0;
     for (let y = solidHeadTopY; y <= scanStart; y++) {
-      const span = rowMaxX[y] >= rowMinX[y] ? (rowMaxX[y] - rowMinX[y] + 1) : 0;
-      if (span > headPeakW) headPeakW = span;
+      if (coreWidth[y] > headPeakW) headPeakW = coreWidth[y];
     }
-    if (headPeakW > 0 && minSpan < headPeakW * 0.90) {
+    if (headPeakW > 0 && minSpan < headPeakW * 0.88) {
       neckY = pinchY;
     }
   }
 
-  // Head horizontal center & radius across the upper-head solid rows
+  // Head horizontal center & width from widest contiguous core (ignores detached tail/Pokéball!)
   const headMidY = Math.round((solidHeadTopY + neckY) * 0.5);
   let sumCx = 0;
   let sumW = 0;
   let nRows = 0;
-  for (let y = Math.max(solidHeadTopY, headMidY - 14); y <= Math.min(neckY, headMidY + 14); y++) {
-    if (rowMaxX[y] >= rowMinX[y]) {
-      sumCx += (rowMinX[y] + rowMaxX[y]) * 0.5;
-      sumW += (rowMaxX[y] - rowMinX[y] + 1);
+  for (let y = Math.max(solidHeadTopY, headMidY - 16); y <= Math.min(neckY, headMidY + 16); y++) {
+    if (coreWidth[y] > 0) {
+      sumCx += (coreMinX[y] + coreMaxX[y]) * 0.5;
+      sumW += coreWidth[y];
       nRows++;
     }
   }
-  const headCx = nRows > 0 ? sumCx / nRows : (minX + maxX) * 0.5;
-  const headW = nRows > 0 ? sumW / nRows : charW * 0.68;
+  let headCx = nRows > 0 ? sumCx / nRows : (minX + maxX) * 0.5;
+  const headW = nRows > 0 ? sumW / nRows : peakCoreW;
   const headR = Math.max(28, Math.min(82, headW * 0.44));
 
-  const offsetPx = (Number(faceOffsetY) || 0) * charH * 0.01;
-  const eyeFrac = rigPreset === 'round' ? 0.48 : rigPreset === 'chibi' ? 0.52 : 0.50;
   const headSpan = Math.max(48, neckY - solidHeadTopY);
-  const eyeY = Math.max(solidHeadTopY + 16, Math.min(maxY - 36, solidHeadTopY + headSpan * eyeFrac + offsetPx));
-  const eyeSpread = Math.max(15, Math.min(36, headR * 0.44));
-  const cheekY = eyeY + Math.max(11, headR * 0.24);
-  const mouthY = eyeY + Math.max(15, headR * 0.34);
+  const eyeFrac = rigPreset === 'round' ? 0.52 : rigPreset === 'chibi' ? 0.50 : 0.50;
+
+  let eyeY = solidHeadTopY + headSpan * eyeFrac;
+  let eyeSpread = clamp(headR * 0.44, 16, 38);
+  let eyeRx = clamp(headR * 0.18, 8, 15);
+  let eyeRy = clamp(headR * 0.19, 8, 16);
+  let mouthY = eyeY + Math.max(15, headR * 0.34);
+  let mouthRx = 10;
+  let mouthRy = 8;
+  let cvDetected = false;
+  let detectedEyeStyle = rigPreset === 'round' ? 'chibi-dot' : 'anime-iris';
+  let detectedIrisColor = '#0EA5E9';
+
+  // Run automatic CV eye-pair + mouth detector!
+  const cv = detectFaceLandmarksCV(data, w, h, coreMinX, coreMaxX, solidHeadTopY, neckY, headCx, headW);
+  if (cv && cv.detected) {
+    cvDetected = true;
+    headCx = cv.headCx;
+    eyeY = cv.eyeY;
+    eyeSpread = cv.eyeSpread;
+    eyeRx = cv.eyeRx;
+    eyeRy = cv.eyeRy;
+    mouthY = cv.mouthY;
+    mouthRx = cv.mouthRx;
+    mouthRy = cv.mouthRy;
+    detectedEyeStyle = cv.detectedEyeStyle;
+    detectedIrisColor = cv.detectedIrisColor;
+    // Ensure neck split sits strictly below the detected mouth so mouth never splits across head/body!
+    if (neckY < mouthY + 18) {
+      neckY = Math.min(maxY - 18, Math.round(mouthY + 22));
+    }
+  }
+
+  // Apply user fine-tune offsets (X / Y / Eye scale)
+  const offXPx = (Number(faceOffsetX) || 0) * headW * 0.008;
+  const offYPx = (Number(faceOffsetY) || 0) * charH * 0.008;
+  const scaleMul = clamp(1 + (Number(eyeScale) || 0) * 0.012, 0.7, 1.45);
+
+  headCx = clamp(headCx + offXPx, 56, w - 56);
+  eyeY = clamp(eyeY + offYPx, solidHeadTopY + 14, maxY - 30);
+  mouthY = clamp(mouthY + offYPx, eyeY + 10, maxY - 16);
+  eyeRx = clamp(eyeRx * scaleMul, 6, 24);
+  eyeRy = clamp(eyeRy * scaleMul, 6, 26);
+
+  const cheekY = eyeY + Math.max(11, eyeRy * 1.55);
 
   return {
     minY,
@@ -143,9 +454,59 @@ export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetY = 0
     headR,
     eyeY,
     eyeSpread,
+    eyeRx,
+    eyeRy,
     cheekY,
-    mouthY
+    mouthY,
+    mouthRx,
+    mouthRy,
+    cvDetected,
+    detectedEyeStyle,
+    detectedIrisColor
   };
+}
+
+/**
+ * Sample true local skin/fur tone from a ring directly around a feature `(fx, fy)` —
+ * excludes dark ink outlines AND excludes saturated red/pink cheeks so yellow/peach fur stays pure!
+ */
+function sampleLocalSkinRing(data, w, h, fx, fy, innerR, outerR, fallback) {
+  const rs = [];
+  const gs = [];
+  const bs = [];
+  const x0 = Math.max(0, Math.floor(fx - outerR));
+  const x1 = Math.min(w - 1, Math.ceil(fx + outerR));
+  const y0 = Math.max(0, Math.floor(fy - outerR));
+  const y1 = Math.min(h - 1, Math.ceil(fy + outerR));
+  const inSq = innerR * innerR;
+  const outSq = outerR * outerR;
+
+  for (let y = y0; y <= y1; y += 2) {
+    for (let x = x0; x <= x1; x += 2) {
+      const dx = x - fx;
+      const dy = y - fy;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < inSq || dSq > outSq) continue;
+      const idx = (y * w + x) * 4;
+      if (data[idx + 3] < 215) continue;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      // Exclude dark outlines/pupils & bright red cheek circles
+      if (luma < 115) continue;
+      if (r > 175 && r - g > 75 && g < 110) continue;
+      rs.push(r);
+      gs.push(g);
+      bs.push(b);
+    }
+  }
+  if (rs.length < 5) return fallback;
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const mid = Math.floor(rs.length * 0.55);
+  return { r: rs[mid], g: gs[mid], b: bs[mid] };
 }
 
 function sampleMedianFaceColor(canvas, rig) {
@@ -153,64 +514,38 @@ function sampleMedianFaceColor(canvas, rig) {
   const w = canvas.width;
   const h = canvas.height;
   const data = ctx.getImageData(0, 0, w, h).data;
-  const rs = [];
-  const gs = [];
-  const bs = [];
-  const x0 = Math.max(0, Math.round(rig.headCx - rig.eyeSpread * 0.7));
-  const x1 = Math.min(w - 1, Math.round(rig.headCx + rig.eyeSpread * 0.7));
-  const y0 = Math.max(0, Math.round(rig.eyeY - rig.headR * 0.32));
-  const y1 = Math.min(h - 1, Math.round(rig.mouthY + 6));
-
-  for (let y = y0; y <= y1; y += 2) {
-    for (let x = x0; x <= x1; x += 2) {
-      const idx = (y * w + x) * 4;
-      const a = data[idx + 3];
-      if (a < 210) continue;
-      const r = data[idx];
-      const g = data[idx + 1];
-      const b = data[idx + 2];
-      // Exclude dark ink outlines/pupils so we sample true skin/fur tone!
-      if (r + g + b < 170) continue;
-      rs.push(r);
-      gs.push(g);
-      bs.push(b);
-    }
-  }
-  if (rs.length < 6) return { r: 255, g: 233, b: 220, css: '#FFE9DC' };
-  rs.sort((a, b) => a - b);
-  gs.sort((a, b) => a - b);
-  bs.sort((a, b) => a - b);
-  const mid = Math.floor(rs.length * 0.55);
-  const r = rs[mid];
-  const g = gs[mid];
-  const b = bs[mid];
-  return { r, g, b, css: `rgb(${r},${g},${b})` };
+  const fallback = { r: 255, g: 233, b: 220 };
+  const center = sampleLocalSkinRing(data, w, h, rig.headCx, (rig.eyeY + rig.mouthY) * 0.5, 4, Math.max(26, rig.eyeSpread * 0.9), fallback);
+  const left = sampleLocalSkinRing(data, w, h, rig.headCx - rig.eyeSpread, rig.eyeY, rig.eyeRx * 1.15, rig.eyeRx * 2.1, center);
+  const right = sampleLocalSkinRing(data, w, h, rig.headCx + rig.eyeSpread, rig.eyeY, rig.eyeRx * 1.15, rig.eyeRx * 2.1, center);
+  const mouth = sampleLocalSkinRing(data, w, h, rig.headCx, rig.mouthY, Math.max(5, rig.mouthRx * 0.9), Math.max(14, rig.mouthRx * 1.9), center);
+  return { center, left, right, mouth };
 }
 
 function getPoseArticulation(pose) {
   switch (pose) {
     case 'walk1':
-      return { bodyY: -7, bodyDeg: -3.0, bodySx: 1.01, bodySy: 1.02, hipShear: -0.04, headDeg: -4.5, headDy: -2, headDx: -2 };
+      return { bodyY: -7, bodyDeg: -3.2, bodySx: 1.01, bodySy: 1.03, hipShear: -0.04, headDeg: -4.8, headDy: -2, headDx: -2 };
     case 'walk2':
-      return { bodyY: -4, bodyDeg: 3.0, bodySx: 1.02, bodySy: 0.99, hipShear: 0.04, headDeg: 4.5, headDy: 0, headDx: 2 };
+      return { bodyY: -4, bodyDeg: 3.2, bodySx: 1.02, bodySy: 0.99, hipShear: 0.04, headDeg: 4.8, headDy: 0, headDx: 2 };
     case 'typing':
       return { bodyY: 3, bodyDeg: 1.5, bodySx: 1.02, bodySy: 0.97, hipShear: 0, headDeg: 5.5, headDy: 3, headDx: 2 };
     case 'peek':
-      return { bodyY: -2, bodyDeg: 3.0, bodySx: 1.0, bodySy: 1.01, hipShear: 0.03, headDeg: 10.5, headDy: -1, headDx: 5 };
+      return { bodyY: -2, bodyDeg: 3.2, bodySx: 1.0, bodySy: 1.01, hipShear: 0.03, headDeg: 10.5, headDy: -1, headDx: 5 };
     case 'thinking':
-      return { bodyY: 1, bodyDeg: -1.2, bodySx: 1.0, bodySy: 1.0, hipShear: 0, headDeg: -11.5, headDy: 1, headDx: -4 };
+      return { bodyY: 1, bodyDeg: -1.4, bodySx: 1.0, bodySy: 1.0, hipShear: 0, headDeg: -11.5, headDy: 1, headDx: -4 };
     case 'working':
-      return { bodyY: -5, bodyDeg: -2.5, bodySx: 1.02, bodySy: 1.02, hipShear: -0.02, headDeg: -4.0, headDy: -2, headDx: -1 };
+      return { bodyY: -5, bodyDeg: -2.5, bodySx: 1.02, bodySy: 1.02, hipShear: -0.02, headDeg: -4.2, headDy: -2, headDx: -1 };
     case 'happy':
-      return { bodyY: -16, bodyDeg: -1.5, bodySx: 0.95, bodySy: 1.07, hipShear: 0, headDeg: -6.5, headDy: -4, headDx: 0 };
+      return { bodyY: -16, bodyDeg: -1.6, bodySx: 0.95, bodySy: 1.07, hipShear: 0, headDeg: -6.5, headDy: -4, headDx: 0 };
     case 'alert':
-      return { bodyY: -9, bodyDeg: 1.8, bodySx: 0.95, bodySy: 1.06, hipShear: 0.02, headDeg: 4.5, headDy: -3, headDx: 2 };
+      return { bodyY: -10, bodyDeg: 2.0, bodySx: 0.95, bodySy: 1.06, hipShear: 0.02, headDeg: 4.8, headDy: -3, headDx: 2 };
     case 'sleep':
-      return { bodyY: 8, bodyDeg: -3.2, bodySx: 1.07, bodySy: 0.89, hipShear: -0.03, headDeg: -12.0, headDy: 7, headDx: -4 };
+      return { bodyY: 8, bodyDeg: -3.5, bodySx: 1.07, bodySy: 0.89, hipShear: -0.03, headDeg: -12.0, headDy: 7, headDx: -4 };
     case 'butt':
-      return { bodyY: -6, bodyDeg: 2.5, bodySx: 1.04, bodySy: 0.97, hipShear: 0.11, headDeg: -8.0, headDy: -1, headDx: -4 };
+      return { bodyY: -6, bodyDeg: 2.8, bodySx: 1.04, bodySy: 0.97, hipShear: 0.11, headDeg: -8.0, headDy: -1, headDx: -4 };
     case 'shy':
-      return { bodyY: 3, bodyDeg: -2.0, bodySx: 0.97, bodySy: 0.97, hipShear: -0.02, headDeg: -9.5, headDy: 3, headDx: -3 };
+      return { bodyY: 3, bodyDeg: -2.2, bodySx: 0.97, bodySy: 0.97, hipShear: -0.02, headDeg: -9.5, headDy: 3, headDx: -3 };
     default:
       return { bodyY: 0, bodyDeg: 0, bodySx: 1, bodySy: 1, hipShear: 0, headDeg: 0, headDy: 0, headDx: 0 };
   }
@@ -220,12 +555,12 @@ function getPoseArticulation(pose) {
  * Porter-Duff-exact 2-zone Head/Body split around `rig.neckY`:
  *  - Lower Body stays 100% opaque across `[splitY, h)` and feathers 0->1 strictly ABOVE `[splitY - 14, splitY]`.
  *  - Upper Head stays 100% opaque across `[0, splitY]` and feathers 1->0 across `[splitY, splitY + 16]`.
- *  - Compositing Head `source-over` Body yields alpha_out = a_head + 1.0 * (1 - a_head) === 1.000 everywhere (ZERO dark alpha seam!).
+ *  - Compositing Head `source-over` Body yields alpha_out === 1.000 everywhere (ZERO dark alpha seam!).
  */
 function buildSplitHeadBodyCanvases(baseCanvas, rig) {
   const w = baseCanvas.width;
   const h = baseCanvas.height;
-  const splitY = Math.max(48, Math.min(h - 32, Math.round(rig.neckY)));
+  const splitY = Math.max(48, Math.min(h - 24, Math.round(rig.neckY)));
 
   const bodyCv = document.createElement('canvas');
   bodyCv.width = w; bodyCv.height = h;
@@ -293,11 +628,11 @@ function drawFourPointSparkle(ctx, x, y, r, fillCol, strokeCol) {
 }
 
 function drawAnimeBlush(ctx, rig, strength = 0.72) {
-  const lx = rig.headCx - rig.eyeSpread * 1.15;
-  const rx = rig.headCx + rig.eyeSpread * 1.15;
+  const lx = rig.headCx - rig.eyeSpread * 1.12;
+  const rx = rig.headCx + rig.eyeSpread * 1.12;
   const cy = rig.cheekY;
-  const rX = Math.max(9, rig.headR * 0.24);
-  const rY = Math.max(5, rX * 0.5);
+  const rX = Math.max(8, rig.eyeRx * 1.05);
+  const rY = Math.max(4.5, rX * 0.48);
   ctx.save();
   ctx.globalAlpha = strength;
   ctx.fillStyle = '#FB7185';
@@ -315,209 +650,299 @@ function drawAnimeBlush(ctx, rig, strength = 0.72) {
   ctx.restore();
 }
 
+function paintSurgicalPatch(ctx, x, y, rx, ry, col) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  const maxR = Math.max(rx, ry);
+  ctx.translate(x, y);
+  ctx.scale(rx / maxR, ry / maxR);
+  const g = ctx.createRadialGradient(0, 0, maxR * 0.48, 0, 0, maxR);
+  g.addColorStop(0, `rgba(${col.r},${col.g},${col.b},1)`);
+  g.addColorStop(0.76, `rgba(${col.r},${col.g},${col.b},0.98)`);
+  g.addColorStop(1, `rgba(${col.r},${col.g},${col.b},0)`);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, maxR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 /**
- * Paint real rebuilt cel-shaded Japanese Anime Eyes & Mouths onto the character's head canvas
- * (sampled skin/fur patch fill + 12 pose-reactive anime expressions!).
+ * Surgically replace ONLY the character's eyes & mouth (preserving cheeks, hair, ears, props!)
+ * and paint style-matched cel-shaded facial expressions across all active poses.
  */
-function paintRebuiltAnimeFaceOnHead(hctx, rig, faceColor, pose) {
-  const ink = '#1F1229';
+function paintRebuiltDynamicFaceOnHead(hctx, rig, faceColors, pose, eyeStylePref = 'auto') {
+  // Keep `idle` 100% faithful to the user's original art unless eyes were explicitly overridden,
+  // so the character stays instantly recognizable at rest and springs to life on every emotion/action!
+  if (pose === 'idle') return;
+
+  const ink = '#1B1124';
   const cx = rig.headCx;
   const ey = rig.eyeY;
   const sp = rig.eyeSpread;
   const my = rig.mouthY;
-  const eyeW = Math.max(9, Math.min(15, rig.headR * 0.24));
+  const exR = Math.max(7.5, Math.min(18, rig.eyeRx));
+  const eyR = Math.max(7.5, Math.min(20, rig.eyeRy));
+  const resolvedStyle = (eyeStylePref === 'chibi-dot' || eyeStylePref === 'anime-iris')
+    ? eyeStylePref
+    : (rig.detectedEyeStyle || 'chibi-dot');
 
-  // 1. Softly blend feathered skin/fur mask strictly over original eyes, cheeks & mouth (source-atop keeps silhouette crisp!)
-  hctx.save();
-  hctx.globalCompositeOperation = 'source-atop';
-  const patchRadX = Math.max(sp + eyeW + 18, rig.headR * 0.98);
-  const patchRadY = Math.max(26, (my - ey) + eyeW * 1.55);
-  const patchCy = (ey + my) * 0.50;
-  const grd = hctx.createRadialGradient(cx, patchCy, patchRadX * 0.42, cx, patchCy, patchRadX * 1.08);
-  grd.addColorStop(0, `rgba(${faceColor.r},${faceColor.g},${faceColor.b},0.99)`);
-  grd.addColorStop(0.84, `rgba(${faceColor.r},${faceColor.g},${faceColor.b},0.96)`);
-  grd.addColorStop(1, `rgba(${faceColor.r},${faceColor.g},${faceColor.b},0)`);
-  hctx.fillStyle = grd;
-  hctx.beginPath();
-  hctx.ellipse(cx, patchCy, patchRadX, patchRadY, 0, 0, Math.PI * 2);
-  hctx.fill();
-  hctx.restore();
+  // 1. Surgical 3-spot patch (left eye, right eye, mouth) — NEVER touches iconic cheeks or ears!
+  const patchEyeRx = exR * 1.48 + 3;
+  const patchEyeRy = eyR * 1.48 + 3;
+  paintSurgicalPatch(hctx, cx - sp, ey, patchEyeRx, patchEyeRy, faceColors.left);
+  paintSurgicalPatch(hctx, cx + sp, ey, patchEyeRx, patchEyeRy, faceColors.right);
+  paintSurgicalPatch(hctx, cx, my, Math.max(12, rig.mouthRx * 1.55), Math.max(11, rig.mouthRy * 1.55), faceColors.mouth);
 
-  // 2. Draw crisp anime blush underneath eyes for emotional poses
-  if (pose === 'happy' || pose === 'shy' || pose === 'butt' || pose === 'idle') {
-    drawAnimeBlush(hctx, rig, pose === 'shy' ? 0.92 : pose === 'happy' ? 0.78 : 0.45);
+  // 2. Soft blush on shy/happy if not already a red-cheeked mascot (or subtle extra sparkle-blush on shy)
+  if (pose === 'shy') {
+    drawAnimeBlush(hctx, rig, 0.72);
+  } else if ((pose === 'happy' || pose === 'butt') && resolvedStyle === 'anime-iris') {
+    drawAnimeBlush(hctx, rig, 0.65);
   }
 
-  // 3. Draw dynamic Japanese Anime Eyes for each pose
+  // 3. Draw style-matched Eyes for each pose
   hctx.save();
   hctx.lineCap = 'round';
   hctx.lineJoin = 'round';
 
-  const drawGlossEye = (ex, isRight, { gazeX = 0, gazeY = 0, sharp = false, sparkle = false, big = false } = {}) => {
-    const rX = eyeW * (big ? 0.94 : 0.85);
-    const rY = eyeW * (sharp ? 0.82 : big ? 1.06 : 0.96);
+  const drawOpenEye = (ex, isRight, { gazeX = 0, gazeY = 0, sharp = false, sparkle = false, big = false, startled = false } = {}) => {
+    const rX = exR * (big ? 1.12 : 1.0);
+    const rY = eyR * (sharp ? 0.88 : big ? 1.16 : 1.02);
+
+    if (resolvedStyle === 'chibi-dot') {
+      if (startled) {
+        // Huge startled white cartoon eye with tiny pinpoint pupil!
+        hctx.fillStyle = '#FFFFFF';
+        hctx.strokeStyle = ink;
+        hctx.lineWidth = 2.6;
+        hctx.beginPath(); hctx.ellipse(ex, ey, rX * 1.18, rY * 1.24, 0, 0, Math.PI * 2); hctx.fill(); hctx.stroke();
+        hctx.fillStyle = ink;
+        hctx.beginPath(); hctx.arc(ex + gazeX, ey + gazeY, Math.max(2.6, rX * 0.34), 0, Math.PI * 2); hctx.fill();
+        return;
+      }
+      // Glossy kawaii rounded jet-black chibi eye (matches Pikachu / Shin / Sanrio style 1:1!)
+      hctx.fillStyle = '#120C18';
+      hctx.beginPath();
+      hctx.ellipse(ex + gazeX * 0.7, ey + gazeY * 0.7, rX, rY, 0, 0, Math.PI * 2);
+      hctx.fill();
+      // Main crisp white catchlight
+      hctx.fillStyle = '#FFFFFF';
+      hctx.beginPath();
+      hctx.ellipse(ex - rX * 0.28 + gazeX, ey - rY * 0.28 + gazeY, rX * 0.36, rY * 0.34, -0.25, 0, Math.PI * 2);
+      hctx.fill();
+      if (sparkle || big) {
+        // Secondary lower-right kawaii twinkle dot
+        hctx.beginPath();
+        hctx.arc(ex + rX * 0.32 + gazeX, ey + rY * 0.36 + gazeY, Math.max(1.8, rX * 0.20), 0, Math.PI * 2);
+        hctx.fill();
+      }
+      if (sharp) {
+        // Determined anime slant brow lid
+        const dir = isRight ? 1 : -1;
+        hctx.strokeStyle = ink;
+        hctx.lineWidth = Math.max(2.8, rX * 0.28);
+        hctx.beginPath();
+        hctx.moveTo(ex - rX * 1.05 * dir, ey - rY * 0.72);
+        hctx.lineTo(ex + rX * 1.05 * dir, ey - rY * 1.22);
+        hctx.stroke();
+      }
+      return;
+    }
+
+    // Full cel-shaded Japanese Anime Iris eye using character's sampled iris color
     hctx.fillStyle = '#FFFFFF';
     hctx.beginPath(); hctx.ellipse(ex, ey, rX, rY, 0, 0, Math.PI * 2); hctx.fill();
-    // Deep iris
     const ir = rX * 0.78;
+    const irisCol = rig.detectedIrisColor || '#0EA5E9';
     const ig = hctx.createLinearGradient(ex, ey - ir, ex, ey + ir);
     ig.addColorStop(0, '#1E1B4B');
-    ig.addColorStop(0.55, '#0EA5E9');
-    ig.addColorStop(1, '#7DD3FC');
+    ig.addColorStop(0.58, irisCol);
+    ig.addColorStop(1, '#E0F2FE');
     hctx.fillStyle = ig;
     hctx.beginPath(); hctx.ellipse(ex + gazeX, ey + 1 + gazeY, ir, ir * 1.08, 0, 0, Math.PI * 2); hctx.fill();
-    // Pupil
-    hctx.fillStyle = '#180D24';
-    hctx.beginPath(); hctx.ellipse(ex + gazeX, ey + 1.5 + gazeY, ir * 0.46, ir * 0.54, 0, 0, Math.PI * 2); hctx.fill();
-    // Upper glossy catchlight + star
+    hctx.fillStyle = '#140B1F';
+    hctx.beginPath(); hctx.ellipse(ex + gazeX, ey + 1.5 + gazeY, ir * 0.45, ir * 0.52, 0, 0, Math.PI * 2); hctx.fill();
     hctx.fillStyle = '#FFFFFF';
-    hctx.beginPath(); hctx.ellipse(ex - ir * 0.36 + gazeX, ey - ir * 0.36 + gazeY, ir * 0.34, ir * 0.28, 0, 0, Math.PI * 2); hctx.fill();
+    hctx.beginPath(); hctx.ellipse(ex - ir * 0.34 + gazeX, ey - ir * 0.34 + gazeY, ir * 0.34, ir * 0.28, 0, 0, Math.PI * 2); hctx.fill();
     if (sparkle || big) {
-      hctx.beginPath(); hctx.arc(ex + ir * 0.34 + gazeX, ey + ir * 0.44 + gazeY, Math.max(1.8, ir * 0.2), 0, Math.PI * 2); hctx.fill();
+      hctx.beginPath(); hctx.arc(ex + ir * 0.34 + gazeX, ey + ir * 0.42 + gazeY, Math.max(1.8, ir * 0.22), 0, Math.PI * 2); hctx.fill();
     }
-    // Bold anime upper eyelash arch
     const dir = isRight ? 1 : -1;
     hctx.strokeStyle = ink;
-    hctx.lineWidth = Math.max(3.4, eyeW * 0.32);
+    hctx.lineWidth = Math.max(3.2, exR * 0.30);
     hctx.beginPath();
     if (sharp) {
-      hctx.moveTo(ex - rX * 1.12 * dir, ey - rY * 0.2);
-      hctx.quadraticCurveTo(ex, ey - rY * 1.08, ex + rX * 1.15 * dir, ey - rY * 0.45);
+      hctx.moveTo(ex - rX * 1.10 * dir, ey - rY * 0.22);
+      hctx.quadraticCurveTo(ex, ey - rY * 1.08, ex + rX * 1.15 * dir, ey - rY * 0.48);
     } else {
-      hctx.moveTo(ex - rX * 1.05 * dir, ey - rY * 0.15);
-      hctx.quadraticCurveTo(ex, ey - rY * 1.18, ex + rX * 1.15 * dir, ey - rY * 0.3);
+      hctx.moveTo(ex - rX * 1.04 * dir, ey - rY * 0.14);
+      hctx.quadraticCurveTo(ex, ey - rY * 1.18, ex + rX * 1.14 * dir, ey - rY * 0.30);
     }
     hctx.stroke();
   };
 
   if (pose === 'happy') {
+    // Joyful anime `^ ^` smiling eyes!
     hctx.strokeStyle = ink;
-    hctx.lineWidth = Math.max(3.6, eyeW * 0.34);
+    hctx.lineWidth = Math.max(3.4, exR * 0.34);
     hctx.beginPath();
-    hctx.moveTo(cx - sp - eyeW * 0.85, ey + 2);
-    hctx.quadraticCurveTo(cx - sp, ey - eyeW * 0.95, cx - sp + eyeW * 0.85, ey + 2);
-    hctx.moveTo(cx + sp - eyeW * 0.85, ey + 2);
-    hctx.quadraticCurveTo(cx + sp, ey - eyeW * 0.95, cx + sp + eyeW * 0.85, ey + 2);
+    hctx.moveTo(cx - sp - exR * 0.92, ey + 2);
+    hctx.quadraticCurveTo(cx - sp, ey - eyR * 1.08, cx - sp + exR * 0.92, ey + 2);
+    hctx.moveTo(cx + sp - exR * 0.92, ey + 2);
+    hctx.quadraticCurveTo(cx + sp, ey - eyR * 1.08, cx + sp + exR * 0.92, ey + 2);
     hctx.stroke();
   } else if (pose === 'sleep') {
+    // Peaceful curved closed `u u` sleeping eyes
     hctx.strokeStyle = ink;
-    hctx.lineWidth = Math.max(3.2, eyeW * 0.28);
+    hctx.lineWidth = Math.max(3.1, exR * 0.30);
     hctx.beginPath();
-    hctx.moveTo(cx - sp - eyeW * 0.8, ey);
-    hctx.quadraticCurveTo(cx - sp, ey + eyeW * 0.72, cx - sp + eyeW * 0.8, ey);
-    hctx.moveTo(cx + sp - eyeW * 0.8, ey);
-    hctx.quadraticCurveTo(cx + sp, ey + eyeW * 0.72, cx + sp + eyeW * 0.8, ey);
+    hctx.moveTo(cx - sp - exR * 0.88, ey - 1);
+    hctx.quadraticCurveTo(cx - sp, ey + eyR * 0.82, cx - sp + exR * 0.88, ey - 1);
+    hctx.moveTo(cx + sp - exR * 0.88, ey - 1);
+    hctx.quadraticCurveTo(cx + sp, ey + eyR * 0.82, cx + sp + exR * 0.88, ey - 1);
     hctx.stroke();
   } else if (pose === 'alert') {
-    // Classic anime `> <` startled shock eyes!
+    // Classic manga `> <` shock eyes!
     hctx.strokeStyle = ink;
-    hctx.lineWidth = Math.max(3.6, eyeW * 0.32);
-    const s = eyeW * 0.78;
+    hctx.lineWidth = Math.max(3.5, exR * 0.34);
+    const s = exR * 0.86;
     hctx.beginPath();
-    hctx.moveTo(cx - sp - s, ey - s * 0.65); hctx.lineTo(cx - sp + s * 0.6, ey); hctx.lineTo(cx - sp - s, ey + s * 0.65);
-    hctx.moveTo(cx + sp + s, ey - s * 0.65); hctx.lineTo(cx + sp - s * 0.6, ey); hctx.lineTo(cx + sp + s, ey + s * 0.65);
+    hctx.moveTo(cx - sp - s, ey - s * 0.68); hctx.lineTo(cx - sp + s * 0.68, ey); hctx.lineTo(cx - sp - s, ey + s * 0.68);
+    hctx.moveTo(cx + sp + s, ey - s * 0.68); hctx.lineTo(cx + sp - s * 0.68, ey); hctx.lineTo(cx + sp + s, ey + s * 0.68);
     hctx.stroke();
   } else if (pose === 'butt') {
-    drawGlossEye(cx - sp, false, { sparkle: true });
+    // Playful WINK (left eye glossy + right eye happy wink `>`)
+    drawOpenEye(cx - sp, false, { sparkle: true });
     hctx.strokeStyle = ink;
-    hctx.lineWidth = Math.max(3.4, eyeW * 0.32);
+    hctx.lineWidth = Math.max(3.3, exR * 0.32);
     hctx.beginPath();
-    hctx.moveTo(cx + sp - eyeW * 0.8, ey + 1);
-    hctx.quadraticCurveTo(cx + sp, ey - eyeW * 0.75, cx + sp + eyeW * 0.8, ey + 2);
+    hctx.moveTo(cx + sp - exR * 0.85, ey + 1);
+    hctx.quadraticCurveTo(cx + sp, ey - eyR * 0.88, cx + sp + exR * 0.85, ey + 2);
     hctx.stroke();
   } else if (pose === 'thinking') {
-    drawGlossEye(cx - sp, false, { gazeX: 2.5, gazeY: -2.5 });
-    drawGlossEye(cx + sp, true, { gazeX: 2.5, gazeY: -2.5 });
-  } else if (pose === 'working' || pose === 'typing') {
-    drawGlossEye(cx - sp, false, { sharp: true, gazeY: 1 });
-    drawGlossEye(cx + sp, true, { sharp: true, gazeY: 1 });
+    // Sideways upward pondering gaze + raised brow
+    drawOpenEye(cx - sp, false, { gazeX: 2.6, gazeY: -2.4 });
+    drawOpenEye(cx + sp, true, { gazeX: 2.6, gazeY: -2.4 });
     hctx.strokeStyle = ink;
-    hctx.lineWidth = 2.6;
+    hctx.lineWidth = 2.4;
     hctx.beginPath();
-    hctx.moveTo(cx - sp - eyeW * 0.7, ey - eyeW * 1.15); hctx.lineTo(cx - sp + eyeW * 0.7, ey - eyeW * 0.72);
-    hctx.moveTo(cx + sp + eyeW * 0.7, ey - eyeW * 1.15); hctx.lineTo(cx + sp - eyeW * 0.7, ey - eyeW * 0.72);
+    hctx.moveTo(cx - sp - exR * 0.65, ey - eyR * 1.25);
+    hctx.quadraticCurveTo(cx - sp, ey - eyR * 1.55, cx - sp + exR * 0.65, ey - eyR * 1.22);
+    hctx.moveTo(cx + sp - exR * 0.65, ey - eyR * 1.38);
+    hctx.quadraticCurveTo(cx + sp, ey - eyR * 1.72, cx + sp + exR * 0.65, ey - eyR * 1.32);
     hctx.stroke();
+  } else if (pose === 'working' || pose === 'typing') {
+    // Focused determined eyes with angled anime brows
+    drawOpenEye(cx - sp, false, { sharp: true, sparkle: true, gazeY: 1 });
+    drawOpenEye(cx + sp, true, { sharp: true, sparkle: true, gazeY: 1 });
   } else if (pose === 'shy') {
-    drawGlossEye(cx - sp, false, { big: true, sparkle: true });
-    drawGlossEye(cx + sp, true, { big: true, sparkle: true });
+    // Big shimmering starry puppy-dog eyes!
+    drawOpenEye(cx - sp, false, { big: true, sparkle: true });
+    drawOpenEye(cx + sp, true, { big: true, sparkle: true });
   } else if (pose === 'peek') {
-    drawGlossEye(cx - sp, false, { sparkle: true, gazeX: 1.5 });
-    drawGlossEye(cx + sp, true, { sparkle: true, gazeX: 1.5 });
+    // Curious wide eyes peering sideways
+    drawOpenEye(cx - sp, false, { big: true, sparkle: true, gazeX: 2.4 });
+    drawOpenEye(cx + sp, true, { big: true, sparkle: true, gazeX: 2.4 });
   } else {
-    drawGlossEye(cx - sp, false, { sparkle: true });
-    drawGlossEye(cx + sp, true, { sparkle: true });
+    // walk1 / walk2 cheerful bright eyes
+    drawOpenEye(cx - sp, false, { sparkle: true });
+    drawOpenEye(cx + sp, true, { sparkle: true });
   }
 
-  // 4. Draw dynamic Anime Mouth for each pose
+  // 4. Draw expressive anime Mouth matched to each pose
   hctx.strokeStyle = ink;
   hctx.lineWidth = 2.5;
+  const mW = clamp(exR * 0.92, 7.5, 13);
   if (pose === 'happy') {
+    // Big cheerful open `:D` smile with rosy tongue!
     hctx.fillStyle = '#F43F5E';
     hctx.beginPath();
-    hctx.moveTo(cx - 9, my - 2);
-    hctx.quadraticCurveTo(cx, my + 12, cx + 9, my - 2);
+    hctx.moveTo(cx - mW, my - 2);
+    hctx.quadraticCurveTo(cx, my + mW * 1.35, cx + mW, my - 2);
     hctx.closePath();
     hctx.fill(); hctx.stroke();
-  } else if (pose === 'alert') {
-    hctx.fillStyle = '#F43F5E';
-    hctx.beginPath(); hctx.ellipse(cx, my + 2, 5.5, 6.8, 0, 0, Math.PI * 2); hctx.fill(); hctx.stroke();
-  } else if (pose === 'sleep') {
-    hctx.fillStyle = '#FB7185';
-    hctx.beginPath(); hctx.ellipse(cx, my + 1, 3.8, 2.8, 0, 0, Math.PI * 2); hctx.fill(); hctx.stroke();
-  } else if (pose === 'shy') {
+    hctx.fillStyle = '#FDA4AF';
     hctx.beginPath();
-    hctx.moveTo(cx - 7, my + 1);
-    hctx.quadraticCurveTo(cx - 3.5, my - 3, cx, my + 1);
-    hctx.quadraticCurveTo(cx + 3.5, my + 5, cx + 7, my);
+    hctx.ellipse(cx, my + mW * 0.55, mW * 0.52, mW * 0.28, 0, 0, Math.PI * 2);
+    hctx.fill();
+  } else if (pose === 'alert') {
+    // Startled wavy `Д` / open shock mouth
+    hctx.fillStyle = '#F43F5E';
+    hctx.beginPath();
+    hctx.ellipse(cx, my + 2, mW * 0.62, mW * 0.78, 0, 0, Math.PI * 2);
+    hctx.fill(); hctx.stroke();
+  } else if (pose === 'sleep') {
+    // Tiny snoring `o` mouth
+    hctx.fillStyle = '#FB7185';
+    hctx.beginPath();
+    hctx.ellipse(cx, my + 1, 4.0, 3.0, 0, 0, Math.PI * 2);
+    hctx.fill(); hctx.stroke();
+  } else if (pose === 'shy') {
+    // Cute squiggly `ω` flustered mouth
+    hctx.beginPath();
+    hctx.moveTo(cx - mW * 0.85, my + 1);
+    hctx.quadraticCurveTo(cx - mW * 0.42, my - 3.2, cx, my + 1);
+    hctx.quadraticCurveTo(cx + mW * 0.42, my + 5.2, cx + mW * 0.85, my);
     hctx.stroke();
   } else if (pose === 'thinking') {
-    hctx.beginPath(); hctx.moveTo(cx - 4, my + 1); hctx.quadraticCurveTo(cx, my + 3, cx + 5, my); hctx.stroke();
+    // Asymmetric pondering `~` mouth
+    hctx.beginPath();
+    hctx.moveTo(cx - 5, my + 1);
+    hctx.quadraticCurveTo(cx, my + 3.5, cx + 6, my - 1);
+    hctx.stroke();
   } else if (pose === 'peek') {
+    // Curious surprised `o` mouth
     hctx.fillStyle = '#FB7185';
-    hctx.beginPath(); hctx.arc(cx, my + 1, 4.2, 0, Math.PI * 2); hctx.fill(); hctx.stroke();
+    hctx.beginPath();
+    hctx.arc(cx, my + 1, 4.5, 0, Math.PI * 2);
+    hctx.fill(); hctx.stroke();
   } else if (pose === 'working' || pose === 'typing') {
+    // Confident determined grin
     hctx.fillStyle = '#FFFFFF';
     hctx.beginPath();
-    hctx.moveTo(cx - 8, my - 1); hctx.quadraticCurveTo(cx, my + 8, cx + 8, my - 1); hctx.closePath();
+    hctx.moveTo(cx - mW * 0.85, my - 1);
+    hctx.quadraticCurveTo(cx, my + mW * 0.85, cx + mW * 0.85, my - 1);
+    hctx.closePath();
     hctx.fill(); hctx.stroke();
   } else {
-    // Classic cute anime `:3` cat smile
+    // Cute `:3` cat smile (walk1, walk2, butt)
     hctx.beginPath();
-    hctx.moveTo(cx - 8, my);
-    hctx.quadraticCurveTo(cx - 4, my + 5.5, cx, my);
-    hctx.quadraticCurveTo(cx + 4, my + 5.5, cx + 8, my);
+    hctx.moveTo(cx - mW * 0.85, my);
+    hctx.quadraticCurveTo(cx - mW * 0.42, my + 5.5, cx, my);
+    hctx.quadraticCurveTo(cx + mW * 0.42, my + 5.5, cx + mW * 0.85, my);
     hctx.stroke();
   }
   hctx.restore();
 }
 
 /**
- * Paint clipped Manga head mood shading (e.g., anime dark-indigo shock dread, rosy cheeks, nasal sleep bubble)
+ * Paint clipped Manga head mood shading (forehead shock gloom, rosy blush, sleep bubble)
  * directly on the Head layer so it moves 1:1 with the tilted/bobbing head!
  */
 function paintHeadLocalMood(hctx, rig, pose, exprMode) {
-  const ink = '#1F1229';
-  if (exprMode === 'rig-only') return;
+  const ink = '#1B1124';
+  if (exprMode === 'rig-only' || pose === 'idle') return;
 
-  // Forehead-only dark-indigo anime gloom/shock gradient strictly ABOVE the eyes (zero jail bars over eyes/mouth!)
+  // Forehead-only dark-indigo anime gloom/shock gradient strictly ABOVE the eyes
   if (pose === 'alert') {
     hctx.save();
     hctx.globalCompositeOperation = 'source-atop';
     const topY = rig.solidHeadTopY;
-    const gloomEndY = Math.max(topY + 18, rig.eyeY - 12);
+    const gloomEndY = Math.max(topY + 18, rig.eyeY - rig.eyeRy - 10);
     const g = hctx.createLinearGradient(0, topY, 0, gloomEndY + 8);
-    g.addColorStop(0, 'rgba(30, 27, 75, 0.52)');
-    g.addColorStop(0.65, 'rgba(49, 46, 129, 0.22)');
+    g.addColorStop(0, 'rgba(30, 27, 75, 0.50)');
+    g.addColorStop(0.65, 'rgba(49, 46, 129, 0.20)');
     g.addColorStop(1, 'rgba(49, 46, 129, 0)');
     hctx.fillStyle = g;
     hctx.fillRect(0, topY, FRAME_SIZE, gloomEndY - topY + 10);
-    // Short anime forehead dread lines terminating strictly above brows
+
     const lineGrad = hctx.createLinearGradient(0, topY, 0, gloomEndY);
-    lineGrad.addColorStop(0, 'rgba(15, 23, 42, 0.56)');
+    lineGrad.addColorStop(0, 'rgba(15, 23, 42, 0.54)');
     lineGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
     hctx.strokeStyle = lineGrad;
     hctx.lineWidth = 1.8;
-    for (let x = rig.headCx - rig.headR * 0.65; x <= rig.headCx + rig.headR * 0.65; x += 8) {
+    for (let x = rig.headCx - rig.headR * 0.62; x <= rig.headCx + rig.headR * 0.62; x += 8) {
       hctx.beginPath();
       hctx.moveTo(x, topY + 2);
       hctx.lineTo(x, gloomEndY);
@@ -525,54 +950,53 @@ function paintHeadLocalMood(hctx, rig, pose, exprMode) {
     }
     hctx.restore();
 
-    // Classic anime anger/shock cross-vein `#` on upper-left temple
-    const vx = rig.headCx - rig.headR * 0.58;
-    const vy = rig.solidHeadTopY + 26;
+    // Classic anime shock cross-vein `#` on upper-left temple
+    const vx = rig.headCx - rig.headR * 0.56;
+    const vy = Math.max(rig.solidHeadTopY + 18, rig.eyeY - rig.eyeRy - 20);
     hctx.save();
     hctx.strokeStyle = '#E11D48';
-    hctx.lineWidth = 2.8;
+    hctx.lineWidth = 2.6;
     hctx.lineCap = 'round';
     hctx.beginPath();
-    hctx.moveTo(vx - 7, vy - 2); hctx.quadraticCurveTo(vx - 2, vy - 2, vx - 2, vy - 7);
-    hctx.moveTo(vx + 7, vy - 2); hctx.quadraticCurveTo(vx + 2, vy - 2, vx + 2, vy - 7);
-    hctx.moveTo(vx - 7, vy + 2); hctx.quadraticCurveTo(vx - 2, vy + 2, vx - 2, vy + 7);
-    hctx.moveTo(vx + 7, vy + 2); hctx.quadraticCurveTo(vx + 2, vy + 2, vx + 2, vy + 7);
+    hctx.moveTo(vx - 6.5, vy - 2); hctx.quadraticCurveTo(vx - 2, vy - 2, vx - 2, vy - 6.5);
+    hctx.moveTo(vx + 6.5, vy - 2); hctx.quadraticCurveTo(vx + 2, vy - 2, vx + 2, vy - 6.5);
+    hctx.moveTo(vx - 6.5, vy + 2); hctx.quadraticCurveTo(vx - 2, vy + 2, vx - 2, vy + 6.5);
+    hctx.moveTo(vx + 6.5, vy + 2); hctx.quadraticCurveTo(vx + 2, vy + 2, vx + 2, vy + 6.5);
     hctx.stroke();
     hctx.restore();
   }
 
-  // Soft cheek blush in `anime-express` mode (rebuilt face already draws blush!)
+  // Soft cheek blush in `anime-express` mode
   if (exprMode === 'anime-express' && (pose === 'happy' || pose === 'shy' || pose === 'butt')) {
     drawAnimeBlush(hctx, rig, pose === 'shy' ? 0.85 : 0.62);
   }
 
-  // Translucent anime nasal sleep bubble anchored right next to mouth/nose!
+  // Translucent anime nasal sleep bubble anchored right next to mouth/nose
   if (pose === 'sleep') {
-    const bx = rig.headCx + rig.headR * 0.28;
-    const by = rig.mouthY + 4;
+    const bx = rig.headCx + rig.eyeSpread * 0.42;
+    const by = rig.mouthY + 2;
     hctx.save();
-    hctx.fillStyle = 'rgba(224, 242, 254, 0.76)';
+    hctx.fillStyle = 'rgba(224, 242, 254, 0.78)';
     hctx.strokeStyle = '#38BDF8';
     hctx.lineWidth = 2.2;
     hctx.beginPath();
-    hctx.ellipse(bx + 10, by + 6, 13, 10.5, 0.35, 0, Math.PI * 2);
+    hctx.ellipse(bx + 10, by + 6, 12.5, 10, 0.35, 0, Math.PI * 2);
     hctx.fill();
     hctx.stroke();
     hctx.fillStyle = '#FFFFFF';
     hctx.beginPath();
-    hctx.ellipse(bx + 6, by + 2, 4, 2.4, -0.3, 0, Math.PI * 2);
+    hctx.ellipse(bx + 6, by + 2, 4, 2.3, -0.3, 0, Math.PI * 2);
     hctx.fill();
     hctx.restore();
   }
 
-  // Sparkling highlight beside eyes in `happy` / `peek` / `shy`
   if (exprMode === 'anime-express' && (pose === 'happy' || pose === 'peek')) {
     drawFourPointSparkle(hctx, rig.headCx + rig.headR * 0.82, rig.eyeY - 12, 8.5, '#FDE047', ink);
   }
 }
 
 function drawPureVectorZzz(ctx, x0, y0) {
-  const ink = '#1F1229';
+  const ink = '#1B1124';
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -589,15 +1013,15 @@ function drawPureVectorZzz(ctx, x0, y0) {
 }
 
 function drawWorldMangaFx(ctx, rig, pose, exprMode) {
-  if (exprMode === 'rig-only') return;
-  const ink = '#1F1229';
+  if (exprMode === 'rig-only' || pose === 'idle') return;
+  const ink = '#1B1124';
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
   if (pose === 'typing') {
     ctx.save();
-    ctx.translate(160, 256);
+    ctx.translate(160, 260);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
     ctx.strokeStyle = '#38BDF8';
     ctx.lineWidth = 2.6;
@@ -617,7 +1041,7 @@ function drawWorldMangaFx(ctx, rig, pose, exprMode) {
     ctx.stroke();
     ctx.restore();
   } else if (pose === 'thinking') {
-    const qx = Math.min(266, rig.headCx + rig.headR + 24);
+    const qx = Math.min(268, rig.headCx + rig.headR + 22);
     const qy = Math.max(46, rig.solidHeadTopY + 12);
     ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = ink; ctx.lineWidth = 2.2;
     ctx.beginPath(); ctx.arc(qx - 18, qy + 38, 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -638,9 +1062,8 @@ function drawWorldMangaFx(ctx, rig, pose, exprMode) {
     ctx.beginPath(); ctx.roundRect(-5.5, -22, 11, 28, 5.5); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.arc(0, 15, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
-    // Anime blue sweatdrop on right temple
-    const sx = Math.min(248, rig.headCx + rig.headR * 0.92);
-    const sy = Math.max(66, rig.eyeY - 22);
+    const sx = Math.min(254, rig.headCx + rig.headR * 0.88);
+    const sy = Math.max(66, rig.eyeY - 26);
     ctx.fillStyle = '#38BDF8'; ctx.strokeStyle = ink; ctx.lineWidth = 2.3;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
@@ -663,7 +1086,6 @@ function drawWorldMangaFx(ctx, rig, pose, exprMode) {
   } else if (pose === 'sleep') {
     drawPureVectorZzz(ctx, 218, 52);
   } else if (pose === 'working') {
-    // Crisp floating `>_` cyber terminal HUD + golden energy sparks
     ctx.save();
     ctx.translate(58, 72);
     ctx.fillStyle = '#0F172A'; ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 2.6;
@@ -675,9 +1097,8 @@ function drawWorldMangaFx(ctx, rig, pose, exprMode) {
     ctx.restore();
     drawFourPointSparkle(ctx, 260, 74, 11, '#FBBF24', ink);
   } else if (pose === 'peek') {
-    // Cute gleaming anime magnifying glass peeking from upper-right
     ctx.save();
-    ctx.translate(248, 86);
+    ctx.translate(252, 86);
     ctx.rotate(0.45);
     ctx.strokeStyle = ink; ctx.lineWidth = 6.5;
     ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(0, 34); ctx.stroke();
@@ -693,7 +1114,7 @@ function drawWorldMangaFx(ctx, rig, pose, exprMode) {
     drawFourPointSparkle(ctx, 262, 82, 12, '#38BDF8', ink);
     ctx.strokeStyle = '#F472B6'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(54, 188, 16, 2.3, 4.0); ctx.stroke();
-    ctx.strokeStyle = '#38BDF8';
+    ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(266, 188, 16, -0.8, 0.9); ctx.stroke();
   } else if (pose === 'shy') {
     ctx.fillStyle = '#FB7185'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
@@ -726,22 +1147,25 @@ function drawWorldMangaFx(ctx, rig, pose, exprMode) {
  * Full Expressive 2-Zone Articulated Pose Synthesizer for any single uploaded image.
  * @param {HTMLCanvasElement} baseCanvas - Normalized 320x320 cutout canvas
  * @param {string} pose - One of the 12 canonical PET_STATES
- * @param {object} [opts] { expressionMode, rigPreset, faceOffsetY }
+ * @param {object} [opts] { expressionMode, eyeStyle, rigPreset, faceOffsetX, faceOffsetY, eyeScale }
  */
 export function synthesizeExpressiveChibiPose(baseCanvas, pose, opts = {}) {
-  const exprMode = opts.expressionMode || 'anime-express';
+  const exprMode = opts.expressionMode || 'anime-face-rebuild';
+  const eyeStyle = opts.eyeStyle || 'auto';
   const rigPreset = opts.rigPreset || 'auto';
+  const faceOffsetX = Number(opts.faceOffsetX) || 0;
   const faceOffsetY = Number(opts.faceOffsetY) || 0;
+  const eyeScale = Number(opts.eyeScale) || 0;
 
-  const rig = detectCharacterRig(baseCanvas, { rigPreset, faceOffsetY });
+  const rig = detectCharacterRig(baseCanvas, { rigPreset, faceOffsetX, faceOffsetY, eyeScale });
   const art = getPoseArticulation(pose);
   const { headCv, bodyCv, splitY } = buildSplitHeadBodyCanvases(baseCanvas, rig);
 
-  // Paint local face expression directly onto the Head layer BEFORE rotating head so face & mood track head 1:1!
+  // Paint local face expression directly onto Head layer BEFORE rotating head so eyes/mouth track head 1:1!
   const hctx = headCv.getContext('2d', { willReadFrequently: true });
   if (exprMode === 'anime-face-rebuild') {
-    const faceColor = sampleMedianFaceColor(baseCanvas, rig);
-    paintRebuiltAnimeFaceOnHead(hctx, rig, faceColor, pose);
+    const faceColors = sampleMedianFaceColor(baseCanvas, rig);
+    paintRebuiltDynamicFaceOnHead(hctx, rig, faceColors, pose, eyeStyle);
     paintHeadLocalMood(hctx, rig, pose, exprMode);
   } else if (exprMode === 'anime-express') {
     paintHeadLocalMood(hctx, rig, pose, exprMode);
@@ -784,7 +1208,7 @@ export function synthesizeExpressiveChibiPose(baseCanvas, pose, opts = {}) {
   ctx.drawImage(headCv, -rig.headCx, -splitY);
   ctx.restore();
 
-  // 3. Overlay world-space Manga props & FX (`typing` keyboard, `?`, `!`, `z Z Z`, `>_`, `♫`, magnifying glass)
+  // 3. Overlay world-space Manga props & FX
   drawWorldMangaFx(ctx, rig, pose, exprMode);
 
   return {

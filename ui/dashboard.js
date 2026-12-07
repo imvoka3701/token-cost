@@ -16,7 +16,9 @@ import {
 } from './pet-accessories.js';
 import {
   EXPRESSION_MODES,
+  EYE_STYLES,
   RIG_PRESETS,
+  detectCharacterRig,
   processImageDataUrl,
   processUploadedPoseFile,
   sliceSpriteGridFile,
@@ -560,9 +562,12 @@ export function mountDashboard(root, bridge) {
       urlLoading: false,
       autoCutout: true,
       cutoutTolerance: 42,
-      expressionMode: 'anime-express',
+      expressionMode: 'anime-face-rebuild',
+      eyeStyle: 'auto',
       rigPreset: 'auto',
+      faceOffsetX: 0,
       faceOffsetY: 0,
+      eyeScale: 0,
       pro12Mode: false,
       advOpen: false,
       slots: {},
@@ -3160,20 +3165,24 @@ export function mountDashboard(root, bridge) {
     const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
     const pvIdx = Math.max(0, PET_STATES.indexOf(pvPose));
     const useModularLive = subTab === 'creator' && creatorMode === 'modular';
+    const creatorExprOpts = {
+      expressionMode: state.creator.expressionMode || 'anime-face-rebuild',
+      eyeStyle: state.creator.eyeStyle || 'auto',
+      rigPreset: state.creator.rigPreset || 'auto',
+      faceOffsetX: Number(state.creator.faceOffsetX) || 0,
+      faceOffsetY: Number(state.creator.faceOffsetY) || 0,
+      eyeScale: Number(state.creator.eyeScale) || 0
+    };
     let draftSlot = null;
     if (subTab === 'creator' && creatorMode === 'upload') {
-      const exprOpts = {
-        expressionMode: state.creator.expressionMode || 'anime-express',
-        rigPreset: state.creator.rigPreset || 'auto',
-        faceOffsetY: Number(state.creator.faceOffsetY) || 0
-      };
-      const onlyIdle = Object.keys(state.creator.slots || {}).length === 1 && Boolean(state.creator.slots.idle);
-      if (state.creator.slots[pvPose] && !(pvPose === 'idle' && onlyIdle && exprOpts.expressionMode === 'anime-face-rebuild')) {
+      if (state.creator.slots[pvPose] && pvPose === 'idle') {
+        draftSlot = state.creator.slots.idle;
+      } else if (state.creator.slots[pvPose]) {
         draftSlot = state.creator.slots[pvPose];
       } else if (state.creator.slots.idle) {
-        if (state.creator.slots.idle.canvas && (pvPose !== 'idle' || exprOpts.expressionMode === 'anime-face-rebuild')) {
+        if (state.creator.slots.idle.canvas && pvPose !== 'idle') {
           try {
-            draftSlot = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose, exprOpts);
+            draftSlot = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose, creatorExprOpts);
           } catch {
             draftSlot = state.creator.slots.idle;
           }
@@ -3821,15 +3830,47 @@ export function mountDashboard(root, bridge) {
                       <input type="file" id="creator-slot-file-input" accept="image/*" style="display:none;"/>
                       <input type="file" id="creator-strip-input" accept="image/*" style="display:none;"/>
 
-                      ${state.creator.slots.idle?.frameDataUrl ? `
+                      ${state.creator.slots.idle?.frameDataUrl ? (() => {
+                        const baseCv = state.creator.slots.idle.canvas;
+                        const extraSlotsCount = Object.keys(state.creator.slots || {}).filter((k) => k !== 'idle').length;
+                        const cvRigInfo = baseCv ? detectCharacterRig(baseCv, creatorExprOpts) : null;
+                        const liveGalleryPoses = ['happy', 'alert', 'sleep', 'thinking', 'working', 'shy'];
+                        const galleryCardsHtml = baseCv
+                          ? liveGalleryPoses.map((gp) => {
+                              let gpUrl = state.creator.slots[gp]?.frameDataUrl || '';
+                              if (!gpUrl) {
+                                try {
+                                  gpUrl = renderSynthesizedVariant(baseCv, gp, creatorExprOpts).frameDataUrl;
+                                } catch {
+                                  gpUrl = state.creator.slots.idle.frameDataUrl;
+                                }
+                              }
+                              return `
+                                <button type="button" class="expr-live-card ${pvPose === gp ? 'active' : ''}" data-pet-preview="${esc(gp)}" title="${esc(poseLabels[gp] || gp)}">
+                                  <img src="${gpUrl}" alt="${esc(poseLabels[gp] || gp)}"/>
+                                  <span>${esc(poseLabels[gp] || gp)}</span>
+                                </button>
+                              `;
+                            }).join('')
+                          : '';
+                        const cvBadgeText = cvRigInfo?.cvDetected
+                          ? (isVi
+                              ? `CV Tự bắt trúng mắt · ${cvRigInfo.detectedEyeStyle === 'chibi-dot' ? 'Mắt Chibi Tròn' : 'Mắt Anime Màu'}`
+                              : `CV Eyes Locked · ${cvRigInfo.detectedEyeStyle === 'chibi-dot' ? 'Round Chibi' : 'Anime Iris'}`)
+                          : (isVi ? 'Khớp khung mặt tự động' : 'Auto Face Rig');
+                        return `
                         <div class="creator-hero-filled">
-                          <div class="creator-slot-preview" style="width:88px;height:88px;">
-                            <img src="${state.creator.slots.idle.frameDataUrl}" alt="Chibi" style="width:82px;height:82px;"/>
+                          <div class="creator-slot-preview" style="width:82px;height:82px;">
+                            <img src="${state.creator.slots.idle.frameDataUrl}" alt="Chibi" style="width:76px;height:76px;"/>
                           </div>
                           <div style="display:flex;flex-direction:column;gap:8px;min-width:0;width:100%;">
-                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                              <strong style="font-size:12.5px;">${isVi ? 'Đã sẵn sàng tạo đủ 12 cảm xúc tự động' : 'Ready for 12-pose auto-animation'}</strong>
-                              <div style="display:flex;gap:6px;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                <strong style="font-size:12.5px;">${isVi ? 'Tự tái tạo đủ 12 biểu cảm từ ảnh này' : '12 Live Expressions Auto-Rigged'}</strong>
+                                <span class="tag accent" style="font-size:9.5px;padding:1.5px 6px;">${esc(cvBadgeText)}</span>
+                              </div>
+                              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                                ${extraSlotsCount > 0 ? `<button type="button" class="mini-act-btn" id="btn-creator-regen-from-idle">${ICONS.refresh} ${isVi ? 'Sinh lại 12 biểu cảm' : 'Regenerate 12'}</button>` : ''}
                                 <button type="button" class="mini-act-btn" id="btn-hero-replace-img">${ICONS.upload} ${isVi ? 'Đổi ảnh' : 'Replace'}</button>
                                 <button type="button" class="mini-act-btn danger" id="btn-creator-clear-all">${ICONS.trash} ${isVi ? 'Xoá' : 'Clear'}</button>
                               </div>
@@ -3839,7 +3880,7 @@ export function mountDashboard(root, bridge) {
                                 <input class="ios-switch" type="checkbox" id="creator-auto-cutout" ${state.creator.autoCutout !== false ? 'checked' : ''}/>
                                 ${isVi ? 'Tự tách nền' : 'Auto cutout'}
                               </label>
-                              <div style="display:inline-flex;align-items:center;gap:6px;flex:1;min-width:150px;">
+                              <div style="display:inline-flex;align-items:center;gap:6px;flex:1;min-width:140px;">
                                 <span class="subtle" style="font-size:11px;white-space:nowrap;">${isVi ? 'Độ sạch viền:' : 'Edge clean:'}</span>
                                 <input type="range" class="ios-range" id="rng-cutout-tol" min="15" max="85" value="${state.creator.cutoutTolerance || 42}"/>
                                 <strong class="tabular" id="val-cutout-tol" style="font-size:11px;min-width:22px;">${state.creator.cutoutTolerance || 42}</strong>
@@ -3847,34 +3888,64 @@ export function mountDashboard(root, bridge) {
                             </div>
                             <div class="expr-rig-panel">
                               <div class="expr-rig-row">
-                                <span class="subtle" style="font-size:10.5px;font-weight:600;white-space:nowrap;">${isVi ? 'Tái tạo biểu cảm:' : 'Expression engine:'}</span>
-                                <div class="atelier-chip-row" style="gap:5px;">
+                                <span class="subtle" style="font-size:10.5px;font-weight:600;white-space:nowrap;">${isVi ? 'Biểu cảm:' : 'Expression:'}</span>
+                                <div class="atelier-chip-row" style="gap:4px;">
                                   ${EXPRESSION_MODES.map((em) => `
-                                    <button type="button" class="mini-act-btn ${(state.creator.expressionMode || 'anime-express') === em.id ? 'active-chip' : ''}" data-expr-mode="${esc(em.id)}">
+                                    <button type="button" class="mini-act-btn ${creatorExprOpts.expressionMode === em.id ? 'active-chip' : ''}" data-expr-mode="${esc(em.id)}">
                                       ${esc(isVi ? em.nameVi : em.nameEn)}
                                     </button>
                                   `).join('')}
                                 </div>
                               </div>
+                              ${creatorExprOpts.expressionMode === 'anime-face-rebuild' ? `
+                                <div class="expr-rig-row" style="margin-top:6px;">
+                                  <span class="subtle" style="font-size:10.5px;font-weight:600;white-space:nowrap;">${isVi ? 'Kiểu mắt:' : 'Eye style:'}</span>
+                                  <div class="atelier-chip-row" style="gap:4px;">
+                                    ${EYE_STYLES.map((es) => `
+                                      <button type="button" class="mini-act-btn ${creatorExprOpts.eyeStyle === es.id ? 'active-chip' : ''}" data-eye-style="${esc(es.id)}">
+                                        ${esc(isVi ? es.nameVi : es.nameEn)}
+                                      </button>
+                                    `).join('')}
+                                  </div>
+                                </div>
+                              ` : ''}
                               <div class="expr-rig-row" style="margin-top:6px;">
                                 <span class="subtle" style="font-size:10.5px;font-weight:600;white-space:nowrap;">${isVi ? 'Khớp mặt:' : 'Face rig:'}</span>
-                                <div class="atelier-chip-row" style="gap:5px;">
+                                <div class="atelier-chip-row" style="gap:4px;">
                                   ${RIG_PRESETS.map((rp) => `
-                                    <button type="button" class="mini-act-btn ${(state.creator.rigPreset || 'auto') === rp.id ? 'active-chip' : ''}" data-rig-preset="${esc(rp.id)}">
+                                    <button type="button" class="mini-act-btn ${creatorExprOpts.rigPreset === rp.id ? 'active-chip' : ''}" data-rig-preset="${esc(rp.id)}">
                                       ${esc(isVi ? rp.nameVi : rp.nameEn)}
                                     </button>
                                   `).join('')}
                                 </div>
-                                <div style="display:inline-flex;align-items:center;gap:5px;flex:1;min-width:130px;">
-                                  <span class="subtle" style="font-size:10.5px;white-space:nowrap;">${isVi ? 'Tầm mắt:' : 'Eye Y:'}</span>
-                                  <input type="range" class="ios-range" id="rng-face-offset" min="-15" max="15" value="${Number(state.creator.faceOffsetY) || 0}"/>
-                                  <strong class="tabular" id="val-face-offset" style="font-size:10.5px;min-width:28px;">${Number(state.creator.faceOffsetY) || 0}%</strong>
+                              </div>
+                              <div class="expr-sliders-grid">
+                                <div class="expr-slider-cell">
+                                  <span class="subtle">${isVi ? 'Tâm X:' : 'Face X:'}</span>
+                                  <input type="range" class="ios-range" id="rng-face-offset-x" min="-22" max="22" value="${creatorExprOpts.faceOffsetX}"/>
+                                  <strong class="tabular" id="val-face-offset-x">${creatorExprOpts.faceOffsetX}%</strong>
+                                </div>
+                                <div class="expr-slider-cell">
+                                  <span class="subtle">${isVi ? 'Tầm Y:' : 'Face Y:'}</span>
+                                  <input type="range" class="ios-range" id="rng-face-offset" min="-22" max="22" value="${creatorExprOpts.faceOffsetY}"/>
+                                  <strong class="tabular" id="val-face-offset">${creatorExprOpts.faceOffsetY}%</strong>
+                                </div>
+                                <div class="expr-slider-cell">
+                                  <span class="subtle">${isVi ? 'Cỡ mắt:' : 'Eye sz:'}</span>
+                                  <input type="range" class="ios-range" id="rng-eye-scale" min="-20" max="25" value="${creatorExprOpts.eyeScale}"/>
+                                  <strong class="tabular" id="val-eye-scale">${creatorExprOpts.eyeScale}%</strong>
                                 </div>
                               </div>
+                              ${galleryCardsHtml ? `
+                                <div class="expr-live-gallery-wrap">
+                                  <div class="subtle" style="font-size:10px;margin-bottom:4px;">${isVi ? 'Xem nhanh 6 biểu cảm động vừa tái tạo (bấm để thử trên sân khấu):' : 'Live preview of synthesized expressions (click to stage):'}</div>
+                                  <div class="expr-live-strip" id="expr-live-strip">${galleryCardsHtml}</div>
+                                </div>
+                              ` : ''}
                             </div>
                           </div>
-                        </div>
-                      ` : `
+                        </div>`;
+                      })() : `
                         <div class="creator-hero-drop" id="creator-hero-dropzone" role="button" tabindex="0">
                           <span style="color:var(--accent-text);">${ICONS.upload}</span>
                           <strong style="font-size:13px;">${isVi ? 'Chỉ cần 1 ảnh: Thả file (.PNG / .JPG / .WebP / .SVG) hoặc Ctrl+V ngay!' : 'Only 1 image needed: Drop PNG / JPG / WebP / SVG or press Ctrl+V!'}</strong>
@@ -4777,9 +4848,12 @@ export function mountDashboard(root, bridge) {
       urlLoading: false,
       autoCutout: true,
       cutoutTolerance: 42,
-      expressionMode: 'anime-express',
+      expressionMode: 'anime-face-rebuild',
+      eyeStyle: 'auto',
       rigPreset: 'auto',
+      faceOffsetX: 0,
       faceOffsetY: 0,
+      eyeScale: 0,
       pro12Mode: false,
       advOpen: false,
       slots: {},
@@ -5176,16 +5250,15 @@ export function mountDashboard(root, bridge) {
             });
             const cellW = Math.round((img.naturalWidth || img.width) / PET_STATES.length);
             const cellH = img.naturalHeight || img.height;
+            // Hydrate ONLY the base Idle frame so Expression Engine unlocks live 12-expression regeneration on existing custom images!
+            const cIdle = document.createElement('canvas');
+            cIdle.width = cellW;
+            cIdle.height = cellH;
+            cIdle.getContext('2d').drawImage(img, 0, 0, cellW, cellH, 0, 0, cellW, cellH);
             const hydratedSlots = {};
-            for (let i = 0; i < PET_STATES.length; i++) {
-              const c = document.createElement('canvas');
-              c.width = cellW;
-              c.height = cellH;
-              c.getContext('2d').drawImage(img, i * cellW, 0, cellW, cellH, 0, 0, cellW, cellH);
-              try {
-                hydratedSlots[PET_STATES[i]] = normalizeSourceCanvasToFrame(c, { autoCutout: false });
-              } catch {}
-            }
+            try {
+              hydratedSlots.idle = normalizeSourceCanvasToFrame(cIdle, { autoCutout: false });
+            } catch {}
             state.creator = {
               ...defaultCreatorState(state.creator.modular),
               mode: 'upload',
@@ -5195,10 +5268,17 @@ export function mountDashboard(root, bridge) {
               catchphrase: full.catchphrase || '',
               autoCutout: false,
               cutoutTolerance: 42,
-              pro12Mode: true,
-              advOpen: true,
+              expressionMode: 'anime-face-rebuild',
+              eyeStyle: 'auto',
+              rigPreset: 'auto',
+              faceOffsetX: 0,
+              faceOffsetY: 0,
+              eyeScale: 0,
+              pro12Mode: false,
+              advOpen: false,
               slots: hydratedSlots
             };
+            state.atelierPreviewPose = 'happy';
           }
           state.atelierTab = 'creator';
         } catch (err) {
@@ -5558,14 +5638,18 @@ export function mountDashboard(root, bridge) {
         }
         if (changed) {
           const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
-          const activeSlot = state.creator.slots[pvPose] || state.creator.slots.idle;
-          const sprEl = root.querySelector('.atelier-preview-sprite');
-          if (sprEl && activeSlot?.frameDataUrl) {
-            sprEl.style.backgroundImage = `url('${activeSlot.frameDataUrl}')`;
-          }
           const heroImg = root.querySelector('.creator-hero-filled .creator-slot-preview img');
           if (heroImg && state.creator.slots.idle?.frameDataUrl) {
             heroImg.src = state.creator.slots.idle.frameDataUrl;
+          }
+          if (state.creator.slots.idle?.canvas && pvPose !== 'idle' && !state.creator.slots[pvPose]) {
+            repaintLiveExpressionsFromSliders();
+          } else {
+            const activeSlot = state.creator.slots[pvPose] || state.creator.slots.idle;
+            const sprEl = root.querySelector('.atelier-preview-sprite');
+            if (sprEl && activeSlot?.frameDataUrl) {
+              sprEl.style.backgroundImage = `url('${activeSlot.frameDataUrl}')`;
+            }
           }
           syncStageAccessoryLayout();
         }
@@ -5609,7 +5693,7 @@ export function mountDashboard(root, bridge) {
           tolerance: state.creator.cutoutTolerance || 42
         });
         state.creator.slots[poseKey] = processed;
-        state.atelierPreviewPose = poseKey;
+        state.atelierPreviewPose = poseKey === 'idle' ? 'happy' : poseKey;
         if (!state.creator.name.trim() && file.name) {
           const baseNm = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 20);
           if (baseNm && !/^image$/i.test(baseNm)) state.creator.name = baseNm;
@@ -5695,7 +5779,7 @@ export function mountDashboard(root, bridge) {
           tolerance: state.creator.cutoutTolerance || 42
         });
         state.creator.slots.idle = processed;
-        state.atelierPreviewPose = 'idle';
+        state.atelierPreviewPose = 'happy';
         state.creator.urlDraft = '';
         showToast(state.lang === 'vi' ? 'Đã nạp ảnh từ link & tự tổng hợp đủ 12 trạng thái!' : 'Image imported from URL & 12 poses ready!');
       } catch (err) {
@@ -5768,13 +5852,28 @@ export function mountDashboard(root, bridge) {
       state.creator = { ...defaultCreatorState(state.creator.modular), mode: 'upload' };
       render();
     });
+    root.querySelector('#btn-creator-regen-from-idle')?.addEventListener('click', () => {
+      if (state.creator.slots?.idle) {
+        state.creator.slots = { idle: state.creator.slots.idle };
+        state.atelierPreviewPose = 'happy';
+        render();
+        showToast(state.lang === 'vi' ? 'Đã bật tái tạo đủ 12 biểu cảm động từ ảnh gốc!' : 'Enabled 12-pose expression synthesis from base image!');
+      }
+    });
 
     root.querySelectorAll('[data-expr-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.creator.expressionMode = btn.getAttribute('data-expr-mode') || 'anime-express';
-        if (state.atelierPreviewPose === 'idle' && state.creator.expressionMode === 'anime-express') {
+        state.creator.expressionMode = btn.getAttribute('data-expr-mode') || 'anime-face-rebuild';
+        if (state.atelierPreviewPose === 'idle') {
           state.atelierPreviewPose = 'happy';
         }
+        render();
+      });
+    });
+    root.querySelectorAll('[data-eye-style]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.creator.eyeStyle = btn.getAttribute('data-eye-style') || 'auto';
+        if (state.atelierPreviewPose === 'idle') state.atelierPreviewPose = 'happy';
         render();
       });
     });
@@ -5784,25 +5883,53 @@ export function mountDashboard(root, bridge) {
         render();
       });
     });
-    const rngFaceOff = root.querySelector('#rng-face-offset');
-    if (rngFaceOff) {
-      rngFaceOff.addEventListener('input', () => {
-        const v = Number(rngFaceOff.value) || 0;
-        state.creator.faceOffsetY = v;
-        const lb = root.querySelector('#val-face-offset');
+
+    let faceTuneTimer = null;
+    const repaintLiveExpressionsFromSliders = () => {
+      if (!state.creator.slots?.idle?.canvas) return;
+      const opts = {
+        expressionMode: state.creator.expressionMode || 'anime-face-rebuild',
+        eyeStyle: state.creator.eyeStyle || 'auto',
+        rigPreset: state.creator.rigPreset || 'auto',
+        faceOffsetX: Number(state.creator.faceOffsetX) || 0,
+        faceOffsetY: Number(state.creator.faceOffsetY) || 0,
+        eyeScale: Number(state.creator.eyeScale) || 0
+      };
+      const pvPose = PET_STATES.includes(state.atelierPreviewPose) && state.atelierPreviewPose !== 'idle'
+        ? state.atelierPreviewPose
+        : 'happy';
+      const synth = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose, opts);
+      const sprEl = root.querySelector('.atelier-preview-sprite');
+      if (sprEl && synth?.frameDataUrl) sprEl.style.backgroundImage = `url('${synth.frameDataUrl}')`;
+      clearTimeout(faceTuneTimer);
+      faceTuneTimer = setTimeout(() => {
+        if (!state.creator.slots?.idle?.canvas) return;
+        root.querySelectorAll('#expr-live-strip [data-pet-preview]').forEach((card) => {
+          const gp = card.getAttribute('data-pet-preview');
+          const img = card.querySelector('img');
+          if (gp && img) {
+            try {
+              img.src = renderSynthesizedVariant(state.creator.slots.idle.canvas, gp, opts).frameDataUrl;
+            } catch {}
+          }
+        });
+      }, 65);
+    };
+
+    const wireFaceSlider = (sel, valSel, field) => {
+      const el = root.querySelector(sel);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const v = Number(el.value) || 0;
+        state.creator[field] = v;
+        const lb = root.querySelector(valSel);
         if (lb) lb.textContent = `${v}%`;
-        if (state.creator.slots?.idle?.canvas) {
-          const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
-          const synth = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose, {
-            expressionMode: state.creator.expressionMode || 'anime-express',
-            rigPreset: state.creator.rigPreset || 'auto',
-            faceOffsetY: v
-          });
-          const sprEl = root.querySelector('.atelier-preview-sprite');
-          if (sprEl && synth?.frameDataUrl) sprEl.style.backgroundImage = `url('${synth.frameDataUrl}')`;
-        }
+        repaintLiveExpressionsFromSliders();
       });
-    }
+    };
+    wireFaceSlider('#rng-face-offset-x', '#val-face-offset-x', 'faceOffsetX');
+    wireFaceSlider('#rng-face-offset', '#val-face-offset', 'faceOffsetY');
+    wireFaceSlider('#rng-eye-scale', '#val-eye-scale', 'eyeScale');
 
     root.querySelector('#btn-creator-save')?.addEventListener('click', async () => {
       if (!state.creator.slots.idle) {
@@ -5821,9 +5948,12 @@ export function mountDashboard(root, bridge) {
           accent: state.creator.accent,
           catchphrase: state.creator.catchphrase,
           slots: state.creator.slots,
-          expressionMode: state.creator.expressionMode || 'anime-express',
+          expressionMode: state.creator.expressionMode || 'anime-face-rebuild',
+          eyeStyle: state.creator.eyeStyle || 'auto',
           rigPreset: state.creator.rigPreset || 'auto',
-          faceOffsetY: Number(state.creator.faceOffsetY) || 0
+          faceOffsetX: Number(state.creator.faceOffsetX) || 0,
+          faceOffsetY: Number(state.creator.faceOffsetY) || 0,
+          eyeScale: Number(state.creator.eyeScale) || 0
         });
         const saved = await bridge.callTool('save_custom_chibi', bundle);
         if (!saved?.ok || !saved?.item?.id) throw new Error(saved?.error || 'Save failed');
