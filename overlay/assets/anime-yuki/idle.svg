@@ -9,9 +9,25 @@
       <stop offset="68%" stop-color="#22D3EE"/>
       <stop offset="100%" stop-color="#6ba1cf"/>
     </linearGradient>
+    <linearGradient id="animeyuki_0-twintail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3cedff"/>
+      <stop offset="52%" stop-color="#22D3EE"/>
+      <stop offset="78%" stop-color="#9187bf"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+    <linearGradient id="animeyuki_0-backhair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#32bcd6"/>
+      <stop offset="70%" stop-color="#2fa8c1"/>
+      <stop offset="100%" stop-color="#934578"/>
+    </linearGradient>
+    <radialGradient id="animeyuki_0-blush" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.72"/>
+      <stop offset="62%" stop-color="#FDA4AF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FDA4AF" stop-opacity="0"/>
+    </radialGradient>
     <linearGradient id="animeyuki_0-tail" x1="1" y1="1" x2="0" y2="0">
       <stop offset="0%" stop-color="#14c5e0"/>
-      <stop offset="70%" stop-color="#22D3EE"/>
+      <stop offset="56%" stop-color="#22D3EE"/>
       <stop offset="100%" stop-color="#EC4899"/>
     </linearGradient>
     <linearGradient id="animeyuki_0-suit" x1="0" y1="0" x2="0" y2="1">
@@ -24,42 +40,41 @@
       <stop offset="100%" stop-color="#5dd0e3"/>
     </linearGradient>
   </defs>
-  <ellipse cx="160" cy="306" rx="52.0" ry="10.0" fill="#0F172A" opacity="0.22"/>
   <g transform="translate(160, 306) rotate(0) translate(-160, -306)">
     
-      <g transform="translate(94, 86) rotate(12)">
-        <path d="M 4 -4 C -36 4 -58 66 -54 134 C -50 156 -40 174 -28 182
-                 C -32 162 -28 148 -20 166 C -14 152 -12 132 -8 110 C -2 72 6 34 16 8 Z"
-              fill="url(#animeyuki_0-hair)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M -38 118 C -48 144 -42 168 -28 180 C -30 160 -26 146 -20 162 C -14 146 -12 128 -12 114 Z"
-              fill="#EC4899" opacity="0.46"/>
-        <path d="M -16 24 C -30 60 -36 98 -32 142" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.45"/>
-        <!-- Cyber Idol geometric hair cuff -->
-        <rect x="-8" y="-12" width="19" height="18" rx="5" transform="rotate(-16)" fill="#0F172A" stroke="#211528" stroke-width="2.6"/>
-        <rect x="-5" y="-8" width="13" height="10" rx="3" transform="rotate(-16)" fill="#EC4899"/>
+      <g transform="translate(94, 86) rotate(14.25)">
+        <path d="M 4 -4 C -38 4 -60 66 -55 136 C -51 158 -40 176 -28 184
+                 C -33 164 -28 150 -20 168 C -13 154 -11 134 -7 112 C -1 74 7 34 16 8 Z"
+              fill="url(#animeyuki_0-twintail)" stroke="#211528" stroke-width="3.1" stroke-linejoin="round"/>
+        <path d="M -14 18 C -30 56 -38 98 -34 148" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.52"/>
+        <path d="M -6 34 C -18 70 -22 106 -18 144" fill="none" stroke="#211528" stroke-width="1.6" stroke-linecap="round" opacity="0.22"/>
+        <!-- Cyber Idol neon ribbon cuff -->
+        <rect x="-9" y="-12" width="20" height="17" rx="5.5" transform="rotate(-16)" fill="#0F172A" stroke="#211528" stroke-width="2.5"/>
+        <rect x="-5.5" y="-8" width="13" height="9" rx="3" transform="rotate(-16)" fill="#EC4899"/>
+        <circle cx="1" cy="-3.5" r="2.1" transform="rotate(-16)" fill="#06B6D4"/>
       </g>
-      <g transform="translate(226, 86) rotate(-12)">
-        <path d="M -4 -4 C 36 4 58 66 54 134 C 50 156 40 174 28 182
-                 C 32 162 28 148 20 166 C 14 152 12 132 8 110 C 2 72 -6 34 -16 8 Z"
-              fill="url(#animeyuki_0-hair)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M 38 118 C 48 144 42 168 28 180 C 30 160 26 146 20 162 C 14 146 12 128 12 114 Z"
-              fill="#EC4899" opacity="0.46"/>
-        <path d="M 16 24 C 30 60 36 98 32 142" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.45"/>
-        <rect x="-11" y="-12" width="19" height="18" rx="5" transform="rotate(16)" fill="#0F172A" stroke="#211528" stroke-width="2.6"/>
-        <rect x="-8" y="-8" width="13" height="10" rx="3" transform="rotate(16)" fill="#EC4899"/>
+      <g transform="translate(226, 86) rotate(-9.75)">
+        <path d="M -4 -4 C 38 4 60 66 55 136 C 51 158 40 176 28 184
+                 C 33 164 28 150 20 168 C 13 154 11 134 7 112 C 1 74 -7 34 -16 8 Z"
+              fill="url(#animeyuki_0-twintail)" stroke="#211528" stroke-width="3.1" stroke-linejoin="round"/>
+        <path d="M 14 18 C 30 56 38 98 34 148" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.52"/>
+        <path d="M 6 34 C 18 70 22 106 18 144" fill="none" stroke="#211528" stroke-width="1.6" stroke-linecap="round" opacity="0.22"/>
+        <rect x="-11" y="-12" width="20" height="17" rx="5.5" transform="rotate(16)" fill="#0F172A" stroke="#211528" stroke-width="2.5"/>
+        <rect x="-7.5" y="-8" width="13" height="9" rx="3" transform="rotate(16)" fill="#EC4899"/>
+        <circle cx="-1" cy="-3.5" r="2.1" transform="rotate(16)" fill="#06B6D4"/>
       </g>
     
-      <path d="M 94 126 C 84 156 88 190 104 206 C 132 214 188 214 216 206 C 232 190 236 156 226 126 Z"
-            fill="#00a9c4" stroke="#211528" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 94 126 C 83 158 86 194 103 210 C 132 218 188 218 217 210 C 234 194 237 158 226 126 Z"
+            fill="url(#animeyuki_0-backhair)" stroke="#211528" stroke-width="3" stroke-linejoin="round"/>
     
     
-    <g transform="translate(120, 210) rotate(18)">
+    <g transform="translate(120, 210) rotate(24)">
       <path d="M -9 -4 C -16 10 -16 30 -7 39 C 2 43 11 37 11 22 C 11 9 8 -4 2 -8 Z"
             fill="#1E293B" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
       <path d="M -10 25 Q 0 30 9 25" fill="none" stroke="#06B6D4" stroke-width="3.8" stroke-linecap="round"/>
       <circle cx="0" cy="38" r="8" fill="#FFE9DC" stroke="#211528" stroke-width="2.6"/>
     </g>
-    <g transform="translate(200, 210) rotate(-18)">
+    <g transform="translate(200, 210) rotate(-28)">
       <path d="M 9 -4 C 16 10 16 30 7 39 C -2 43 -11 37 -11 22 C -11 9 -8 -4 -2 -8 Z"
             fill="#1E293B" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
       <path d="M -9 25 Q 0 30 10 25" fill="none" stroke="#06B6D4" stroke-width="3.8" stroke-linecap="round"/>
@@ -67,12 +82,12 @@
     </g>
   
     
-    <g transform="translate(141, 266) rotate(0)">
+    <g transform="translate(141, 266) rotate(-3)">
       <rect x="-11" y="0" width="22" height="24" rx="9" fill="#1E1B4B" stroke="#211528" stroke-width="2.9"/>
       <path d="M -13 20 C -14 34 14 34 13 20 Z" fill="#18181B" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
       <path d="M -7 23 L 7 23" stroke="#06B6D4" stroke-width="2.4" stroke-linecap="round"/>
     </g>
-    <g transform="translate(179, 266) rotate(0)">
+    <g transform="translate(179, 266) rotate(3)">
       <rect x="-11" y="0" width="22" height="24" rx="9" fill="#1E1B4B" stroke="#211528" stroke-width="2.9"/>
       <path d="M -13 20 C -14 34 14 34 13 20 Z" fill="#18181B" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
       <path d="M -7 23 L 7 23" stroke="#06B6D4" stroke-width="2.4" stroke-linecap="round"/>
@@ -98,54 +113,54 @@
     <path d="M 152 186 Q 160 193 168 186" fill="#e9d3c6" opacity="0.65"/>
   
     
-    <g transform="translate(160, 146) rotate(0) translate(-160, -146)">
+    <g transform="translate(160, 146) rotate(-2) translate(-160, -146)">
       <ellipse cx="94" cy="148" rx="8" ry="11" fill="#FFE9DC" stroke="#211528" stroke-width="2.6"/>
       <ellipse cx="226" cy="148" rx="8" ry="11" fill="#FFE9DC" stroke="#211528" stroke-width="2.6"/>
       <path d="M 96 132 C 94 84 122 64 160 64 C 198 64 226 84 224 132
                C 224 164 202 183 160 185 C 118 183 96 164 96 132 Z"
             fill="url(#animeyuki_0-skin)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
       <g opacity="0.56">
-        <ellipse cx="114" cy="162" rx="13" ry="6.2" fill="#FB7185" opacity="0.58"/>
-        <ellipse cx="206" cy="162" rx="13" ry="6.2" fill="#FB7185" opacity="0.58"/>
-        <path d="M 108 165 L 112 159 M 114 165 L 118 159 M 202 165 L 206 159 M 208 165 L 212 159"
-              stroke="#E11D48" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+        <ellipse cx="113" cy="163" rx="15" ry="7.8" fill="url(#animeyuki_0-blush)"/>
+        <ellipse cx="207" cy="163" rx="15" ry="7.8" fill="url(#animeyuki_0-blush)"/>
+        <path d="M 108 165.5 L 111.5 160.5 M 114.5 165.5 L 118 160.5 M 202 165.5 L 205.5 160.5 M 208.5 165.5 L 212 160.5"
+              stroke="#F43F5E" stroke-width="1.4" stroke-linecap="round" opacity="0.52"/>
       </g>
-      <circle cx="160" cy="160" r="1.4" fill="#211528" opacity="0.42"/>
+      <path d="M 159 158.5 L 160.6 160.2" stroke="#211528" stroke-width="1.6" stroke-linecap="round" opacity="0.34"/>
       
       <g>
         <defs><clipPath id="animeyuki_0-eclip-l"><path d="M 143.5 143 Q 129 130 113.5 141 Q 112.5 159 129 164 Q 144.5 159 143.5 143 Z"/></clipPath></defs>
-        <path d="M 143.5 143 Q 129 130 113.5 141 Q 112.5 159 129 164 Q 144.5 159 143.5 143 Z" fill="#FFFFFF"/>
+        <path d="M 143.5 143 Q 129 130 113.5 141 Q 112.5 159 129 164 Q 144.5 159 143.5 143 Z" fill="#FFFDFD"/>
         <g clip-path="url(#animeyuki_0-eclip-l)">
-          <rect x="111" y="131" width="36" height="12" fill="#CBD5E1" opacity="0.45"/>
-          <ellipse cx="129" cy="150" rx="10.6" ry="12.19" fill="url(#animeyuki_0-eye)" stroke="#007290" stroke-width="1.5"/>
-          <path d="M 118.4 149 A 10.6 10.6 0 0 1 139.6 149 Q 129 144 118.4 149 Z" fill="#007290" opacity="0.80"/>
-          <ellipse cx="129" cy="150.5" rx="4.8" ry="5.8" fill="#180D24"/>
-          <path d="M 122.5 156.5 Q 129 161.5 135.5 156.5" fill="none" stroke="#91dfec" stroke-width="3" stroke-linecap="round"/>
-          <ellipse cx="133.4" cy="143.5" rx="4.2" ry="3.4" fill="#FFFFFF"/>
+          <rect x="111" y="131" width="36" height="10" fill="#6366F1" opacity="0.18"/>
+          <ellipse cx="129" cy="150" rx="11.2" ry="12.508" fill="url(#animeyuki_0-eye)" stroke="#007290" stroke-width="1.4"/>
+          <path d="M 117.9 148.5 A 10.6 10.6 0 0 1 140.1 148.5 Q 129 144.5 117.9 148.5 Z" fill="#007290" opacity="0.78"/>
+          <ellipse cx="129" cy="150.4" rx="4.7" ry="5.7" fill="#180D24"/>
+          <path d="M 122.2 156.2 Q 129 162 135.8 156.2" fill="none" stroke="#91dfec" stroke-width="3.2" stroke-linecap="round"/>
+          <ellipse cx="133.6" cy="143.4" rx="4.4" ry="3.5" fill="#FFFFFF"/>
+          <circle cx="135.2" cy="151.2" r="1.5" fill="#FFFFFF" opacity="0.88"/>
           <path d="M 125.8 153 l 1.4 -3.8 l 1.4 3.8 l 3.8 1.4 l -3.8 1.4 l -1.4 3.8 l -1.4 -3.8 l -3.8 -1.4 Z" fill="#FFFFFF" opacity="0.94"/>
         </g>
-        <!-- Crisp thick upper anime eyelash + wing -->
-        <path d="M 145 143 Q 129 129 111 140" fill="none" stroke="#1F1229" stroke-width="4.8" stroke-linecap="round"/>
-        <path d="M 113.5 141 L 108 136.5" stroke="#1F1229" stroke-width="2.6" stroke-linecap="round"/>
-        <path d="M 121 164.5 Q 129 166.5 137 164.5" fill="none" stroke="#1F1229" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>
+        <!-- Crisp thick upper anime eyelash + double idol flick (ZERO tired under-eye bags!) -->
+        <path d="M 145 143 Q 129 129 111 140" fill="none" stroke="#1F1229" stroke-width="5.1" stroke-linecap="round"/>
+        <path d="M 113.5 141 L 107.7 136 M 114.5 145 L 109.1 142.5" stroke="#1F1229" stroke-width="2.4" stroke-linecap="round"/>
       </g>
     
       <g>
         <defs><clipPath id="animeyuki_0-eclip-r"><path d="M 176.5 143 Q 191 130 206.5 141 Q 207.5 159 191 164 Q 175.5 159 176.5 143 Z"/></clipPath></defs>
-        <path d="M 176.5 143 Q 191 130 206.5 141 Q 207.5 159 191 164 Q 175.5 159 176.5 143 Z" fill="#FFFFFF"/>
+        <path d="M 176.5 143 Q 191 130 206.5 141 Q 207.5 159 191 164 Q 175.5 159 176.5 143 Z" fill="#FFFDFD"/>
         <g clip-path="url(#animeyuki_0-eclip-r)">
-          <rect x="173" y="131" width="36" height="12" fill="#CBD5E1" opacity="0.45"/>
-          <ellipse cx="191" cy="150" rx="10.6" ry="12.19" fill="url(#animeyuki_0-eye)" stroke="#007290" stroke-width="1.5"/>
-          <path d="M 180.4 149 A 10.6 10.6 0 0 1 201.6 149 Q 191 144 180.4 149 Z" fill="#007290" opacity="0.80"/>
-          <ellipse cx="191" cy="150.5" rx="4.8" ry="5.8" fill="#180D24"/>
-          <path d="M 184.5 156.5 Q 191 161.5 197.5 156.5" fill="none" stroke="#91dfec" stroke-width="3" stroke-linecap="round"/>
-          <ellipse cx="186.6" cy="143.5" rx="4.2" ry="3.4" fill="#FFFFFF"/>
+          <rect x="173" y="131" width="36" height="10" fill="#6366F1" opacity="0.18"/>
+          <ellipse cx="191" cy="150" rx="11.2" ry="12.508" fill="url(#animeyuki_0-eye)" stroke="#007290" stroke-width="1.4"/>
+          <path d="M 179.9 148.5 A 10.6 10.6 0 0 1 202.1 148.5 Q 191 144.5 179.9 148.5 Z" fill="#007290" opacity="0.78"/>
+          <ellipse cx="191" cy="150.4" rx="4.7" ry="5.7" fill="#180D24"/>
+          <path d="M 184.2 156.2 Q 191 162 197.8 156.2" fill="none" stroke="#91dfec" stroke-width="3.2" stroke-linecap="round"/>
+          <ellipse cx="186.4" cy="143.4" rx="4.4" ry="3.5" fill="#FFFFFF"/>
+          <circle cx="184.8" cy="151.2" r="1.5" fill="#FFFFFF" opacity="0.88"/>
           <path d="M 194.2 153 l 1.4 -3.8 l 1.4 3.8 l 3.8 1.4 l -3.8 1.4 l -1.4 3.8 l -1.4 -3.8 l -3.8 -1.4 Z" fill="#FFFFFF" opacity="0.94"/>
         </g>
-        <!-- Crisp thick upper anime eyelash + wing -->
-        <path d="M 175 143 Q 191 129 209 140" fill="none" stroke="#1F1229" stroke-width="4.8" stroke-linecap="round"/>
-        <path d="M 206.5 141 L 212 136.5" stroke="#1F1229" stroke-width="2.6" stroke-linecap="round"/>
-        <path d="M 183 164.5 Q 191 166.5 199 164.5" fill="none" stroke="#1F1229" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>
+        <!-- Crisp thick upper anime eyelash + double idol flick (ZERO tired under-eye bags!) -->
+        <path d="M 175 143 Q 191 129 209 140" fill="none" stroke="#1F1229" stroke-width="5.1" stroke-linecap="round"/>
+        <path d="M 206.5 141 L 212.3 136 M 205.5 145 L 210.9 142.5" stroke="#1F1229" stroke-width="2.4" stroke-linecap="round"/>
       </g>
     
     <path d="M 117 126 Q 129 122 141 125" fill="none" stroke="#1F1229" stroke-width="2.2" stroke-linecap="round"/>
@@ -177,10 +192,11 @@
     <path d="M 124 96 Q 140 89 152 94 M 168 94 Q 182 89 196 96" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" opacity="0.82"/>
     <path d="M 160 55 C 155 36 174 28 184 40 C 173 38 168 45 166 55" fill="#22D3EE" stroke="#211528" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
   
-      <!-- Glowing neon X-bar cyber hairclips on left bangs -->
-      <g transform="translate(108, 102) rotate(-14)">
-        <rect x="-10" y="-3" width="20" height="5.5" rx="2.5" fill="#EC4899" stroke="#211528" stroke-width="2"/>
-        <rect x="-8" y="4" width="16" height="4.5" rx="2.2" fill="#06B6D4" stroke="#211528" stroke-width="1.8"/>
+      <!-- Glowing neon star + bar cyber hairclips on left bangs -->
+      <g transform="translate(110, 101) rotate(-14)">
+        <rect x="-11" y="-2.5" width="22" height="5" rx="2.5" fill="#EC4899" stroke="#211528" stroke-width="1.9"/>
+        <rect x="-8" y="4" width="16" height="4" rx="2" fill="#06B6D4" stroke="#211528" stroke-width="1.7"/>
+        <path d="M 14 -6 l 2.2 -5.5 l 2.2 5.5 l 5.5 2.2 l -5.5 2.2 l -2.2 5.5 l -2.2 -5.5 l -5.5 -2.2 Z" fill="#FDE047" stroke="#211528" stroke-width="1.6" stroke-linejoin="round"/>
       </g>
       <!-- Ear-level cyber idol headset & mic seated accurately at ear y=146 -->
       <rect x="82" y="134" width="13" height="24" rx="6" fill="#0F172A" stroke="#211528" stroke-width="2.6"/>
@@ -194,7 +210,7 @@
   
     
     
-      <g transform="translate(223.7, 242.1) rotate(16)">
+      <g transform="translate(229.8, 239.6) rotate(16)">
         <rect x="-15" y="-18" width="30" height="24" rx="5" fill="#0F172A" stroke="#06B6D4" stroke-width="2.4"/>
         <rect x="-10" y="-13" width="20" height="4" rx="1.5" fill="#06B6D4"/>
         <rect x="-10" y="-6" width="13" height="3.5" rx="1.5" fill="#F472B6"/>

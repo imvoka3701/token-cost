@@ -460,13 +460,13 @@ function getPoseDynamics(pose) {
   const p = {
     pose,
     bodyY: 0,
-    headTilt: 0,
+    headTilt: -2,
     bodyTilt: 0,
-    hairSway: 0,
-    legL: 0,
-    legR: 0,
-    armL: 18,
-    armR: -18,
+    hairSway: 3,
+    legL: -3,
+    legR: 3,
+    armL: 24,
+    armR: -28,
     armsInFront: false,
     showProp: true,
     eyeExpr: 'normal',
@@ -553,15 +553,17 @@ function renderBackHairAndTail(spec, dyn, uid) {
   const hairDark = shadeHex(hairMid, -42);
   const parts = [];
 
-  // LEFT-BALANCED lush Kitsune fox tail (100% unobstructed from right-hand katana!)
+  // LEFT-BALANCED lush Kitsune fox tail with smooth crimson-white ombre + fluffy fur tufts
   if (spec.headStyle === 'kitsune') {
     parts.push(`
-      <g transform="translate(${136 + sway * 0.35}, 248) rotate(${sway * 0.85})">
-        <path d="M -8 8 C -56 4 -92 -24 -86 -66 C -80 -92 -52 -96 -42 -70 C -37 -56 -40 -42 -26 -30 C -12 -18 0 -8 -2 10 Z"
-              fill="url(#${uid}-tail)" stroke="${ink}" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M -46 -76 C -60 -92 -82 -86 -86 -66 C -88 -50 -80 -36 -66 -26 C -62 -40 -52 -48 -44 -60 Z"
-              fill="${spec.hairTipColor}" opacity="0.94"/>
-        <path d="M -32 -18 C -50 -30 -64 -48 -68 -66" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round" opacity="0.34"/>
+      <g transform="translate(${136 + sway * 0.35}, 250) rotate(${sway * 0.85})">
+        <path d="M -6 10 C -58 6 -96 -24 -88 -70 C -84 -92 -62 -98 -48 -84
+                 C -44 -90 -34 -88 -34 -72 C -34 -56 -36 -42 -22 -28 C -10 -16 0 -6 -2 10 Z"
+              fill="url(#${uid}-tail)" stroke="${ink}" stroke-width="3.1" stroke-linejoin="round"/>
+        <path d="M -52 -78 C -64 -90 -82 -82 -84 -64 C -86 -52 -80 -40 -70 -32 C -64 -44 -56 -54 -48 -64 Z"
+              fill="#FFFFFF" opacity="0.28"/>
+        <path d="M -28 -16 C -48 -28 -62 -46 -66 -66" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" opacity="0.24"/>
+        <path d="M -42 -34 C -54 -46 -60 -58 -60 -72" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.55"/>
       </g>
     `);
   }
@@ -579,30 +581,31 @@ function renderBackHairAndTail(spec, dyn, uid) {
     `);
   }
 
-  // HIGH-MOUNTED feathery anime Twin-Tails (authentic Hatsune/Idol silhouette with tapered multi-strands!)
+  // HIGH-MOUNTED silky anime Twin-Tails with smooth ombre gradient + sculpted flowing strands
   if (spec.headStyle === 'twintail') {
     const tie = spec.hairTipColor;
+    const accent = spec.eyeColor;
     parts.push(`
       <g transform="translate(94, 86) rotate(${12 + sway * 0.75})">
-        <path d="M 4 -4 C -36 4 -58 66 -54 134 C -50 156 -40 174 -28 182
-                 C -32 162 -28 148 -20 166 C -14 152 -12 132 -8 110 C -2 72 6 34 16 8 Z"
-              fill="url(#${uid}-hair)" stroke="${ink}" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M -38 118 C -48 144 -42 168 -28 180 C -30 160 -26 146 -20 162 C -14 146 -12 128 -12 114 Z"
-              fill="${tie}" opacity="0.46"/>
-        <path d="M -16 24 C -30 60 -36 98 -32 142" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.45"/>
-        <!-- Cyber Idol geometric hair cuff -->
-        <rect x="-8" y="-12" width="19" height="18" rx="5" transform="rotate(-16)" fill="#0F172A" stroke="${ink}" stroke-width="2.6"/>
-        <rect x="-5" y="-8" width="13" height="10" rx="3" transform="rotate(-16)" fill="${tie}"/>
+        <path d="M 4 -4 C -38 4 -60 66 -55 136 C -51 158 -40 176 -28 184
+                 C -33 164 -28 150 -20 168 C -13 154 -11 134 -7 112 C -1 74 7 34 16 8 Z"
+              fill="url(#${uid}-twintail)" stroke="${ink}" stroke-width="3.1" stroke-linejoin="round"/>
+        <path d="M -14 18 C -30 56 -38 98 -34 148" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.52"/>
+        <path d="M -6 34 C -18 70 -22 106 -18 144" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" opacity="0.22"/>
+        <!-- Cyber Idol neon ribbon cuff -->
+        <rect x="-9" y="-12" width="20" height="17" rx="5.5" transform="rotate(-16)" fill="#0F172A" stroke="${ink}" stroke-width="2.5"/>
+        <rect x="-5.5" y="-8" width="13" height="9" rx="3" transform="rotate(-16)" fill="${tie}"/>
+        <circle cx="1" cy="-3.5" r="2.1" transform="rotate(-16)" fill="${accent}"/>
       </g>
       <g transform="translate(226, 86) rotate(${-12 + sway * 0.75})">
-        <path d="M -4 -4 C 36 4 58 66 54 134 C 50 156 40 174 28 182
-                 C 32 162 28 148 20 166 C 14 152 12 132 8 110 C 2 72 -6 34 -16 8 Z"
-              fill="url(#${uid}-hair)" stroke="${ink}" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M 38 118 C 48 144 42 168 28 180 C 30 160 26 146 20 162 C 14 146 12 128 12 114 Z"
-              fill="${tie}" opacity="0.46"/>
-        <path d="M 16 24 C 30 60 36 98 32 142" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.45"/>
-        <rect x="-11" y="-12" width="19" height="18" rx="5" transform="rotate(16)" fill="#0F172A" stroke="${ink}" stroke-width="2.6"/>
-        <rect x="-8" y="-8" width="13" height="10" rx="3" transform="rotate(16)" fill="${tie}"/>
+        <path d="M -4 -4 C 38 4 60 66 55 136 C 51 158 40 176 28 184
+                 C 33 164 28 150 20 168 C 13 154 11 134 7 112 C 1 74 -7 34 -16 8 Z"
+              fill="url(#${uid}-twintail)" stroke="${ink}" stroke-width="3.1" stroke-linejoin="round"/>
+        <path d="M 14 18 C 30 56 38 98 34 148" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.52"/>
+        <path d="M 6 34 C 18 70 22 106 18 144" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" opacity="0.22"/>
+        <rect x="-11" y="-12" width="20" height="17" rx="5.5" transform="rotate(16)" fill="#0F172A" stroke="${ink}" stroke-width="2.5"/>
+        <rect x="-7.5" y="-8" width="13" height="9" rx="3" transform="rotate(16)" fill="${tie}"/>
+        <circle cx="-1" cy="-3.5" r="2.1" transform="rotate(16)" fill="${accent}"/>
       </g>
     `);
   }
@@ -623,8 +626,8 @@ function renderBackHairAndTail(spec, dyn, uid) {
     `);
   } else if (spec.headStyle !== 'mecha') {
     parts.push(`
-      <path d="M 94 126 C 84 156 88 190 104 206 C 132 214 188 214 216 206 C 232 190 236 156 226 126 Z"
-            fill="${hairDark}" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 94 126 C 83 158 86 194 103 210 C 132 218 188 218 217 210 C 234 194 237 158 226 126 Z"
+            fill="url(#${uid}-backhair)" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/>
     `);
   }
 
@@ -707,10 +710,14 @@ function renderOutfitBody(spec, dyn, uid) {
       <path d="M 136 195 L 166 232 M 184 195 L 154 232" stroke="#F43F5E" stroke-width="4.4" stroke-linecap="round"/>
       <path d="M 124 196 L 149 202 L 147 272 L 114 266 Z" fill="url(#${uid}-suit)" stroke="${ink}" stroke-width="2.9" stroke-linejoin="round"/>
       <path d="M 196 196 L 171 202 L 173 272 L 206 266 Z" fill="url(#${uid}-suit)" stroke="${ink}" stroke-width="2.9" stroke-linejoin="round"/>
+      <path d="M 116 260 L 147 265 M 204 260 L 173 265" stroke="#FBBF24" stroke-width="3.2" stroke-linecap="round"/>
       <rect x="122" y="236" width="76" height="14" rx="4" fill="#F59E0B" stroke="${ink}" stroke-width="2.5"/>
       <path d="M 124 243 L 196 243" stroke="#FEF3C7" stroke-width="2" stroke-dasharray="6 4"/>
-      <circle cx="160" cy="243" r="5.5" fill="#F43F5E" stroke="${ink}" stroke-width="2.2"/>
-      <path d="M 157 248 L 153 266 M 163 248 L 167 266" stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="160" cy="243" r="5.8" fill="#F43F5E" stroke="${ink}" stroke-width="2.2"/>
+      <circle cx="158.5" cy="241.5" r="1.8" fill="#FFFFFF" opacity="0.8"/>
+      <path d="M 157 248 L 152 267 M 163 248 L 168 267" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round"/>
+      <circle cx="152" cy="268" r="2.6" fill="#FDE047" stroke="${ink}" stroke-width="1.3"/>
+      <circle cx="168" cy="268" r="2.6" fill="#FDE047" stroke="${ink}" stroke-width="1.3"/>
     `;
   } else if (outfit === 'maid') {
     torsoSvg = `
@@ -840,20 +847,20 @@ function renderAnimeEyes(spec, dyn, uid) {
     return `
       <g>
         <defs><clipPath id="${clipId}"><path d="${eyeShapePath}"/></clipPath></defs>
-        <path d="${eyeShapePath}" fill="#FFFFFF"/>
+        <path d="${eyeShapePath}" fill="#FFFDFD"/>
         <g clip-path="url(#${clipId})">
-          <rect x="${cx - 18}" y="${ey - 18}" width="36" height="12" fill="#CBD5E1" opacity="0.45"/>
-          <ellipse cx="${cx + gazeX}" cy="${ey + 1 + gazeY}" rx="${irisR}" ry="${irisR * 1.15}" fill="url(#${uid}-eye)" stroke="${eyeDeep}" stroke-width="1.5"/>
-          <path d="M ${cx + gazeX - irisR} ${ey + gazeY} A ${irisR} ${irisR} 0 0 1 ${cx + gazeX + irisR} ${ey + gazeY} Q ${cx + gazeX} ${ey - 5 + gazeY} ${cx + gazeX - irisR} ${ey + gazeY} Z" fill="${eyeDeep}" opacity="0.80"/>
-          <ellipse cx="${cx + gazeX}" cy="${ey + 1.5 + gazeY}" rx="4.8" ry="5.8" fill="#180D24"/>
-          <path d="M ${cx + gazeX - 6.5} ${ey + 7.5 + gazeY} Q ${cx + gazeX} ${ey + 12.5 + gazeY} ${cx + gazeX + 6.5} ${ey + 7.5 + gazeY}" fill="none" stroke="${eyeBright}" stroke-width="3" stroke-linecap="round"/>
-          <ellipse cx="${cx - 4.4 * dir + gazeX}" cy="${ey - 5.5 + gazeY}" rx="4.2" ry="3.4" fill="#FFFFFF"/>
+          <rect x="${cx - 18}" y="${ey - 18}" width="36" height="10" fill="#6366F1" opacity="0.18"/>
+          <ellipse cx="${cx + gazeX}" cy="${ey + 1 + gazeY}" rx="${irisR + 0.6}" ry="${irisR * 1.18}" fill="url(#${uid}-eye)" stroke="${eyeDeep}" stroke-width="1.4"/>
+          <path d="M ${cx + gazeX - irisR - 0.5} ${ey - 0.5 + gazeY} A ${irisR} ${irisR} 0 0 1 ${cx + gazeX + irisR + 0.5} ${ey - 0.5 + gazeY} Q ${cx + gazeX} ${ey - 4.5 + gazeY} ${cx + gazeX - irisR - 0.5} ${ey - 0.5 + gazeY} Z" fill="${eyeDeep}" opacity="0.78"/>
+          <ellipse cx="${cx + gazeX}" cy="${ey + 1.4 + gazeY}" rx="4.7" ry="5.7" fill="#180D24"/>
+          <path d="M ${cx + gazeX - 6.8} ${ey + 7.2 + gazeY} Q ${cx + gazeX} ${ey + 13 + gazeY} ${cx + gazeX + 6.8} ${ey + 7.2 + gazeY}" fill="none" stroke="${eyeBright}" stroke-width="3.2" stroke-linecap="round"/>
+          <ellipse cx="${cx - 4.6 * dir + gazeX}" cy="${ey - 5.6 + gazeY}" rx="4.4" ry="3.5" fill="#FFFFFF"/>
+          <circle cx="${cx - 6.2 * dir + gazeX}" cy="${ey + 2.2 + gazeY}" r="1.5" fill="#FFFFFF" opacity="0.88"/>
           ${starCatch}
         </g>
-        <!-- Crisp thick upper anime eyelash + wing -->
-        <path d="${lashPath}" fill="none" stroke="${ink}" stroke-width="4.8" stroke-linecap="round"/>
-        <path d="M ${outerX} ${ey - 8} L ${outerX + 5.5 * dir} ${ey - 12.5}" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>
-        <path d="M ${cx - 8} ${botY + 0.5} Q ${cx} ${botY + 2.5} ${cx + 8} ${botY + 0.5}" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>
+        <!-- Crisp thick upper anime eyelash + double idol flick (ZERO tired under-eye bags!) -->
+        <path d="${lashPath}" fill="none" stroke="${ink}" stroke-width="5.1" stroke-linecap="round"/>
+        <path d="M ${outerX} ${ey - 8} L ${outerX + 5.8 * dir} ${ey - 13} M ${outerX - 1 * dir} ${ey - 4} L ${outerX + 4.4 * dir} ${ey - 6.5}" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/>
       </g>
     `;
   };
@@ -1064,10 +1071,11 @@ function renderFrontHairAndHeadgear(spec, dyn, uid) {
   } else if (hs === 'twintail') {
     // Sleek Idol Cyber Hairclips + Ear-Level Headset Mic (distinct from `neko` cat-ear headphones!)
     extra = `
-      <!-- Glowing neon X-bar cyber hairclips on left bangs -->
-      <g transform="translate(108, 102) rotate(-14)">
-        <rect x="-10" y="-3" width="20" height="5.5" rx="2.5" fill="${tip}" stroke="${ink}" stroke-width="2"/>
-        <rect x="-8" y="4" width="16" height="4.5" rx="2.2" fill="${accent}" stroke="${ink}" stroke-width="1.8"/>
+      <!-- Glowing neon star + bar cyber hairclips on left bangs -->
+      <g transform="translate(110, 101) rotate(-14)">
+        <rect x="-11" y="-2.5" width="22" height="5" rx="2.5" fill="${tip}" stroke="${ink}" stroke-width="1.9"/>
+        <rect x="-8" y="4" width="16" height="4" rx="2" fill="${accent}" stroke="${ink}" stroke-width="1.7"/>
+        <path d="M 14 -6 l 2.2 -5.5 l 2.2 5.5 l 5.5 2.2 l -5.5 2.2 l -2.2 5.5 l -2.2 -5.5 l -5.5 -2.2 Z" fill="#FDE047" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round"/>
       </g>
       <!-- Ear-level cyber idol headset & mic seated accurately at ear y=146 -->
       <rect x="82" y="134" width="13" height="24" rx="6" fill="#0F172A" stroke="${ink}" stroke-width="2.6"/>
@@ -1300,19 +1308,18 @@ export function renderAnimeChibiSvg(rawSpec, pose = 'idle', opts = {}) {
                C 224 164 202 183 160 185 C 118 183 96 164 96 132 Z"
             fill="url(#${uid}-skin)" stroke="${ink}" stroke-width="3.2" stroke-linejoin="round"/>
       <g opacity="${blushOp}">
-        <ellipse cx="114" cy="162" rx="13" ry="6.2" fill="#FB7185" opacity="0.58"/>
-        <ellipse cx="206" cy="162" rx="13" ry="6.2" fill="#FB7185" opacity="0.58"/>
-        <path d="M 108 165 L 112 159 M 114 165 L 118 159 M 202 165 L 206 159 M 208 165 L 212 159"
-              stroke="#E11D48" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+        <ellipse cx="113" cy="163" rx="15" ry="7.8" fill="url(#${uid}-blush)"/>
+        <ellipse cx="207" cy="163" rx="15" ry="7.8" fill="url(#${uid}-blush)"/>
+        <path d="M 108 165.5 L 111.5 160.5 M 114.5 165.5 L 118 160.5 M 202 165.5 L 205.5 160.5 M 208.5 165.5 L 212 160.5"
+              stroke="#F43F5E" stroke-width="1.4" stroke-linecap="round" opacity="0.52"/>
       </g>
-      <circle cx="160" cy="160" r="1.4" fill="${ink}" opacity="0.42"/>
+      <path d="M 159 158.5 L 160.6 160.2" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" opacity="0.34"/>
       ${renderAnimeEyes(spec, dyn, uid)}
       ${renderAnimeMouth(spec, dyn)}
       ${renderFrontHairAndHeadgear(spec, dyn, uid)}
     </g>
   `;
 
-  const shadowScale = Math.max(0.62, 1 + dyn.bodyY * 0.015).toFixed(2);
   const armsMarkup = renderArms(effectiveSpec, dyn);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="320" height="320">
@@ -1326,9 +1333,25 @@ export function renderAnimeChibiSvg(rawSpec, pose = 'idle', opts = {}) {
       <stop offset="68%" stop-color="${spec.hairColor}"/>
       <stop offset="100%" stop-color="${hairBot}"/>
     </linearGradient>
+    <linearGradient id="${uid}-twintail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${hairTop}"/>
+      <stop offset="52%" stop-color="${spec.hairColor}"/>
+      <stop offset="78%" stop-color="${mixHex(spec.hairColor, spec.hairTipColor, 0.55)}"/>
+      <stop offset="100%" stop-color="${spec.hairTipColor}"/>
+    </linearGradient>
+    <linearGradient id="${uid}-backhair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${mixHex(spec.hairColor, '#64748B', 0.24)}"/>
+      <stop offset="70%" stop-color="${mixHex(spec.hairColor, '#475569', 0.34)}"/>
+      <stop offset="100%" stop-color="${mixHex(spec.hairTipColor, '#334155', 0.48)}"/>
+    </linearGradient>
+    <radialGradient id="${uid}-blush" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.72"/>
+      <stop offset="62%" stop-color="#FDA4AF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FDA4AF" stop-opacity="0"/>
+    </radialGradient>
     <linearGradient id="${uid}-tail" x1="1" y1="1" x2="0" y2="0">
       <stop offset="0%" stop-color="${shadeHex(spec.hairColor, -14)}"/>
-      <stop offset="70%" stop-color="${spec.hairColor}"/>
+      <stop offset="56%" stop-color="${spec.hairColor}"/>
       <stop offset="100%" stop-color="${spec.hairTipColor}"/>
     </linearGradient>
     <linearGradient id="${uid}-suit" x1="0" y1="0" x2="0" y2="1">
@@ -1341,7 +1364,6 @@ export function renderAnimeChibiSvg(rawSpec, pose = 'idle', opts = {}) {
       <stop offset="100%" stop-color="${eyeBot}"/>
     </linearGradient>
   </defs>
-  ${hideHead ? '' : `<ellipse cx="160" cy="306" rx="${(52 * shadowScale).toFixed(1)}" ry="${(10 * shadowScale).toFixed(1)}" fill="#0F172A" opacity="0.22"/>`}
   <g transform="translate(160, ${306 + dyn.bodyY}) rotate(${dyn.bodyTilt}) translate(-160, -306)">
     ${hideHead ? '' : renderBackHairAndTail(spec, dyn, uid)}
     ${dyn.armsInFront ? '' : armsMarkup}

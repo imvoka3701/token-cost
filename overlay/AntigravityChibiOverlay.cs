@@ -183,7 +183,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 260;
+        private const int OVERLAY_REV = 261;
         private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
         private const int MAX_LIVE_FRAMES_NORMAL = 14;
         private const int MAX_LIVE_FRAMES_ECO = 8;
@@ -256,7 +256,7 @@ namespace AntigravityChibiOverlay
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
 
-        private static readonly string[] BOT_IDS = { "shin-croc", "shin-dino", "shin-shiro", "shin-pajama", "anime-yuki", "anime-ren" };
+        private static readonly string[] BOT_IDS = { "shin-shiro", "shin-dino", "anime-yuki", "anime-ren", "anime-hutao", "anime-march7", "anime-pompom" };
         private static readonly string[] STATES = {
             "idle", "walk1", "walk2", "typing", "peek",
             "thinking", "working", "happy", "alert", "sleep",
@@ -370,7 +370,7 @@ namespace AntigravityChibiOverlay
         private DateTime _lastTickUtc = DateTime.UtcNow;
         private double _phase = 0;
 
-        private string _activeBot = "shin-croc";
+        private string _activeBot = "shin-shiro";
         private string _accessory = "none";
         private double _accOffsetX = 0.0;
         private double _accOffsetY = 0.0;
@@ -1358,12 +1358,13 @@ namespace AntigravityChibiOverlay
 
         private void InitBotCatalog()
         {
-            _bots["shin-croc"] = new BotProfile { Id = "shin-croc", Name = "Shin Cá Sấu", SubtitleVi = "Cá Sấu Hồng Waniyama", Accent = Color.FromRgb(244, 114, 182) };
-            _bots["shin-dino"] = new BotProfile { Id = "shin-dino", Name = "Shin Khủng Long", SubtitleVi = "Khủng Long Xanh Rêu", Accent = Color.FromRgb(84, 122, 101) };
             _bots["shin-shiro"] = new BotProfile { Id = "shin-shiro", Name = "Shin & Bạch Tuyết", SubtitleVi = "Áo Đỏ + Bạch Tuyết", Accent = Color.FromRgb(239, 68, 68) };
-            _bots["shin-pajama"] = new BotProfile { Id = "shin-pajama", Name = "Shin Siêu Nhân", SubtitleVi = "Pijama + Mũ Siêu Nhân", Accent = Color.FromRgb(245, 158, 11) };
+            _bots["shin-dino"] = new BotProfile { Id = "shin-dino", Name = "Shin Khủng Long", SubtitleVi = "Khủng Long Xanh Rêu", Accent = Color.FromRgb(84, 122, 101) };
             _bots["anime-yuki"] = new BotProfile { Id = "anime-yuki", Name = "Yuki Cyber", SubtitleVi = "Idol Twintail · Anime SVG", Accent = Color.FromRgb(6, 182, 212) };
             _bots["anime-ren"] = new BotProfile { Id = "anime-ren", Name = "Ren Kitsune", SubtitleVi = "Hồ Ly Đền Thờ · Anime SVG", Accent = Color.FromRgb(244, 63, 94) };
+            _bots["anime-hutao"] = new BotProfile { Id = "anime-hutao", Name = "Hu Tao", SubtitleVi = "Đường Chủ Vãng Sinh · Genshin", Accent = Color.FromRgb(239, 68, 68) };
+            _bots["anime-march7"] = new BotProfile { Id = "anime-march7", Name = "March 7th", SubtitleVi = "Nữ Thần Ảnh Chụp · Star Rail", Accent = Color.FromRgb(244, 114, 182) };
+            _bots["anime-pompom"] = new BotProfile { Id = "anime-pompom", Name = "Pom-Pom", SubtitleVi = "Trưởng Tàu Tinh Tú · Star Rail", Accent = Color.FromRgb(225, 29, 72) };
 
             AddAccessorySpec("none", "Không gắn module", 0.0, 0.0, 0.0, 0.0);
             AddAccessorySpec("bit-drone", "Drone Hộ Vệ MK-II", 0.34, 0.14, -0.31, 4.5);
@@ -1436,7 +1437,7 @@ namespace AntigravityChibiOverlay
                 if (map.TryGetValue(pose, out pt) && pt != null && pt.Length >= 2) return pt;
                 if (map.TryGetValue("idle", out pt) && pt != null && pt.Length >= 2) return pt;
             }
-            if (_builtInSockets.TryGetValue("shin-croc", out map) && map != null)
+            if (_builtInSockets.TryGetValue("shin-shiro", out map) && map != null)
             {
                 if (map.TryGetValue(pose, out pt) && pt != null && pt.Length >= 2) return pt;
             }
@@ -1541,7 +1542,7 @@ namespace AntigravityChibiOverlay
                 : System.IO.Path.Combine(_baseDir, "assets", botId);
             if (!Directory.Exists(botDir))
             {
-                botId = "shin-croc";
+                botId = "shin-shiro";
                 botDir = System.IO.Path.Combine(_baseDir, "assets", botId);
                 key = botId + ":" + pose;
                 if (_framePool.TryGetValue(key, out existing) && existing != null)
@@ -1880,18 +1881,17 @@ namespace AntigravityChibiOverlay
 
         private string NormalizeBotId(string raw)
         {
-            if (string.IsNullOrEmpty(raw)) return "shin-croc";
+            if (string.IsNullOrEmpty(raw)) return "shin-shiro";
             string k = raw.Trim().ToLowerInvariant();
             for (int i = 0; i < BOT_IDS.Length; i++) if (BOT_IDS[i] == k) return k;
-            if (k == "bubu") return "shin-dino";
-            if (k == "mochi") return "shin-shiro";
-            if (k == "kapi") return "shin-pajama";
+            if (k == "shin-croc" || k == "mochi" || k == "poco") return "shin-shiro";
+            if (k == "shin-pajama" || k == "bubu" || k == "kapi") return "shin-dino";
             if (k.StartsWith("u-"))
             {
                 if (!_bots.ContainsKey(k)) ReloadCustomBotsCatalog();
                 if (_bots.ContainsKey(k)) return k;
             }
-            return "shin-croc";
+            return "shin-shiro";
         }
 
         private static string HumanModelLabel(string rawModel)
@@ -2205,7 +2205,7 @@ namespace AntigravityChibiOverlay
                     if (_activeBot.StartsWith("u-"))
                     {
                         _loadedSpriteBot = "";
-                        if (!_bots.ContainsKey(_activeBot)) _activeBot = "shin-croc";
+                        if (!_bots.ContainsKey(_activeBot)) _activeBot = "shin-shiro";
                         EnsureBotSpritesLoaded(_activeBot);
                     }
                     SyncSquadWindows();
@@ -2992,7 +2992,7 @@ namespace AntigravityChibiOverlay
         private BotProfile GetActiveProfile()
         {
             BotProfile bp;
-            return _bots.TryGetValue(_activeBot, out bp) ? bp : _bots["shin-croc"];
+            return _bots.TryGetValue(_activeBot, out bp) ? bp : _bots["shin-shiro"];
         }
 
         private double GetActiveRemainingPct()

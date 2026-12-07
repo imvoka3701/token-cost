@@ -24,8 +24,8 @@ const { listTranscriptFiles } = require('./scanner');
 const { getQuotaStatus, getLiveUsageCachePath, readCachedAntigravityUsage } = require('./quota');
 const { analyzeAndOptimizePrompt } = require('./optimizer');
 
-const ROSTER_CHARACTERS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren'];
-const DEFAULT_PET_ID = 'shin-croc';
+const ROSTER_CHARACTERS = ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-hutao', 'anime-march7', 'anime-pompom'];
+const DEFAULT_PET_ID = 'shin-shiro';
 
 const JAGGED_FINDING_IDS = new Set([
   'broad_scope',
@@ -594,7 +594,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 260;
+const OVERLAY_REV = 261;
 
 function isPidAlive(pid) {
   const n = Number(pid);
@@ -991,13 +991,13 @@ function deleteCustomChibi(id, opts = {}) {
   if (fs.existsSync(botDir)) {
     fs.rmSync(botDir, { recursive: true, force: true });
   }
-  let activeSkin = 'shin-croc';
+  let activeSkin = 'shin-shiro';
   if (!(opts && opts.geminiHome)) {
     const cfg = loadPricingConfig();
-    activeSkin = cfg.settings?.pet?.skin || 'shin-croc';
+    activeSkin = cfg.settings?.pet?.skin || 'shin-shiro';
     if (activeSkin === cleanId) {
-      activeSkin = 'shin-croc';
-      savePricingConfig({ settings: { pet: { skin: 'shin-croc' } } });
+      activeSkin = 'shin-shiro';
+      savePricingConfig({ settings: { pet: { skin: 'shin-shiro' } } });
     }
   }
   touchCustomRegistrySignal(opts);

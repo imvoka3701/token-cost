@@ -206,7 +206,7 @@ export function createTokenCostServer() {
         petState.promptPeek.bubbleKind = 'jagged';
       }
       const catalog = loadPricingConfig();
-      const activeSkin = catalog.settings?.pet?.skin || 'shin-croc';
+      const activeSkin = catalog.settings?.pet?.skin || 'shin-shiro';
       const customChibis = listCustomChibis({ includeActiveSheetFor: activeSkin });
       if (
         process.env.TOKEN_COST_NO_AUTO_OVERLAY !== '1' &&

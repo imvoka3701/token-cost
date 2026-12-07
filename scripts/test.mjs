@@ -543,7 +543,7 @@ function testQuotaAndOptimizer() {
 
 async function testRosterAndAssets() {
   const expectedStates = ['idle', 'walk1', 'walk2', 'typing', 'peek', 'thinking', 'working', 'happy', 'alert', 'sleep', 'butt', 'shy'];
-  const expectedBots = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren'];
+  const expectedBots = ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-hutao', 'anime-march7', 'anime-pompom'];
 
   const spritesMod = await import('../ui/pet-sprites.js');
   assert.deepStrictEqual(spritesMod.PET_STATES, expectedStates, 'PET_STATES must match canonical 12 poses');
@@ -551,10 +551,13 @@ async function testRosterAndAssets() {
   assert.deepStrictEqual(Object.keys(spritesMod.PET_SHEETS).sort(), [...expectedBots].sort());
   assert.ok(spritesMod.PET_SHEETS['anime-yuki'].startsWith('data:image/svg+xml'), 'anime-yuki must use pure Vector SVG strip');
   assert.ok(spritesMod.PET_SHEETS['anime-ren'].startsWith('data:image/svg+xml'), 'anime-ren must use pure Vector SVG strip');
+  assert.ok(spritesMod.PET_SHEETS['anime-hutao'].startsWith('data:image/webp'), 'anime-hutao must use studio WebP strip');
+  assert.ok(spritesMod.PET_SHEETS['anime-march7'].startsWith('data:image/webp'), 'anime-march7 must use studio WebP strip');
+  assert.ok(spritesMod.PET_SHEETS['anime-pompom'].startsWith('data:image/webp'), 'anime-pompom must use studio WebP strip');
 
   const rosterMod = await import('../ui/pet-roster.js');
-  assert.strictEqual(rosterMod.DEFAULT_PET_ID, 'shin-croc');
-  assert.strictEqual(rosterMod.PET_ROSTER.length, 6);
+  assert.strictEqual(rosterMod.DEFAULT_PET_ID, 'shin-shiro');
+  assert.strictEqual(rosterMod.PET_ROSTER.length, 7);
 
   for (const botId of expectedBots) {
     const ovalRes = rosterMod.getPetDialogue({
@@ -652,19 +655,27 @@ async function testRosterAndAssets() {
       assert.ok(fs.existsSync(path.join(ovAssetsDir, botId, `${st}.png`)), `overlay/assets/${botId}/${st}.png missing`);
     }
   }
+  for (const removedId of ['shin-croc', 'shin-pajama']) {
+    assert.ok(!fs.existsSync(path.join(ovAssetsDir, removedId)), `Removed skin overlay/assets/${removedId} must be purged`);
+  }
 
-  console.log('[PASS] roster, stale-peek guard & asset integrity tests (4 Shinnosuke bots x 12 poses)');
+  console.log('[PASS] roster, stale-peek guard & asset integrity tests (7 built-in Studio Chibis x 12 poses)');
 }
 
 function testPetMigrationAndPromptPeek() {
-  assert.strictEqual(core.DEFAULT_PET.skin, 'shin-croc');
+  assert.strictEqual(core.DEFAULT_PET.skin, 'shin-shiro');
   assert.strictEqual(core.DEFAULT_PET.mode, 'panel');
   assert.ok(!('petdexSlug' in core.DEFAULT_PET) && !('hasCustomSprite' in core.DEFAULT_PET), 'DEFAULT_PET must have zero Petdex/custom fields');
-  assert.strictEqual(core.sanitizePet({ skin: 'nyx' }).skin, 'shin-croc');
-  assert.strictEqual(core.sanitizePet({ skin: 'petdex', petdexSlug: 'kabi' }).skin, 'shin-croc');
-  assert.strictEqual(core.sanitizePet({ skin: 'custom' }).skin, 'shin-croc');
-  assert.strictEqual(core.sanitizePet({ skin: 'poco' }).skin, 'shin-croc');
+  assert.strictEqual(core.sanitizePet({ skin: 'nyx' }).skin, 'shin-shiro');
+  assert.strictEqual(core.sanitizePet({ skin: 'petdex', petdexSlug: 'kabi' }).skin, 'shin-shiro');
+  assert.strictEqual(core.sanitizePet({ skin: 'custom' }).skin, 'shin-shiro');
+  assert.strictEqual(core.sanitizePet({ skin: 'poco' }).skin, 'shin-shiro');
+  assert.strictEqual(core.sanitizePet({ skin: 'shin-croc' }).skin, 'shin-shiro', 'Retired shin-croc must migrate cleanly to shin-shiro');
+  assert.strictEqual(core.sanitizePet({ skin: 'shin-pajama' }).skin, 'shin-dino', 'Retired shin-pajama must migrate cleanly to shin-dino');
   assert.strictEqual(core.sanitizePet({ skin: 'bubu' }).skin, 'shin-dino');
+  assert.strictEqual(core.sanitizePet({ skin: 'anime-hutao' }).skin, 'anime-hutao');
+  assert.strictEqual(core.sanitizePet({ skin: 'anime-march7' }).skin, 'anime-march7');
+  assert.strictEqual(core.sanitizePet({ skin: 'anime-pompom' }).skin, 'anime-pompom');
   assert.strictEqual(core.sanitizePet({ mode: 'window' }).mode, 'window');
 
   const caps = core.getPlatformCapabilities();
@@ -827,7 +838,7 @@ function testUiIntegrity() {
   const overlaySrcV255 = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
   assert.ok(overlaySrcV255.includes('UTF8_NO_BOM = new UTF8Encoding(false)'), 'Overlay must write UTF-8 without BOM');
   assert.ok(overlaySrcV255.includes('MoveFileEx'), 'Overlay must use atomic MoveFileEx for overlay JSON files');
-  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 260'), 'Overlay revision must match rev 260');
+  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 261'), 'Overlay revision must match rev 261');
   assert.ok(overlaySrcV255.includes('RenderMode.SoftwareOnly'), 'Overlay must disable DirectX 9 MILCore via SoftwareOnly to slash RAM');
   assert.ok(overlaySrcV255.includes('GlobalMemoryStatusEx') && overlaySrcV255.includes('SetProcessWorkingSetSize'), 'Overlay must sense host RAM load and compact WorkingSet');
   const mcpCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin', 'mcp_config.json'), 'utf8'));
@@ -865,7 +876,7 @@ async function testChibiAtelier() {
   assert.strictEqual(ssrfBlocked.ok, false, 'SSRF loopback IP must be rejected');
   const httpBlocked = await core.fetchRemoteChibiImage('http://example.com/a.png');
   assert.strictEqual(httpBlocked.ok, false, 'Non-HTTPS URLs must be rejected');
-  for (const botId of ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren']) {
+  for (const botId of ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-hutao', 'anime-march7', 'anime-pompom']) {
     assert.ok(accMod.BOT_CROWN_SOCKETS[botId]?.idle?.length === 2, `Missing measured socket for ${botId}`);
   }
 
@@ -879,7 +890,7 @@ async function testChibiAtelier() {
     fxStyle: 'sakura',
     bubbleTheme: 'cyber-frost',
     auraStyle: 'prism',
-    squad: ['shin-croc', 'anime-yuki', 'anime-ren', 'shin-dino', 'shin-shiro', 'shin-pajama'],
+    squad: ['anime-hutao', 'anime-march7', 'anime-pompom', 'anime-yuki', 'anime-ren', 'shin-dino', 'shin-shiro'],
     ramLimitMb: 999,
     customName: 'Zero-Day',
     customCatchphrase: 'Giữ chặt từng đồng quota!'
@@ -937,7 +948,7 @@ async function testChibiAtelier() {
       assert.ok(fs.existsSync(path.join(botFolder, `${pose}.png`)), `Custom bot ${pose}.png must exist on disk for Windows Overlay`);
     }
 
-    const inactiveList = core.listCustomChibis({ geminiHome: tmpGem, includeActiveSheetFor: 'shin-croc' });
+    const inactiveList = core.listCustomChibis({ geminiHome: tmpGem, includeActiveSheetFor: 'shin-shiro' });
     assert.strictEqual(inactiveList.length, 1);
     assert.strictEqual(inactiveList[0].sheetDataUrl, null, 'Inactive custom bots must omit heavy sheetDataUrl in listCustomChibis');
 
@@ -1103,9 +1114,9 @@ function testHook() {
     assert.strictEqual(ph.typingDraft?.bubbleKind, 'jagged');
 
     // Verify overlay-intent.json 2-way sync of quotaGuardMode -> pricing.json
-    fs.writeFileSync(core.getOverlayIntentPath(), JSON.stringify({ skin: 'shin-pajama', quotaGuardMode: 'strict' }), 'utf8');
+    fs.writeFileSync(core.getOverlayIntentPath(), JSON.stringify({ skin: 'anime-hutao', quotaGuardMode: 'strict' }), 'utf8');
     const syncedCfg = core.loadPricingConfig();
-    assert.strictEqual(syncedCfg.settings.pet.skin, 'shin-pajama');
+    assert.strictEqual(syncedCfg.settings.pet.skin, 'anime-hutao');
     assert.strictEqual(syncedCfg.settings.quotaGuard.mode, 'strict', 'overlay-intent.json must sync quotaGuardMode 1:1 into pricing.json');
 
     assert.ok(fs.existsSync(core.getLiveStatePath()), 'Live state file should exist in plugin_data after hook run');
@@ -1200,7 +1211,7 @@ async function testMcpServer() {
       arguments: { settings: { subscriptionPlan: 'ultra5x', pet: { skin: 'petdex' } } }
     });
     assert.strictEqual(updLegacy.structuredContent.settings.subscriptionPlan, 'ultra');
-    assert.strictEqual(updLegacy.structuredContent.settings.pet.skin, 'shin-croc');
+    assert.strictEqual(updLegacy.structuredContent.settings.pet.skin, 'shin-shiro');
 
     const updGuard = await rpc('tools/call', {
       name: 'update_pricing',

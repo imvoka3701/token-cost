@@ -1,34 +1,75 @@
-// Shinnosuke (Crayon Shin-chan) 4-Costume Roster & Data-Grounded Token Cost Dialogue Engine
+// Curated 7-Bot Built-In Studio Chibi Roster & Data-Grounded Token Cost Dialogue Engine
 // Every line reflects real telemetry measured by Token Cost (zero made-up numbers, zero raw Unicode emojis).
 
-export const DEFAULT_PET_ID = 'shin-croc';
+export const DEFAULT_PET_ID = 'shin-shiro';
 
 export const PET_ROSTER = [
   {
-    id: 'shin-croc',
-    name: 'Shin Cá Sấu',
-    titleVi: 'Cá Sấu Hồng Waniyama',
-    titleEn: 'Pink Crocodile Shin',
-    themeVi: 'Shin Cá Sấu Hồng',
-    themeEn: 'Pink Waniyama Crocodile Onesie',
-    taglineVi: 'Mặc đồ cá sấu hồng Waniyama lầy lội, báo cáo chuẩn từng đồng token và % quota còn lại.',
-    taglineEn: 'Goofy Shinnosuke in pink Waniyama crocodile onesie reporting exact spend & remaining quota.',
+    id: 'anime-hutao',
+    name: 'Hu Tao',
+    titleVi: 'Đường Chủ Vãng Sinh · Genshin',
+    titleEn: 'Wangsheng Director · Genshin',
+    themeVi: 'Hu Tao Lửa Ma Trơi',
+    themeEn: 'Hu Tao Wangsheng Chibi',
+    taglineVi: 'Đường Chủ Vãng Sinh lém lỉnh (12 biểu cảm Studio), soi sạch token thừa và cầm sổ ghi chép quota cực nét.',
+    taglineEn: 'Playful Wangsheng Director with 12 studio chibi expressions auditing session burn & cache hits.',
+    accent: '#EF4444',
+    outlineColor: '#2B1D19',
+    chipBg: '#FEE2E2'
+  },
+  {
+    id: 'anime-march7',
+    name: 'March 7th',
+    titleVi: 'Nữ Thần Ảnh Chụp · Star Rail',
+    titleEn: 'Astral Shutterbug · Star Rail',
+    themeVi: 'March 7th Pastel Hồng',
+    themeEn: 'March 7th Pastel Anime Chibi',
+    taglineVi: 'Nữ chính tóc hồng pastel chuẩn gu Gen Z (12 biểu cảm Studio), cổ vũ code nhiệt tình và nhắc /compact kịp lúc.',
+    taglineEn: 'Vibrant pastel-pink Star Rail companion with 12 studio expressions cheering your coding flow.',
     accent: '#F472B6',
     outlineColor: '#2B1D19',
     chipBg: '#FCE7F3'
   },
   {
-    id: 'shin-dino',
-    name: 'Shin Khủng Long',
-    titleVi: 'Khủng Long Xanh Rêu',
-    titleEn: 'Sage Kaiju Shin',
-    themeVi: 'Shin Khủng Long Xanh',
-    themeEn: 'Sage-Green Kaiju Onesie',
-    taglineVi: 'Mặt tỉnh bơ cầm kính lúp soi ngữ cảnh phiên, tỉ lệ cache hit và cảnh báo model nặng.',
-    taglineEn: 'Deadpan kaiju Shinnosuke auditing context window size, cache hit rate, and heavy models.',
-    accent: '#547A65',
+    id: 'anime-pompom',
+    name: 'Pom-Pom',
+    titleVi: 'Trưởng Tàu Tinh Tú · Star Rail',
+    titleEn: 'Astral Conductor · Star Rail',
+    themeVi: 'Pom-Pom Trưởng Tàu',
+    themeEn: 'Pom-Pom Express Conductor',
+    taglineVi: 'Trưởng tàu toàn thân siêu biểu cảm (12 tư thế cầm kính lúp, bảng đen, nhảy nhịp), canh chuẩn từng lượt tool.',
+    taglineEn: 'Ultra-expressive full-body Astral Express conductor tracking every tool step & quota window.',
+    accent: '#E11D48',
     outlineColor: '#2B1D19',
-    chipBg: '#DDF0E4'
+    chipBg: '#FFE4E6'
+  },
+  {
+    id: 'anime-yuki',
+    name: 'Yuki Cyber',
+    titleVi: 'Idol Twintail · Anime SVG',
+    titleEn: 'Cyber Twintail · Anime SVG',
+    themeVi: 'Yuki Idol Cyber SVG',
+    themeEn: 'Yuki Cyber Idol Vector SVG',
+    taglineVi: 'Idol Anime tóc hai bím ombre cyan-hồng nâng cấp Studio SVG v3, canh chuẩn cache hit và token.',
+    taglineEn: 'Upgraded Studio SVG v3 cyber idol with cyan-pink ombre twintails guarding cache hit rate.',
+    accent: '#06B6D4',
+    outlineColor: '#211528',
+    chipBg: '#CFFAFE',
+    isSvg: true
+  },
+  {
+    id: 'anime-ren',
+    name: 'Ren Kitsune',
+    titleVi: 'Hồ Ly Đền Thờ · Anime SVG',
+    titleEn: 'Shrine Kitsune · Anime SVG',
+    themeVi: 'Ren Hồ Ly Samurai SVG',
+    themeEn: 'Ren Shrine Kitsune Vector SVG',
+    taglineVi: 'Hồ ly tóc bạc mặt nạ đền thờ áo Haori viền vàng (Studio SVG v3), vung kiếm cắt sạch prompt thừa.',
+    taglineEn: 'Upgraded Studio SVG v3 silver-haired shrine kitsune samurai slicing bloated prompts.',
+    accent: '#F43F5E',
+    outlineColor: '#211528',
+    chipBg: '#FFE4E6',
+    isSvg: true
   },
   {
     id: 'shin-shiro',
@@ -44,45 +85,17 @@ export const PET_ROSTER = [
     chipBg: '#FEE2E2'
   },
   {
-    id: 'shin-pajama',
-    name: 'Shin Siêu Nhân',
-    titleVi: 'Pijama + Mũ Siêu Nhân',
-    titleEn: 'Pajama Hero Shin',
-    themeVi: 'Shin Pijama Siêu Nhân',
-    themeEn: 'Geometric Pajamas + Action Helmet',
-    taglineVi: 'Khoác áo choàng Siêu Nhân Hành Động, canh gác cửa sổ quota 5h/tuần và tiến độ dự án.',
-    taglineEn: 'Pajama hero Shinnosuke guarding your 5h/weekly quota windows and project spend.',
-    accent: '#F59E0B',
+    id: 'shin-dino',
+    name: 'Shin Khủng Long',
+    titleVi: 'Khủng Long Xanh Rêu',
+    titleEn: 'Sage Kaiju Shin',
+    themeVi: 'Shin Khủng Long Xanh',
+    themeEn: 'Sage-Green Kaiju Onesie',
+    taglineVi: 'Mặt tỉnh bơ cầm kính lúp soi ngữ cảnh phiên, tỉ lệ cache hit và cảnh báo model nặng.',
+    taglineEn: 'Deadpan kaiju Shinnosuke auditing context window size, cache hit rate, and heavy models.',
+    accent: '#547A65',
     outlineColor: '#2B1D19',
-    chipBg: '#FEF3C7'
-  },
-  {
-    id: 'anime-yuki',
-    name: 'Yuki Cyber',
-    titleVi: 'Idol Twintail · Anime SVG',
-    titleEn: 'Cyber Twintail · Anime SVG',
-    themeVi: 'Yuki Idol Cyber SVG',
-    themeEn: 'Yuki Cyber Idol Vector SVG',
-    taglineVi: 'Idol Anime tóc hai bím cyan đội tai nghe mèo (Vector SVG thuần), canh chuẩn cache hit và token.',
-    taglineEn: 'Pure Vector SVG neon twintail cyber idol guarding cache hit rate and session spend.',
-    accent: '#06B6D4',
-    outlineColor: '#211528',
-    chipBg: '#CFFAFE',
-    isSvg: true
-  },
-  {
-    id: 'anime-ren',
-    name: 'Ren Kitsune',
-    titleVi: 'Hồ Ly Đền Thờ · Anime SVG',
-    titleEn: 'Shrine Kitsune · Anime SVG',
-    themeVi: 'Ren Hồ Ly Samurai SVG',
-    themeEn: 'Ren Shrine Kitsune Vector SVG',
-    taglineVi: 'Hồ ly tóc bạc mặt nạ đền thờ mặc Haori đỏ đen (Vector SVG thuần), vung kiếm cắt sạch prompt thừa.',
-    taglineEn: 'Pure Vector SVG silver-haired shrine kitsune samurai slicing bloated prompts and guarding quota.',
-    accent: '#F43F5E',
-    outlineColor: '#211528',
-    chipBg: '#FFE4E6',
-    isSvg: true
+    chipBg: '#DDF0E4'
   }
 ];
 

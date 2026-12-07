@@ -241,7 +241,15 @@ const DEFAULT_APPEARANCE = {
   hasCustomImage: false
 };
 
-const VALID_PET_SKINS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren'];
+const VALID_PET_SKINS = [
+  'shin-shiro',
+  'shin-dino',
+  'anime-yuki',
+  'anime-ren',
+  'anime-hutao',
+  'anime-march7',
+  'anime-pompom'
+];
 const VALID_PET_ACCESSORIES = [
   'none',
   'bit-drone',
@@ -270,18 +278,20 @@ const CUSTOM_BOT_ID_RE = /^u-[a-z0-9_-]{3,28}$/;
 const MAX_CHIBI_SQUAD = 5; // Hard memory-safe cap: 1 primary leader + up to 4 roaming squad companions
 
 const LEGACY_PET_SKIN_MAP = {
-  poco: 'shin-croc',
+  'shin-croc': 'shin-shiro',
+  'shin-pajama': 'shin-dino',
+  poco: 'shin-shiro',
   bubu: 'shin-dino',
   mochi: 'shin-shiro',
-  kapi: 'shin-pajama',
-  petdex: 'shin-croc',
-  custom: 'shin-croc'
+  kapi: 'shin-dino',
+  petdex: 'shin-shiro',
+  custom: 'shin-shiro'
 };
 
 const DEFAULT_PET = {
   enabled: true,
   mode: 'panel', // 'panel' (inside Token Cost) | 'window' (across Antigravity window overlay)
-  skin: 'shin-croc', // 'shin-croc' | 'shin-dino' | 'shin-shiro' | 'shin-pajama' | 'u-<id>'
+  skin: 'shin-shiro', // built-in roster id or 'u-<id>'
   accessory: 'none',
   accOffsetX: 0,
   accOffsetY: 0,
@@ -390,12 +400,12 @@ function getWallpaperPath() {
 }
 
 function normalizePetSkin(skin) {
-  if (typeof skin !== 'string') return 'shin-croc';
+  if (typeof skin !== 'string') return 'shin-shiro';
   const k = skin.trim().toLowerCase();
   if (VALID_PET_SKINS.includes(k)) return k;
   if (CUSTOM_BOT_ID_RE.test(k)) return k;
   if (LEGACY_PET_SKIN_MAP[k]) return LEGACY_PET_SKIN_MAP[k];
-  return 'shin-croc';
+  return 'shin-shiro';
 }
 
 function sanitizeCleanText(val, maxLen) {
