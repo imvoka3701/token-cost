@@ -183,7 +183,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 261;
+        private const int OVERLAY_REV = 262;
         private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
         private const int MAX_LIVE_FRAMES_NORMAL = 14;
         private const int MAX_LIVE_FRAMES_ECO = 8;
@@ -256,7 +256,7 @@ namespace AntigravityChibiOverlay
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
 
-        private static readonly string[] BOT_IDS = { "shin-shiro", "shin-dino", "anime-yuki", "anime-ren", "anime-hutao", "anime-march7", "anime-pompom" };
+        private static readonly string[] BOT_IDS = { "shin-shiro", "shin-dino", "anime-yuki", "anime-ren", "anime-paimon", "anime-elysia", "anime-pompom" };
         private static readonly string[] STATES = {
             "idle", "walk1", "walk2", "typing", "peek",
             "thinking", "working", "happy", "alert", "sleep",
@@ -1362,8 +1362,8 @@ namespace AntigravityChibiOverlay
             _bots["shin-dino"] = new BotProfile { Id = "shin-dino", Name = "Shin Khủng Long", SubtitleVi = "Khủng Long Xanh Rêu", Accent = Color.FromRgb(84, 122, 101) };
             _bots["anime-yuki"] = new BotProfile { Id = "anime-yuki", Name = "Yuki Cyber", SubtitleVi = "Idol Twintail · Anime SVG", Accent = Color.FromRgb(6, 182, 212) };
             _bots["anime-ren"] = new BotProfile { Id = "anime-ren", Name = "Ren Kitsune", SubtitleVi = "Hồ Ly Đền Thờ · Anime SVG", Accent = Color.FromRgb(244, 63, 94) };
-            _bots["anime-hutao"] = new BotProfile { Id = "anime-hutao", Name = "Hu Tao", SubtitleVi = "Đường Chủ Vãng Sinh · Genshin", Accent = Color.FromRgb(239, 68, 68) };
-            _bots["anime-march7"] = new BotProfile { Id = "anime-march7", Name = "March 7th", SubtitleVi = "Nữ Thần Ảnh Chụp · Star Rail", Accent = Color.FromRgb(244, 114, 182) };
+            _bots["anime-paimon"] = new BotProfile { Id = "anime-paimon", Name = "Paimon", SubtitleVi = "Hộ Vệ Tinh Tú · Genshin", Accent = Color.FromRgb(245, 158, 11) };
+            _bots["anime-elysia"] = new BotProfile { Id = "anime-elysia", Name = "Elysia Elf", SubtitleVi = "Tiên Tộc Hồng · Honkai", Accent = Color.FromRgb(236, 72, 153) };
             _bots["anime-pompom"] = new BotProfile { Id = "anime-pompom", Name = "Pom-Pom", SubtitleVi = "Trưởng Tàu Tinh Tú · Star Rail", Accent = Color.FromRgb(225, 29, 72) };
 
             AddAccessorySpec("none", "Không gắn module", 0.0, 0.0, 0.0, 0.0);
@@ -1413,7 +1413,7 @@ namespace AntigravityChibiOverlay
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.DecodePixelWidth = (_ramGuardedMode || _ecoMode) ? 80 : 104;
+                bmp.DecodePixelWidth = 144;
                 bmp.UriSource = new Uri(fp, UriKind.Absolute);
                 bmp.EndInit();
                 bmp.Freeze();
@@ -1444,13 +1444,31 @@ namespace AntigravityChibiOverlay
             return new double[] { 0.52, 0.06 };
         }
 
+        private double GetDisplayDpiScale()
+        {
+            try
+            {
+                var src = PresentationSource.FromVisual(this);
+                if (src != null && src.CompositionTarget != null)
+                {
+                    double m = src.CompositionTarget.TransformToDevice.M11;
+                    if (m >= 0.75 && m <= 3.0) return m;
+                }
+            }
+            catch { }
+            return 1.25;
+        }
+
         private int GetAdaptiveDecodeWidth()
         {
-            if (_ramGuardedMode || _ecoMode) return 96;
+            // HiDPI-native decode width: eliminates upscaling blur on 125%..200% screens while our 8..14-frame
+            // Lazy LRU pool keeps total decoded sprite RAM under ~3-5 MB even at native 320px HD!
+            double dpi = GetDisplayDpiScale();
+            double renderedPx = 152.0 * Math.Max(0.7, _scale) * dpi;
+            int needed = (int)Math.Ceiling(renderedPx / 16.0) * 16;
             int total = 1 + _squadBotIds.Count;
-            if (total >= 4) return 112;
-            if (total >= 2) return 136;
-            return 168;
+            int cap = (total >= 4) ? 256 : 320;
+            return Math.Max(224, Math.Min(cap, needed));
         }
 
         private HashSet<string> GetActiveBotIdSet()
@@ -1530,7 +1548,7 @@ namespace AntigravityChibiOverlay
             int cachedPx;
             if (_framePool.TryGetValue(key, out existing) && existing != null)
             {
-                if (_frameDecodePx.TryGetValue(key, out cachedPx) && cachedPx <= targetPx + 32)
+                if (_frameDecodePx.TryGetValue(key, out cachedPx) && cachedPx >= targetPx - 16 && cachedPx <= targetPx + 48)
                 {
                     _frameLastUsedUtc[key] = DateTime.UtcNow;
                     return existing;
@@ -1709,7 +1727,7 @@ namespace AntigravityChibiOverlay
                     var oversize = new List<string>();
                     foreach (KeyValuePair<string, int> kv in _frameDecodePx)
                     {
-                        if (kv.Value > 104) oversize.Add(kv.Key);
+                        if (kv.Value > 272) oversize.Add(kv.Key);
                     }
                     for (int i = 0; i < oversize.Count; i++)
                     {
@@ -1886,6 +1904,8 @@ namespace AntigravityChibiOverlay
             for (int i = 0; i < BOT_IDS.Length; i++) if (BOT_IDS[i] == k) return k;
             if (k == "shin-croc" || k == "mochi" || k == "poco") return "shin-shiro";
             if (k == "shin-pajama" || k == "bubu" || k == "kapi") return "shin-dino";
+            if (k == "anime-hutao") return "anime-paimon";
+            if (k == "anime-march7") return "anime-elysia";
             if (k.StartsWith("u-"))
             {
                 if (!_bots.ContainsKey(k)) ReloadCustomBotsCatalog();
@@ -2043,7 +2063,7 @@ namespace AntigravityChibiOverlay
                 if (pet.ContainsKey("scale"))
                 {
                     double sc = Clamp(Convert.ToDouble(pet["scale"], CultureInfo.InvariantCulture), 0.6, 1.5);
-                    if (Math.Abs(sc - _scale) > 0.009) { _scale = sc; changed = true; }
+                    if (Math.Abs(sc - _scale) > 0.009) { _scale = sc; _lastRenderedSpriteKey = ""; changed = true; }
                 }
                 if (pet.ContainsKey("showBubble"))
                 {
@@ -2510,8 +2530,8 @@ namespace AntigravityChibiOverlay
             tg.Children.Add(_animRotate);
             tg.Children.Add(_animTranslate);
 
-            _spriteImg = new Image { Stretch = Stretch.Uniform };
-            RenderOptions.SetBitmapScalingMode(_spriteImg, BitmapScalingMode.Linear);
+            _spriteImg = new Image { Stretch = Stretch.Uniform, SnapsToDevicePixels = true, UseLayoutRounding = true };
+            RenderOptions.SetBitmapScalingMode(_spriteImg, BitmapScalingMode.HighQuality);
 
             _accRotate = new RotateTransform(0);
             _accBobTranslate = new TranslateTransform(0, 0);
@@ -2525,9 +2545,11 @@ namespace AntigravityChibiOverlay
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed,
                 RenderTransformOrigin = new Point(0.5, 0.92),
-                RenderTransform = accTg
+                RenderTransform = accTg,
+                SnapsToDevicePixels = true,
+                UseLayoutRounding = true
             };
-            RenderOptions.SetBitmapScalingMode(_accImg, BitmapScalingMode.Linear);
+            RenderOptions.SetBitmapScalingMode(_accImg, BitmapScalingMode.HighQuality);
 
             _charStage = new Canvas
             {
@@ -4615,9 +4637,11 @@ namespace AntigravityChibiOverlay
                 Stretch = Stretch.Uniform,
                 RenderTransformOrigin = new Point(0.5, 0.9),
                 RenderTransform = tg,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                SnapsToDevicePixels = true,
+                UseLayoutRounding = true
             };
-            RenderOptions.SetBitmapScalingMode(_img, BitmapScalingMode.Linear);
+            RenderOptions.SetBitmapScalingMode(_img, BitmapScalingMode.HighQuality);
 
             var host = new Grid { Background = Brushes.Transparent };
             host.Children.Add(_img);

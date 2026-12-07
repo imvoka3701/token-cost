@@ -18,22 +18,31 @@
   "webFrameSize": 224,
   "characters": [
     {
-      "id": "shin-shiro",
-      "name": "Shin & Bạch Tuyết",
-      "titleVi": "Áo Đỏ + Cún Bạch Tuyết",
-      "titleEn": "Classic Shin & Shiro",
-      "themeVi": "Shin Áo Đỏ & Bạch Tuyết",
-      "accentColor": "#EF4444",
-      "chipBg": "#FEE2E2"
+      "id": "anime-paimon",
+      "name": "Paimon",
+      "titleVi": "Hộ Vệ Tinh Tú · Genshin",
+      "titleEn": "Starlight Guide · Genshin",
+      "themeVi": "Paimon Toàn Thân",
+      "accentColor": "#F59E0B",
+      "chipBg": "#FEF3C7"
     },
     {
-      "id": "shin-dino",
-      "name": "Shin Khủng Long",
-      "titleVi": "Khủng Long Xanh Rêu",
-      "titleEn": "Sage Kaiju Shin",
-      "themeVi": "Shin Khủng Long Xanh",
-      "accentColor": "#547A65",
-      "chipBg": "#DDF0E4"
+      "id": "anime-elysia",
+      "name": "Elysia Elf",
+      "titleVi": "Tiên Tộc Hồng · Honkai",
+      "titleEn": "Miss Pink Elf · Honkai",
+      "themeVi": "Elysia Tiên Tộc Hồng",
+      "accentColor": "#EC4899",
+      "chipBg": "#FCE7F3"
+    },
+    {
+      "id": "anime-pompom",
+      "name": "Pom-Pom",
+      "titleVi": "Trưởng Tàu Tinh Tú · Star Rail",
+      "titleEn": "Astral Conductor · Star Rail",
+      "themeVi": "Pom-Pom Trưởng Tàu",
+      "accentColor": "#E11D48",
+      "chipBg": "#FFE4E6"
     },
     {
       "id": "anime-yuki",
@@ -54,31 +63,22 @@
       "chipBg": "#FFE4E6"
     },
     {
-      "id": "anime-hutao",
-      "name": "Hu Tao",
-      "titleVi": "Đường Chủ Vãng Sinh · Genshin",
-      "titleEn": "Wangsheng Director · Genshin",
-      "themeVi": "Hu Tao Lửa Ma Trơi",
+      "id": "shin-shiro",
+      "name": "Shin & Bạch Tuyết",
+      "titleVi": "Áo Đỏ + Cún Bạch Tuyết",
+      "titleEn": "Classic Shin & Shiro",
+      "themeVi": "Shin Áo Đỏ & Bạch Tuyết",
       "accentColor": "#EF4444",
       "chipBg": "#FEE2E2"
     },
     {
-      "id": "anime-march7",
-      "name": "March 7th",
-      "titleVi": "Nữ Thần Ảnh Chụp · Star Rail",
-      "titleEn": "Astral Shutterbug · Star Rail",
-      "themeVi": "March 7th Pastel Hồng",
-      "accentColor": "#F472B6",
-      "chipBg": "#FCE7F3"
-    },
-    {
-      "id": "anime-pompom",
-      "name": "Pom-Pom",
-      "titleVi": "Trưởng Tàu Tinh Tú · Star Rail",
-      "titleEn": "Astral Conductor · Star Rail",
-      "themeVi": "Pom-Pom Trưởng Tàu",
-      "accentColor": "#E11D48",
-      "chipBg": "#FFE4E6"
+      "id": "shin-dino",
+      "name": "Shin Khủng Long",
+      "titleVi": "Khủng Long Xanh Rêu",
+      "titleEn": "Sage Kaiju Shin",
+      "themeVi": "Shin Khủng Long Xanh",
+      "accentColor": "#547A65",
+      "chipBg": "#DDF0E4"
     }
   ]
 }

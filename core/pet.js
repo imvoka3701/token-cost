@@ -24,7 +24,7 @@ const { listTranscriptFiles } = require('./scanner');
 const { getQuotaStatus, getLiveUsageCachePath, readCachedAntigravityUsage } = require('./quota');
 const { analyzeAndOptimizePrompt } = require('./optimizer');
 
-const ROSTER_CHARACTERS = ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-hutao', 'anime-march7', 'anime-pompom'];
+const ROSTER_CHARACTERS = ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-paimon', 'anime-elysia', 'anime-pompom'];
 const DEFAULT_PET_ID = 'shin-shiro';
 
 const JAGGED_FINDING_IDS = new Set([
@@ -594,7 +594,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 261;
+const OVERLAY_REV = 262;
 
 function isPidAlive(pid) {
   const n = Number(pid);

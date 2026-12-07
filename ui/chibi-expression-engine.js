@@ -1385,6 +1385,7 @@ export function synthesizeExpressiveChibiPose(baseCanvas, pose, opts = {}) {
   const eyeScale = Number(opts.eyeScale) || 0;
 
   const rig = detectCharacterRig(baseCanvas, { rigPreset, faceOffsetX, faceOffsetY, eyeScale });
+  if (opts.irisColor) rig.detectedIrisColor = opts.irisColor;
   const art = getPoseArticulation(pose);
   const { headCv, bodyCv, splitY } = buildSplitHeadBodyCanvases(baseCanvas, rig);
 
@@ -1405,14 +1406,16 @@ export function synthesizeExpressiveChibiPose(baseCanvas, pose, opts = {}) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // Soft ground shadow reactive to jump height
-  const shadowScale = Math.max(0.62, 1 + art.bodyY * 0.015);
-  ctx.save();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-  ctx.beginPath();
-  ctx.ellipse(FRAME_SIZE * 0.5, BASELINE_Y - 2, 48 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // Soft ground shadow reactive to jump height (optional; disabled for floating studio sticker sprites)
+  if (opts.showGroundShadow !== false) {
+    const shadowScale = Math.max(0.62, 1 + art.bodyY * 0.015);
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(FRAME_SIZE * 0.5, BASELINE_Y - 2, 48 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // 1. Draw Lower Body with independent stretch/squash + hip-sway shear
   ctx.save();

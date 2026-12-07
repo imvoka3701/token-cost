@@ -246,8 +246,8 @@ const VALID_PET_SKINS = [
   'shin-dino',
   'anime-yuki',
   'anime-ren',
-  'anime-hutao',
-  'anime-march7',
+  'anime-paimon',
+  'anime-elysia',
   'anime-pompom'
 ];
 const VALID_PET_ACCESSORIES = [
@@ -280,6 +280,8 @@ const MAX_CHIBI_SQUAD = 5; // Hard memory-safe cap: 1 primary leader + up to 4 r
 const LEGACY_PET_SKIN_MAP = {
   'shin-croc': 'shin-shiro',
   'shin-pajama': 'shin-dino',
+  'anime-hutao': 'anime-paimon',
+  'anime-march7': 'anime-elysia',
   poco: 'shin-shiro',
   bubu: 'shin-dino',
   mochi: 'shin-shiro',

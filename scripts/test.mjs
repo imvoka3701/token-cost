@@ -543,7 +543,7 @@ function testQuotaAndOptimizer() {
 
 async function testRosterAndAssets() {
   const expectedStates = ['idle', 'walk1', 'walk2', 'typing', 'peek', 'thinking', 'working', 'happy', 'alert', 'sleep', 'butt', 'shy'];
-  const expectedBots = ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-hutao', 'anime-march7', 'anime-pompom'];
+  const expectedBots = ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-paimon', 'anime-elysia', 'anime-pompom'];
 
   const spritesMod = await import('../ui/pet-sprites.js');
   assert.deepStrictEqual(spritesMod.PET_STATES, expectedStates, 'PET_STATES must match canonical 12 poses');
@@ -551,9 +551,9 @@ async function testRosterAndAssets() {
   assert.deepStrictEqual(Object.keys(spritesMod.PET_SHEETS).sort(), [...expectedBots].sort());
   assert.ok(spritesMod.PET_SHEETS['anime-yuki'].startsWith('data:image/svg+xml'), 'anime-yuki must use pure Vector SVG strip');
   assert.ok(spritesMod.PET_SHEETS['anime-ren'].startsWith('data:image/svg+xml'), 'anime-ren must use pure Vector SVG strip');
-  assert.ok(spritesMod.PET_SHEETS['anime-hutao'].startsWith('data:image/webp'), 'anime-hutao must use studio WebP strip');
-  assert.ok(spritesMod.PET_SHEETS['anime-march7'].startsWith('data:image/webp'), 'anime-march7 must use studio WebP strip');
-  assert.ok(spritesMod.PET_SHEETS['anime-pompom'].startsWith('data:image/webp'), 'anime-pompom must use studio WebP strip');
+  assert.ok(spritesMod.PET_SHEETS['anime-paimon'].startsWith('data:image/webp'), 'anime-paimon must use full-body studio WebP strip');
+  assert.ok(spritesMod.PET_SHEETS['anime-elysia'].startsWith('data:image/webp'), 'anime-elysia must use full-body studio WebP strip');
+  assert.ok(spritesMod.PET_SHEETS['anime-pompom'].startsWith('data:image/webp'), 'anime-pompom must use full-body studio WebP strip');
 
   const rosterMod = await import('../ui/pet-roster.js');
   assert.strictEqual(rosterMod.DEFAULT_PET_ID, 'shin-shiro');
@@ -655,7 +655,7 @@ async function testRosterAndAssets() {
       assert.ok(fs.existsSync(path.join(ovAssetsDir, botId, `${st}.png`)), `overlay/assets/${botId}/${st}.png missing`);
     }
   }
-  for (const removedId of ['shin-croc', 'shin-pajama']) {
+  for (const removedId of ['shin-croc', 'shin-pajama', 'anime-hutao', 'anime-march7']) {
     assert.ok(!fs.existsSync(path.join(ovAssetsDir, removedId)), `Removed skin overlay/assets/${removedId} must be purged`);
   }
 
@@ -673,8 +673,10 @@ function testPetMigrationAndPromptPeek() {
   assert.strictEqual(core.sanitizePet({ skin: 'shin-croc' }).skin, 'shin-shiro', 'Retired shin-croc must migrate cleanly to shin-shiro');
   assert.strictEqual(core.sanitizePet({ skin: 'shin-pajama' }).skin, 'shin-dino', 'Retired shin-pajama must migrate cleanly to shin-dino');
   assert.strictEqual(core.sanitizePet({ skin: 'bubu' }).skin, 'shin-dino');
-  assert.strictEqual(core.sanitizePet({ skin: 'anime-hutao' }).skin, 'anime-hutao');
-  assert.strictEqual(core.sanitizePet({ skin: 'anime-march7' }).skin, 'anime-march7');
+  assert.strictEqual(core.sanitizePet({ skin: 'anime-hutao' }).skin, 'anime-paimon', 'Bust-only anime-hutao must migrate cleanly to full-body anime-paimon');
+  assert.strictEqual(core.sanitizePet({ skin: 'anime-march7' }).skin, 'anime-elysia', 'Bust-only anime-march7 must migrate cleanly to full-body anime-elysia');
+  assert.strictEqual(core.sanitizePet({ skin: 'anime-paimon' }).skin, 'anime-paimon');
+  assert.strictEqual(core.sanitizePet({ skin: 'anime-elysia' }).skin, 'anime-elysia');
   assert.strictEqual(core.sanitizePet({ skin: 'anime-pompom' }).skin, 'anime-pompom');
   assert.strictEqual(core.sanitizePet({ mode: 'window' }).mode, 'window');
 
@@ -838,7 +840,8 @@ function testUiIntegrity() {
   const overlaySrcV255 = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
   assert.ok(overlaySrcV255.includes('UTF8_NO_BOM = new UTF8Encoding(false)'), 'Overlay must write UTF-8 without BOM');
   assert.ok(overlaySrcV255.includes('MoveFileEx'), 'Overlay must use atomic MoveFileEx for overlay JSON files');
-  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 261'), 'Overlay revision must match rev 261');
+  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 262'), 'Overlay revision must match rev 262');
+  assert.ok(overlaySrcV255.includes('GetDisplayDpiScale') && overlaySrcV255.includes('BitmapScalingMode.HighQuality'), 'Overlay must use DPI-aware HD decode and HighQuality Fant scaling');
   assert.ok(overlaySrcV255.includes('RenderMode.SoftwareOnly'), 'Overlay must disable DirectX 9 MILCore via SoftwareOnly to slash RAM');
   assert.ok(overlaySrcV255.includes('GlobalMemoryStatusEx') && overlaySrcV255.includes('SetProcessWorkingSetSize'), 'Overlay must sense host RAM load and compact WorkingSet');
   const mcpCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin', 'mcp_config.json'), 'utf8'));
@@ -876,7 +879,7 @@ async function testChibiAtelier() {
   assert.strictEqual(ssrfBlocked.ok, false, 'SSRF loopback IP must be rejected');
   const httpBlocked = await core.fetchRemoteChibiImage('http://example.com/a.png');
   assert.strictEqual(httpBlocked.ok, false, 'Non-HTTPS URLs must be rejected');
-  for (const botId of ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-hutao', 'anime-march7', 'anime-pompom']) {
+  for (const botId of ['shin-shiro', 'shin-dino', 'anime-yuki', 'anime-ren', 'anime-paimon', 'anime-elysia', 'anime-pompom']) {
     assert.ok(accMod.BOT_CROWN_SOCKETS[botId]?.idle?.length === 2, `Missing measured socket for ${botId}`);
   }
 
@@ -890,7 +893,7 @@ async function testChibiAtelier() {
     fxStyle: 'sakura',
     bubbleTheme: 'cyber-frost',
     auraStyle: 'prism',
-    squad: ['anime-hutao', 'anime-march7', 'anime-pompom', 'anime-yuki', 'anime-ren', 'shin-dino', 'shin-shiro'],
+    squad: ['anime-paimon', 'anime-elysia', 'anime-pompom', 'anime-yuki', 'anime-ren', 'shin-dino', 'shin-shiro'],
     ramLimitMb: 999,
     customName: 'Zero-Day',
     customCatchphrase: 'Giữ chặt từng đồng quota!'
@@ -1114,9 +1117,9 @@ function testHook() {
     assert.strictEqual(ph.typingDraft?.bubbleKind, 'jagged');
 
     // Verify overlay-intent.json 2-way sync of quotaGuardMode -> pricing.json
-    fs.writeFileSync(core.getOverlayIntentPath(), JSON.stringify({ skin: 'anime-hutao', quotaGuardMode: 'strict' }), 'utf8');
+    fs.writeFileSync(core.getOverlayIntentPath(), JSON.stringify({ skin: 'anime-paimon', quotaGuardMode: 'strict' }), 'utf8');
     const syncedCfg = core.loadPricingConfig();
-    assert.strictEqual(syncedCfg.settings.pet.skin, 'anime-hutao');
+    assert.strictEqual(syncedCfg.settings.pet.skin, 'anime-paimon');
     assert.strictEqual(syncedCfg.settings.quotaGuard.mode, 'strict', 'overlay-intent.json must sync quotaGuardMode 1:1 into pricing.json');
 
     assert.ok(fs.existsSync(core.getLiveStatePath()), 'Live state file should exist in plugin_data after hook run');
