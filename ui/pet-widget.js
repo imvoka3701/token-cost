@@ -330,7 +330,7 @@ export function createPetCompanion({
       <div class="pet-aura" id="pet-aura" data-aura="soft"></div>
       <div class="pet-flip" id="pet-flip">
         <div class="pet-sprite chibi-sheet" id="pet-sprite"></div>
-        <img class="pet-acc-img hidden" id="pet-acc" alt="" draggable="false"/>
+        <img class="pet-acc-img hidden" id="pet-acc" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" draggable="false"/>
       </div>
       <div class="pet-fx" id="pet-fx"></div>
     </div>

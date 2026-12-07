@@ -210,7 +210,7 @@ function buildInitialPayload(initialTab = 'overview') {
     petState.promptPeek.bubbleKind = 'jagged';
   }
   const catalog = loadPricingConfig();
-  const activeSkin = catalog.settings?.pet?.skin || 'shin-croc';
+  const activeSkin = catalog.settings?.pet?.skin || 'shin-shiro';
   return {
     initialTab,
     detectedProjectId: openProj ? openProj.id : null,

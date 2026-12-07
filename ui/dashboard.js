@@ -940,12 +940,24 @@ export function mountDashboard(root, bridge) {
     img.src = dataUrl;
   }
 
+  function safeRemovePortalNodes(portal, selector) {
+    if (!portal) return;
+    Array.from(portal.querySelectorAll(selector)).forEach((n) => {
+      try {
+        if (document.activeElement && n.contains(document.activeElement) && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+        if (n.parentNode) n.parentNode.removeChild(n);
+      } catch {}
+    });
+  }
+
   function closeGlassSelect() {
     openSelectId = null;
     openSelectKbIdx = -1;
     openSelectChoose = null;
     const portal = document.getElementById('portal-root');
-    if (portal) portal.querySelectorAll('.gselect-popover').forEach((n) => n.remove());
+    safeRemovePortalNodes(portal, '.gselect-popover');
     root.querySelectorAll('.gselect-trigger.open').forEach((el) => {
       el.classList.remove('open');
       el.setAttribute('aria-expanded', 'false');
@@ -955,7 +967,7 @@ export function mountDashboard(root, bridge) {
   function closeStudioDrawer() {
     state.studioOpen = false;
     const portal = document.getElementById('portal-root');
-    if (portal) portal.querySelectorAll('.studio-drawer').forEach((n) => n.remove());
+    safeRemovePortalNodes(portal, '.studio-drawer');
     const btn = root.querySelector('#btn-open-bg');
     if (btn) btn.classList.remove('active-studio');
   }
@@ -1977,7 +1989,8 @@ export function mountDashboard(root, bridge) {
     }
   }
 
-  async function runCompare() {
+  let calcLiveTimer = null;
+  async function runCompare(opts = {}) {
     try {
       const payload = state.calcMode === 'paste'
         ? {
@@ -1994,6 +2007,15 @@ export function mountDashboard(root, bridge) {
             baselineModel: state.calcBaseline
           };
       state.calcResult = await bridge.callTool('calculate_cost', payload);
+      if (opts.inPlaceOnly && state.tab === 'calculator') {
+        const slot = root.querySelector('#calc-results-slot');
+        if (slot) {
+          const t = COPY[state.lang];
+          const vndRate = state.catalog?.settings?.vndPerUsd || 26075;
+          slot.innerHTML = renderCalcResultsHtml(state.calcResult, vndRate, t);
+          return;
+        }
+      }
       render();
     } catch (err) {
       showToast((state.lang === 'vi' ? 'Lỗi tính chi phí: ' : 'Calculation error: ') + (err?.message || err));
@@ -2357,7 +2379,7 @@ export function mountDashboard(root, bridge) {
       : '';
     const safeDaily = q.pacing?.safeDailyPct;
     const safeTxt = safeDaily != null
-      ? (state.lang === 'vi' ? ` · an toàn <=${safeDaily}%/ngày` : ` · safe <=${safeDaily}%/d`)
+      ? (state.lang === 'vi' ? ` · <=${safeDaily}%/ngày` : ` · <=${safeDaily}%/d`)
       : '';
     const gm = state.quotaGuard?.mode || 'smart';
     const guardLbl = state.lang === 'vi'
@@ -2380,7 +2402,7 @@ export function mountDashboard(root, bridge) {
           ${pct5 != null ? `
             <div class="meter-inline">
               <div class="meter-head">
-                <span class="meter-title">${t.quota5h}${relTxt ? ` · ${esc(relTxt)}` : ''}</span>
+                <span class="meter-title">${state.lang === 'vi' ? 'Cửa sổ 5 giờ' : '5h window'}${relTxt ? ` · ${esc(relTxt)}` : ''}</span>
                 <span class="meter-num">${pct5.toFixed(0)}% · ${state.lang === 'vi' ? `còn ${rem5.toFixed(0)}%` : `${rem5.toFixed(0)}% left`}</span>
               </div>
               <div class="track wide"><div class="fill ${pct5 >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, pct5).toFixed(1)}%"></div></div>
@@ -2388,7 +2410,7 @@ export function mountDashboard(root, bridge) {
           ` : ''}
           <div class="meter-inline">
             <div class="meter-head">
-              <span class="meter-title">${t.quota7d}${esc(safeTxt)}</span>
+              <span class="meter-title">${state.lang === 'vi' ? 'Trần tuần (7n)' : '7d ceiling'}${esc(safeTxt)}</span>
               <span class="meter-num">${hasPct7 ? `${pct7.toFixed(0)}% · ${state.lang === 'vi' ? `còn ${rem7.toFixed(0)}%` : `${rem7.toFixed(0)}% left`}` : moneyPrimary(w7.usedUsd, vndRate)}</span>
             </div>
             <div class="track wide"><div class="fill ${pct7 >= 70 ? 'accent' : 'navy'}" style="width:${Math.min(100, pct7).toFixed(1)}%"></div></div>
@@ -2599,7 +2621,12 @@ export function mountDashboard(root, bridge) {
                 const g5 = g.fiveHour ? (state.lang === 'vi' ? `5h còn ${g.fiveHour.remainingPct.toFixed(0)}%` : `5h ${g.fiveHour.remainingPct.toFixed(0)}% left`) : null;
                 const g7 = g.weekly ? (state.lang === 'vi' ? `Tuần còn ${g.weekly.remainingPct.toFixed(0)}%` : `7d ${g.weekly.remainingPct.toFixed(0)}% left`) : null;
                 const parts = [g5, g7].filter(Boolean).join(' · ');
-                return `<span class="bucket-pill ${isAct ? 'active' : ''}"><strong>${esc(g.name)}</strong> ${esc(parts)}</span>`;
+                const gName = state.lang === 'vi'
+                  ? String(g.name || '')
+                      .replace(/^Claude and GPT models$/i, 'Nhóm Claude & GPT')
+                      .replace(/^Gemini models$/i, 'Nhóm Gemini')
+                  : g.name;
+                return `<span class="bucket-pill ${isAct ? 'active' : ''}"><strong>${esc(gName)}</strong> ${esc(parts)}</span>`;
               }).join('')}
               ${q.liveUsage?.remainingCredits != null ? `
                 <span class="bucket-pill"><strong>AI Credits</strong> ${Number(q.liveUsage.remainingCredits).toLocaleString('en-US')}</span>
@@ -2655,7 +2682,7 @@ export function mountDashboard(root, bridge) {
                       ? `Trung bình: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/ngày</strong>`
                       : `Avg pace: <strong>${moneyPrimary(w7.avgDailyUsd, vndRate)}/day</strong>`)}</span>
                 <span class="subtle tabular">${w7.nextReleaseInMinutes != null
-                  ? (state.lang === 'vi' ? `Reset sau ${fmtMinutes(w7.nextReleaseInMinutes, 'vi')}` : `Resets in ${fmtMinutes(w7.nextReleaseInMinutes, 'en')}`)
+                  ? (state.lang === 'vi' ? `Làm mới sau ${fmtMinutes(w7.nextReleaseInMinutes, 'vi')}` : `Resets in ${fmtMinutes(w7.nextReleaseInMinutes, 'en')}`)
                   : `${w7.sessions} ${t.sessionsUnit}`}</span>
               </div>
             </div>
@@ -2839,7 +2866,7 @@ export function mountDashboard(root, bridge) {
               <th class="col-hide-sm">${t.colPrimaryModel}</th>
               <th class="num">${t.colTokens}</th>
               <th class="num">${t.colCost}</th>
-              <th class="num">${t.colShare}</th>
+              <th class="num col-hide-sm">${t.colShare}</th>
               <th class="num col-hide-sm">${t.colLastActive}</th>
             </tr>
           </thead>
@@ -2865,7 +2892,7 @@ export function mountDashboard(root, bridge) {
                     <div style="font-weight:600;">${moneyPrimary(p.totalCostUsd, vndRate)}</div>
                     <div class="subtle" style="font-size:11px;">${moneySecondary(p.totalCostUsd, vndRate)}</div>
                   </td>
-                  <td class="num">
+                  <td class="num col-hide-sm">
                     <span class="bar-cell">
                       <span class="track"><span class="fill ${isSelected ? 'accent' : ''}" style="width:${Math.min(100, p.costSharePct || 0).toFixed(1)}%"></span></span>
                       <span style="min-width:38px;">${(p.costSharePct || 0).toFixed(1)}%</span>
@@ -2955,7 +2982,7 @@ export function mountDashboard(root, bridge) {
           <div class="panel-head">
             <div style="min-width:0;flex:1;">
               <h2 class="panel-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.title)}</h2>
-              <div class="panel-sub tabular">${esc(d.surfaceLabel)} · ${esc(d.conversationId.slice(0, 8))} · ${d.stepCount} ${t.stepsUnit} · Peak ctx ${fmtTok(d.peakContextTokens)} / 1M · Cache saved ${moneyPrimary(d.cacheSavingsUsd, vndRate)}</div>
+              <div class="panel-sub tabular">${esc(d.surfaceLabel)} · ${esc(d.conversationId.slice(0, 8))} · ${d.stepCount} ${t.stepsUnit} · ${state.lang === 'vi' ? 'Đỉnh ngữ cảnh' : 'Peak ctx'} ${fmtTok(d.peakContextTokens)} / 1M · ${state.lang === 'vi' ? 'Cache tiết kiệm' : 'Cache saved'} ${moneyPrimary(d.cacheSavingsUsd, vndRate)}</div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;">
               <div class="num">
@@ -2968,7 +2995,7 @@ export function mountDashboard(root, bridge) {
           <div class="table-scroll sticky-head" style="max-height:260px;overflow-y:auto;">
             <table>
               <thead>
-                <tr><th>#</th><th class="col-hide-sm">Type</th><th>Model</th><th class="num">Input</th><th class="num col-hide-sm">Cache</th><th class="num">Output</th><th class="num">${t.colCost}</th></tr>
+                <tr><th>#</th><th class="col-hide-sm">${state.lang === 'vi' ? 'Loại' : 'Type'}</th><th>Model</th><th class="num">Input</th><th class="num col-hide-sm">Cache</th><th class="num">Output</th><th class="num">${t.colCost}</th></tr>
               </thead>
               <tbody>
                 ${(d.steps || []).slice().reverse().slice(0, 60).map((st) => `
@@ -2995,7 +3022,7 @@ export function mountDashboard(root, bridge) {
               <tr>
                 <th>${state.lang === 'vi' ? 'Phiên' : 'Session'}</th>
                 ${state.project === 'all' ? `<th>${t.colProject}</th>` : ''}
-                <th class="col-hide-sm">Surface</th>
+                <th class="col-hide-sm">${state.lang === 'vi' ? 'Nền tảng' : 'Surface'}</th>
                 <th>Model</th>
                 <th class="num col-hide-sm">${t.colSteps}</th>
                 <th class="num">${t.colTokens}</th>
@@ -3030,12 +3057,67 @@ export function mountDashboard(root, bridge) {
     `;
   }
 
+  function renderCalcResultsHtml(cmp, vndRate, t) {
+    if (!cmp) return '';
+    const maxCost = Math.max(...cmp.models.map((m) => m.totalCostUsd), 0.0001);
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">${t.resultsHead} (${cmp.models.length})</h2>
+          <span class="panel-sub mono">In ${fmtTok(cmp.workload.inputTokens)} · Cache ${fmtTok(cmp.workload.cacheReadTokens)} · Out ${fmtTok(cmp.workload.outputTokens)}</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>${t.colModel}</th>
+                <th class="num col-hide-sm">Input</th>
+                <th class="num col-hide-sm">Cache</th>
+                <th class="num col-hide-sm">Output</th>
+                <th class="num">${t.colCost}</th>
+                <th class="num">${state.lang === 'vi' ? 'So với gốc' : 'vs Baseline'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cmp.models.map((m, idx) => {
+                const pct = Math.min(100, (m.totalCostUsd / maxCost) * 100);
+                const isBase = m.canonicalId === cmp.baselineModel;
+                return `
+                  <tr class="${isBase ? 'row-active' : ''}">
+                    <td>
+                      <span style="font-weight:500;">${esc(m.displayName)}</span>
+                      <span class="subtle" style="font-size:11px;margin-left:5px;">${esc(m.provider)}</span>
+                      ${idx === 0 ? `<span class="tag accent" style="margin-left:6px;">${t.lowest}</span>` : ''}
+                      ${m.longContextTierApplied ? `<span class="tag" style="margin-left:5px;">&gt;200K</span>` : ''}
+                    </td>
+                    <td class="num muted col-hide-sm">${fmtUsd(m.inputCostUsd)}</td>
+                    <td class="num muted col-hide-sm">${fmtUsd(m.cacheReadCostUsd)}</td>
+                    <td class="num muted col-hide-sm">${fmtUsd(m.outputCostUsd)}</td>
+                    <td class="num">
+                      <div style="font-weight:600;">${moneyPrimary(m.totalCostUsd, vndRate)}</div>
+                      <div class="subtle" style="font-size:11px;">${moneySecondary(m.totalCostUsd, vndRate)}</div>
+                    </td>
+                    <td class="num">
+                      <span class="bar-cell">
+                        <span class="track"><span class="fill ${isBase ? 'accent' : ''}" style="width:${pct.toFixed(1)}%"></span></span>
+                        <span style="min-width:42px;">${m.vsBaselineRatio.toFixed(2)}x</span>
+                      </span>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   function renderCalculator() {
     const t = COPY[state.lang];
     const models = state.catalog?.models || [];
-    const vndRate = state.catalog?.settings?.vndPerUsd || 25500;
+    const vndRate = state.catalog?.settings?.vndPerUsd || 26075;
     const cmp = state.calcResult;
-    const maxCost = cmp ? Math.max(...cmp.models.map((m) => m.totalCostUsd), 0.0001) : 1;
 
     return `
       <div class="panel">
@@ -3087,57 +3169,7 @@ export function mountDashboard(root, bridge) {
         </div>
       </div>
 
-      ${cmp ? `
-        <div class="panel">
-          <div class="panel-head">
-            <h2 class="panel-title">${t.resultsHead} (${cmp.models.length})</h2>
-            <span class="panel-sub mono">In ${fmtTok(cmp.workload.inputTokens)} · Cache ${fmtTok(cmp.workload.cacheReadTokens)} · Out ${fmtTok(cmp.workload.outputTokens)}</span>
-          </div>
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>${t.colModel}</th>
-                  <th class="num col-hide-sm">Input</th>
-                  <th class="num col-hide-sm">Cache</th>
-                  <th class="num col-hide-sm">Output</th>
-                  <th class="num">${t.colCost}</th>
-                  <th class="num">vs Baseline</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${cmp.models.map((m, idx) => {
-                  const pct = Math.min(100, (m.totalCostUsd / maxCost) * 100);
-                  const isBase = m.canonicalId === cmp.baselineModel;
-                  return `
-                    <tr class="${isBase ? 'row-active' : ''}">
-                      <td>
-                        <span style="font-weight:500;">${esc(m.displayName)}</span>
-                        <span class="subtle" style="font-size:11px;margin-left:5px;">${esc(m.provider)}</span>
-                        ${idx === 0 ? `<span class="tag accent" style="margin-left:6px;">${t.lowest}</span>` : ''}
-                        ${m.longContextTierApplied ? `<span class="tag" style="margin-left:5px;">&gt;200K</span>` : ''}
-                      </td>
-                      <td class="num muted col-hide-sm">${fmtUsd(m.inputCostUsd)}</td>
-                      <td class="num muted col-hide-sm">${fmtUsd(m.cacheReadCostUsd)}</td>
-                      <td class="num muted col-hide-sm">${fmtUsd(m.outputCostUsd)}</td>
-                      <td class="num">
-                        <div style="font-weight:600;">${moneyPrimary(m.totalCostUsd, vndRate)}</div>
-                        <div class="subtle" style="font-size:11px;">${moneySecondary(m.totalCostUsd, vndRate)}</div>
-                      </td>
-                      <td class="num">
-                        <span class="bar-cell">
-                          <span class="track"><span class="fill ${isBase ? 'accent' : ''}" style="width:${pct.toFixed(1)}%"></span></span>
-                          <span style="min-width:42px;">${m.vsBaselineRatio.toFixed(2)}x</span>
-                        </span>
-                      </td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ` : ''}
+      <div id="calc-results-slot">${renderCalcResultsHtml(cmp, vndRate, t)}</div>
     `;
   }
 
@@ -3415,7 +3447,7 @@ export function mountDashboard(root, bridge) {
                 <div class="atelier-preview-figure" id="stage-preview-figure" data-pose="${esc(pvPose)}" title="${isVi ? 'Bấm vào nhân vật để thử hiệu ứng tương tác' : 'Click character to test FX'}">
                   <div class="pet-aura" data-aura="${esc(pet.auraStyle || 'soft')}" style="--pet-accent:${esc(pvAccent)};"></div>
                   ${useModularLive
-                    ? `<img id="atelier-live-modular-svg" class="atelier-preview-canvas" src="${renderModularChibiSvgDataUrl(state.creator.modular, pvPose)}" alt="Anime SVG Preview"/>`
+                    ? `<div id="atelier-live-modular-svg" class="atelier-preview-sprite atelier-preview-single" style="background-image:url('${renderModularChibiSvgDataUrl(state.creator.modular, pvPose)}');" role="img" aria-label="Anime SVG Preview"></div>`
                     : `<div class="atelier-preview-sprite ${pvSingleClass}" style="${pvSheetStyle}"></div>`}
                   ${pvAccHtml}
                   <div class="pet-fx" id="stage-preview-fx"></div>
@@ -3530,9 +3562,11 @@ export function mountDashboard(root, bridge) {
                         </div>
                         <div class="pet-roster-tagline">${esc(isVi ? c.taglineVi : c.taglineEn)}</div>
                         <div class="custom-bot-actions" style="margin-top:6px;">
-                          <button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>
-                            ${ICONS.plus} ${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : (isVi ? 'Thả thêm' : 'Spawn +1')}
-                          </button>
+                          ${isSelected
+                            ? `<span class="mini-act-btn" style="opacity:0.78;cursor:default;">${ICONS.check} ${isVi ? 'Bot chính (#1)' : 'Leader (#1)'}</span>`
+                            : `<button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>
+                                ${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : `${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn +1'}`}
+                              </button>`}
                         </div>
                       </div>
                     `;
@@ -3553,7 +3587,9 @@ export function mountDashboard(root, bridge) {
                           </div>
                         </div>
                         <div class="custom-bot-actions">
-                          <button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>${ICONS.plus} ${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : (isVi ? 'Thả thêm' : 'Spawn +1')}</button>
+                          ${isSelected
+                            ? `<span class="mini-act-btn" style="opacity:0.78;cursor:default;">${ICONS.check} ${isVi ? 'Bot chính (#1)' : 'Leader (#1)'}</span>`
+                            : `<button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : `${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn +1'}`}</button>`}
                           <button type="button" class="mini-act-btn" data-edit-custom="${esc(c.id)}">${ICONS.edit} ${isVi ? 'Sửa' : 'Edit'}</button>
                           <button type="button" class="mini-act-btn" data-export-custom="${esc(c.id)}">${ICONS.download} .chibipack</button>
                           <button type="button" class="mini-act-btn danger" data-delete-custom="${esc(c.id)}" title="${isVi ? 'Xoá nhân vật này' : 'Delete'}">${ICONS.trash}</button>
@@ -3997,7 +4033,7 @@ export function mountDashboard(root, bridge) {
                         </div>
                         <div>
                           <label class="atelier-field-lbl" for="creator-cp">${isVi ? 'Câu cửa miệng (tuỳ chọn)' : 'Catchphrase'}</label>
-                          <input type="text" class="atelier-input" id="creator-cp" maxlength="80" value="${esc(state.creator.catchphrase)}" placeholder="${isVi ? 'VD: Canh sát từng đồng token!' : 'e.g. Guarding every token!'}"/>
+                          <input type="text" class="atelier-input" id="creator-cp" maxlength="80" value="${esc(state.creator.catchphrase)}" placeholder="${isVi ? 'VD: Canh gác từng đồng token!' : 'e.g. Guarding every token!'}"/>
                         </div>
                         <button type="button" class="btn primary" id="btn-creator-save" ${state.atelierBusy || !state.creator.slots.idle ? 'disabled' : ''}>
                           ${ICONS.check} ${state.atelierBusy
@@ -4849,14 +4885,28 @@ export function mountDashboard(root, bridge) {
       if (ti) state.calcTextIn = ti.value;
       if (to) state.calcTextOut = to.value;
     };
+    const scheduleLiveCalc = () => {
+      syncCalc();
+      clearTimeout(calcLiveTimer);
+      calcLiveTimer = setTimeout(() => runCompare({ inPlaceOnly: true }), 160);
+    };
+    ['#calc-in', '#calc-cache', '#calc-out'].forEach((sel) => {
+      const inp = root.querySelector(sel);
+      if (inp) inp.addEventListener('input', scheduleLiveCalc);
+    });
     const btnCalc = root.querySelector('#btn-calc');
-    if (btnCalc) btnCalc.addEventListener('click', () => { syncCalc(); runCompare(); });
+    if (btnCalc) btnCalc.addEventListener('click', () => { clearTimeout(calcLiveTimer); syncCalc(); runCompare(); });
     const calcTextInEl = root.querySelector('#calc-text-in');
     if (calcTextInEl) {
       calcTextInEl.addEventListener('input', (e) => {
         state.calcTextIn = e.target.value;
         notifyCompanionTyping(state.calcTextIn, state.calcBaseline);
+        scheduleLiveCalc();
       });
+    }
+    const calcTextOutEl = root.querySelector('#calc-text-out');
+    if (calcTextOutEl) {
+      calcTextOutEl.addEventListener('input', () => scheduleLiveCalc());
     }
 
     // Chibi Atelier events (Wardrobe, Orbital Sidekick Modules, Manga Comic Bubbles, Visual Chibi Lab & .chibipack)
@@ -4944,10 +4994,12 @@ export function mountDashboard(root, bridge) {
     };
 
     const paintLiveModularPreview = () => {
-      const svgImg = root.querySelector('#atelier-live-modular-svg');
-      if (!svgImg) return;
+      const svgEl = root.querySelector('#atelier-live-modular-svg');
+      if (!svgEl) return;
       const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
-      svgImg.src = renderModularChibiSvgDataUrl(state.creator.modular, pvPose);
+      const svgUrl = renderModularChibiSvgDataUrl(state.creator.modular, pvPose);
+      if (svgEl.tagName === 'IMG') svgEl.src = svgUrl;
+      else svgEl.style.backgroundImage = `url('${svgUrl}')`;
       liveModularSocket = [0.5, 0.14];
       const vp = root.querySelector('.atelier-stage-viewport');
       const auraEl = root.querySelector('#stage-preview-figure .pet-aura');

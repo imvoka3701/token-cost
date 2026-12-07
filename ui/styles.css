@@ -752,7 +752,7 @@ input[type="number"] { -moz-appearance: textfield; }
     order: 3;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 740px) {
   .quota-strip-bars { grid-template-columns: 1fr; gap: 10px; }
 }
 
@@ -1548,6 +1548,14 @@ textarea {
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
+.session-toolbar .seg {
+  background: var(--glass-pill-solid);
+  border-color: var(--rim-outer);
+  box-shadow: var(--shadow-pill);
+}
+.session-toolbar .search-box .input {
+  background: var(--glass-pill-solid);
+}
 .search-box {
   position: relative;
   flex: 1 1 200px;
@@ -2001,14 +2009,14 @@ textarea {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Floating Liquid Glass Toast HUD (top-right, non-blocking so bottom inputs are never occluded) */
+/* Floating Liquid Glass Toast HUD (bottom-right, never overlaps top-right header controls) */
 .toast {
   position: fixed;
-  top: 14px;
-  right: 14px;
+  top: auto;
+  right: 16px;
   left: auto;
-  bottom: auto;
-  max-width: min(360px, calc(100vw - 28px));
+  bottom: 16px;
+  max-width: min(360px, calc(100vw - 32px));
   background: var(--glass-pill-solid);
   color: var(--fg);
   backdrop-filter: blur(24px) saturate(195%);
@@ -2033,7 +2041,7 @@ textarea {
   to { transform: scaleY(1); }
 }
 @keyframes ios-toast-in {
-  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes ios-spin {
@@ -2530,20 +2538,23 @@ textarea {
 .pet-roster-name-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 6px;
   font-size: 13px;
   min-width: 0;
 }
 .pet-roster-name-row strong {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  word-break: break-word;
 }
 .pet-roster-name-row .tag {
   flex-shrink: 0;
   white-space: nowrap;
+  font-size: 9.5px;
+  padding: 1.5px 6px;
 }
 .pet-roster-theme {
   font-size: 11px;
@@ -2667,6 +2678,7 @@ textarea {
   justify-content: flex-end;
   padding: 36px 10px 12px;
   overflow: hidden;
+  isolation: isolate;
   transition: background 0.2s ease;
 }
 .atelier-stage-viewport[data-stage-bg="light"] {
@@ -2779,6 +2791,7 @@ textarea {
   justify-content: center;
   cursor: pointer;
   overflow: visible;
+  isolation: isolate;
 }
 .atelier-preview-sprite {
   position: relative;
@@ -2812,10 +2825,12 @@ textarea {
   position: absolute;
   pointer-events: none;
   object-fit: contain;
+  background: transparent;
+  backface-visibility: hidden;
   transform-origin: 50% 55%;
   transform: rotate(var(--acc-tilt, 0deg));
   z-index: 4;
-  filter: drop-shadow(0 4px 8px rgba(8, 15, 30, 0.28));
+  filter: drop-shadow(0 3px 6px rgba(8, 15, 30, 0.24));
 }
 .atelier-preview-acc.behind,
 .pet-accessory.behind {
@@ -3087,21 +3102,21 @@ textarea {
 }
 
 .creator-part-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
   padding: 4px;
   border-radius: 13px;
   border: 1px solid var(--rim-outer);
   background: var(--glass-bg-low);
 }
 .creator-part-tab {
-  flex: 1 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 6.5px 10px;
+  padding: 6px 8px;
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
@@ -3138,7 +3153,7 @@ textarea {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 8px 6px 8px;
+  padding: 23px 6px 8px;
   border-radius: 14px;
   border: 1.5px solid var(--rim-outer);
   background: var(--glass-inset-bg);
@@ -3342,12 +3357,10 @@ textarea {
 .genz-vibe-chips {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 0 22px 1px 0;
-  -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
-  mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
+  overflow-x: visible;
+  padding: 0;
 }
 .genz-vibe-chips::-webkit-scrollbar { display: none; }
 .genz-vibe-chip {

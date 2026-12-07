@@ -917,10 +917,15 @@ function calculateStepCost({
 
   const p = resolved.pricing;
   if (!p) {
+    const rawStr = String(resolved.raw || '').trim();
+    const phMatch = rawStr.match(/^MODEL_PLACEHOLDER_([A-Za-z0-9_-]+)$/i);
+    const cleanLabel = phMatch
+      ? `Antigravity Preview (${phMatch[1].toUpperCase()})`
+      : (!rawStr || rawStr.toLowerCase() === 'unknown' ? 'Unmapped Model' : rawStr);
     return {
       model: resolved.raw,
       canonicalId: resolved.canonicalId,
-      displayName: resolved.raw || 'Unknown Model',
+      displayName: cleanLabel,
       effort: resolved.effort,
       matched: false,
       inferredFamily: false,

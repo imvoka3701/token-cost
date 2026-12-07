@@ -390,7 +390,7 @@ export function parseGenZVibeToSpec(rawInput) {
     spec.suitColor = '#1E293B';
     spec.eyeColor = '#06B6D4';
     name = 'Yuki Idol';
-    catchphrase = 'Idol trực chiến! Canh sát từng đồng token!';
+    catchphrase = 'Idol trực chiến! Canh gác từng đồng token!';
   }
 
   if (/(haori|kimono|yukata|samurai)/i.test(low)) spec.outfitStyle = 'haori';
