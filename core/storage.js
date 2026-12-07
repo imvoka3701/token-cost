@@ -116,11 +116,16 @@ function resolveDataFile(fileName, geminiHome) {
   return path.join(dir, fileName);
 }
 
+function stripUtf8Bom(txt) {
+  if (typeof txt !== 'string' || !txt) return '';
+  return txt.charCodeAt(0) === 0xFEFF ? txt.slice(1) : txt;
+}
+
 function readJsonSafe(fp, { retries = 4, useBackup = false } = {}) {
   for (let i = 0; i < retries; i++) {
     try {
       if (!fs.existsSync(fp)) break;
-      const txt = fs.readFileSync(fp, 'utf8');
+      const txt = stripUtf8Bom(fs.readFileSync(fp, 'utf8'));
       if (txt && txt.trim()) {
         const parsed = JSON.parse(txt);
         if (parsed && typeof parsed === 'object') {
@@ -137,7 +142,7 @@ function readJsonSafe(fp, { retries = 4, useBackup = false } = {}) {
     const bak = `${fp}.bak`;
     try {
       if (fs.existsSync(bak)) {
-        const txt = fs.readFileSync(bak, 'utf8');
+        const txt = stripUtf8Bom(fs.readFileSync(bak, 'utf8'));
         if (txt && txt.trim()) {
           const parsed = JSON.parse(txt);
           if (parsed && typeof parsed === 'object') {

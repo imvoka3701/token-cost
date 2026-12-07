@@ -287,6 +287,84 @@ export async function processUploadedPoseFile(file, { autoCutout = true, toleran
   return processImageDataUrl(rawUrl, { autoCutout, tolerance });
 }
 
+function hasCleanGridSeparators(img, gridCols, gridRows) {
+  if (gridCols <= 1 && gridRows <= 1) return true;
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  // Probe at compact scale to verify whether real empty/background gutters separate cells
+  const pw = Math.min(iw, 240);
+  const ph = Math.min(ih, 240);
+  const c = document.createElement('canvas');
+  c.width = pw;
+  c.height = ph;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, pw, ph);
+  const d = ctx.getImageData(0, 0, pw, ph).data;
+
+  // Sample 4 corners as background reference
+  const corners = [0, (pw - 1) * 4, (ph - 1) * pw * 4, ((ph - 1) * pw + (pw - 1)) * 4];
+  let transCorners = 0;
+  let bgR = 0;
+  let bgG = 0;
+  let bgB = 0;
+  let opCount = 0;
+  for (const idx of corners) {
+    if (d[idx + 3] < 32) transCorners++;
+    else {
+      bgR += d[idx];
+      bgG += d[idx + 1];
+      bgB += d[idx + 2];
+      opCount++;
+    }
+  }
+  const useAlpha = transCorners >= 2 || opCount === 0;
+  if (opCount > 0) {
+    bgR /= opCount;
+    bgG /= opCount;
+    bgB /= opCount;
+  }
+  const isBg = (x, y) => {
+    const p = (y * pw + x) * 4;
+    if (d[p + 3] < 28) return true;
+    if (useAlpha) return false;
+    const dr = d[p] - bgR;
+    const dg = d[p + 1] - bgG;
+    const db = d[p + 2] - bgB;
+    return (dr * dr + dg * dg + db * db) <= 42 * 42 * 3;
+  };
+
+  // Check each internal vertical divider (find cleanest column within +/-5% band)
+  for (let col = 1; col < gridCols; col++) {
+    const cx = Math.round((col / gridCols) * pw);
+    const band = Math.max(2, Math.round(pw * 0.05));
+    let bestEmptyRatio = 0;
+    for (let x = Math.max(1, cx - band); x <= Math.min(pw - 2, cx + band); x++) {
+      let empty = 0;
+      for (let y = 0; y < ph; y++) {
+        if (isBg(x, y)) empty++;
+      }
+      bestEmptyRatio = Math.max(bestEmptyRatio, empty / ph);
+    }
+    if (bestEmptyRatio < 0.88) return false;
+  }
+
+  // Check each internal horizontal divider
+  for (let row = 1; row < gridRows; row++) {
+    const cy = Math.round((row / gridRows) * ph);
+    const band = Math.max(2, Math.round(ph * 0.05));
+    let bestEmptyRatio = 0;
+    for (let y = Math.max(1, cy - band); y <= Math.min(ph - 2, cy + band); y++) {
+      let empty = 0;
+      for (let x = 0; x < pw; x++) {
+        if (isBg(x, y)) empty++;
+      }
+      bestEmptyRatio = Math.max(bestEmptyRatio, empty / pw);
+    }
+    if (bestEmptyRatio < 0.88) return false;
+  }
+  return true;
+}
+
 export async function sliceSpriteGridFile(fileOrDataUrl, { autoCutout = true, tolerance = 42, cols = 0, rows = 0 } = {}) {
   if (!fileOrDataUrl) throw new Error('Chưa chọn ảnh Sprite Sheet.');
   const rawUrl = typeof fileOrDataUrl === 'string' ? fileOrDataUrl : await readFileAsDataUrl(fileOrDataUrl);
@@ -299,7 +377,8 @@ export async function sliceSpriteGridFile(fileOrDataUrl, { autoCutout = true, to
 
   let gridCols = Number(cols) || 0;
   let gridRows = Number(rows) || 0;
-  if (!gridCols || !gridRows) {
+  const autoDetected = !gridCols || !gridRows;
+  if (autoDetected) {
     const aspect = iw / ih;
     if (aspect >= 10.5) {
       gridCols = 12; gridRows = 1;
@@ -315,6 +394,18 @@ export async function sliceSpriteGridFile(fileOrDataUrl, { autoCutout = true, to
       gridCols = 3; gridRows = 4;
     } else {
       gridCols = 2; gridRows = 2;
+    }
+
+    // Guard against false-positive 2x2 / 4x3 / 3x4 slicing on a single centered character portrait!
+    if ((gridCols * gridRows > 1) && (gridCols <= 4 && gridRows <= 4) && !hasCleanGridSeparators(img, gridCols, gridRows)) {
+      const processed = await processImageDataUrl(rawUrl, { autoCutout, tolerance });
+      return {
+        count: 1,
+        cols: 1,
+        rows: 1,
+        singleDetected: true,
+        slots: { idle: processed }
+      };
     }
   }
 

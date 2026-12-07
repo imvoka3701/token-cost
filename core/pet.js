@@ -589,7 +589,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 254;
+const OVERLAY_REV = 255;
 
 function isPidAlive(pid) {
   const n = Number(pid);
@@ -614,7 +614,7 @@ function launchAntigravityOverlay(opts = {}) {
   const nowMs = Date.now();
   try {
     const pp = getPhaseStatePath();
-    const cur = readJsonSafe(pp, { retries: 1 }).data || {};
+    const cur = readJsonSafe(pp, { retries: 2 }).data || {};
     const nextPhase = {
       ...(typeof cur === 'object' ? cur : {}),
       requiredOverlayRev: OVERLAY_REV,
@@ -625,15 +625,15 @@ function launchAntigravityOverlay(opts = {}) {
   } catch {}
 
   const aliveFp = resolveDataFile('overlay-alive.json');
-  const aliveDoc = readJsonSafe(aliveFp, { retries: 1 }).data;
+  const aliveDoc = readJsonSafe(aliveFp, { retries: 4 }).data;
   const alivePid = Number(aliveDoc?.pid) || 0;
   const aliveRev = Number(aliveDoc?.rev) || 0;
   if (aliveRev === OVERLAY_REV && isPidAlive(alivePid)) {
     return { launched: true, exePath: exe, alreadyRunning: true, pid: alivePid };
   }
 
-  // Replace any outdated overlay revision still holding the single-instance mutex
-  if (aliveRev !== OVERLAY_REV) {
+  // Only kill when an explicitly known outdated revision is running (never kill on transient read miss!)
+  if (aliveRev > 0 && aliveRev !== OVERLAY_REV) {
     try {
       execFileSync('taskkill', ['/IM', 'AntigravityChibiOverlay.exe', '/F'], { stdio: 'ignore' });
       const waitBuf = new Int32Array(new SharedArrayBuffer(4));

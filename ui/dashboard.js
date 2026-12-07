@@ -697,9 +697,14 @@ export function mountDashboard(root, bridge) {
     const keys = [
       'enabled', 'mode', 'skin', 'accessory', 'accOffsetX', 'accOffsetY', 'accScale',
       'fxStyle', 'bubbleTheme', 'auraStyle', 'customName', 'customCatchphrase',
-      'scale', 'showBubble', 'roamEnabled'
+      'scale', 'showBubble', 'roamEnabled', 'ramLimitMb'
     ];
-    return keys.some((k) => next[k] !== undefined && prev[k] !== next[k]);
+    if (keys.some((k) => next[k] !== undefined && prev[k] !== next[k])) return true;
+    if (Array.isArray(next.squad)) {
+      const a = Array.isArray(prev.squad) ? prev.squad : [];
+      if (a.length !== next.squad.length || a.some((v, idx) => v !== next.squad[idx])) return true;
+    }
+    return false;
   }
 
   let petDirtyUntil = 0;
@@ -805,11 +810,12 @@ export function mountDashboard(root, bridge) {
         });
         const cosmeticChanged = [
           'skin', 'accessory', 'accOffsetX', 'accOffsetY', 'accScale',
-          'bubbleTheme', 'fxStyle', 'auraStyle', 'customName', 'customCatchphrase'
+          'bubbleTheme', 'fxStyle', 'auraStyle', 'customName', 'customCatchphrase', 'squad', 'ramLimitMb'
         ].some(
           (k) => patch && patch[k] !== undefined
         );
-        if (cosmeticChanged && state.pet.enabled && state.pet.mode === 'window') {
+        const overlayAlreadyRunning = Boolean(state.petLive?.overlayHealth?.running);
+        if (cosmeticChanged && state.pet.enabled && state.pet.mode === 'window' && !overlayAlreadyRunning) {
           bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
         }
       } catch {
@@ -1535,11 +1541,29 @@ export function mountDashboard(root, bridge) {
     return state.currency === 'VND' ? fmtUsd(usd) : fmtVnd(vnd);
   }
 
+  let lastPointerInteractionMs = 0;
+  let lastHeavyPollMs = 0;
+  root.addEventListener('pointerdown', () => { lastPointerInteractionMs = Date.now(); }, true);
+
   const isEditingNow = () => {
     if (openSelectId || state.studioOpen || state.atelierBusy) return true;
+    if (state.tab === 'chibi' && state.atelierTab === 'creator') return true;
+    if ((Date.now() - lastPointerInteractionMs) < 1200) return true;
     const ae = document.activeElement;
     return Boolean(ae && /^(INPUT|TEXTAREA)$/i.test(ae.tagName));
   };
+
+  function patchLiveSquadRamBadge() {
+    const el = root.querySelector('#squad-ram-badge');
+    if (!el) return;
+    const ovHealth = state.petLive?.overlayHealth || null;
+    const ramLimit = Math.max(110, Math.min(260, Number(state.pet?.ramLimitMb) || 180));
+    const isVi = state.lang === 'vi';
+    el.className = `tag ${ovHealth?.guarded ? 'warn' : 'accent'}`;
+    el.innerHTML = `${ICONS.shield} ${ovHealth?.running
+      ? `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`
+      : (isVi ? `Bảo vệ RAM ≤ ${ramLimit} MB · Flyweight Cache` : `RAM Guard <= ${ramLimit} MB · Flyweight`)}`;
+  }
 
   const computeSig = (sum, q, act) =>
     `${sum?.totals?.steps || 0}:${Math.round(sum?.totals?.totalTokens || 0)}:${q?.window5h?.steps || 0}:${act?.stepCount || 0}`;
@@ -1621,12 +1645,13 @@ export function mountDashboard(root, bridge) {
     liveInFlight = true;
     try {
       liveTickCount++;
-      const forceFallback = liveTickCount % 8 === 0; // fallback scan every ~8s for CLI
+      const forceFallback = liveTickCount % 24 === 0; // fallback scan every ~30s for CLI
       const stamp = await bridge.callTool('get_live_stamp', {});
       const settingsChangedUi = applyStampSettings(stamp);
       if (stamp?.petState) {
         state.petLive = { ...state.petLive, ...stamp.petState };
         syncPetWidget();
+        patchLiveSquadRamBadge();
       }
       const key = `${stamp?.liveMtime || 0}:${stamp?.liveSteps || 0}:${stamp?.activeProjectId || ''}:${stamp?.activeConversationId || ''}`;
       const hookChanged = key !== lastLiveStamp;
@@ -1643,14 +1668,25 @@ export function mountDashboard(root, bridge) {
         return;
       }
 
+      const nowMs = Date.now();
       if (agUsageChanged && !hookChanged && !forceFallback) {
         const quota = await bridge.callTool('get_quota_status', {});
         state.quota = quota;
         syncPetWidget();
-        if (isEditingNow()) deferredLiveRender = true;
+        if (isEditingNow() || state.tab === 'chibi') deferredLiveRender = true;
         else { animateBarsNext = false; render(); }
         return;
       }
+
+      // Throttle heavy summary/quota RPCs to <= once per 4.5s to keep MCP responsive and prevent Sessions row detachment
+      if (!forceFallback && (nowMs - lastHeavyPollMs) < 4500) {
+        if (settingsChangedUi && !isEditingNow()) {
+          animateBarsNext = false;
+          render();
+        }
+        return;
+      }
+      lastHeavyPollMs = nowMs;
 
       const [summary, quota, active] = await Promise.all([
         bridge.callTool('get_usage_summary', {
@@ -1666,7 +1702,7 @@ export function mountDashboard(root, bridge) {
           : Promise.resolve(null)
       ]);
       const newSig = computeSig(summary, quota, active || state.activeSession);
-      if (newSig === lastDataSig && !hookChanged && !settingsChangedUi) return;
+      if (newSig === lastDataSig && !settingsChangedUi) return;
       lastDataSig = newSig;
       state.summary = summary;
       state.quota = quota;
@@ -1677,7 +1713,7 @@ export function mountDashboard(root, bridge) {
         state.optModel = quota.latestActiveSession.modelId;
       }
 
-      if (isEditingNow()) {
+      if (isEditingNow() || state.tab === 'chibi' || state.tab === 'calculator') {
         deferredLiveRender = true;
       } else {
         animateBarsNext = false;
@@ -1714,12 +1750,12 @@ export function mountDashboard(root, bridge) {
   }
 
   if (!bridge.isLivePush) {
-    setInterval(refreshLiveSilent, 950);
+    setInterval(refreshLiveSilent, 1250);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refreshLiveSilent();
     });
   } else {
-    // Fast 900ms 1:1 pet & settings poller inside Antigravity IDE so Shin reacts crisply to thinking/coding/menu intents
+    // Fast 1200ms 1:1 pet & settings poller inside Antigravity IDE so Shin reacts crisply to thinking/coding/menu intents
     setInterval(async () => {
       if (document.visibilityState === 'hidden') return;
       try {
@@ -1728,13 +1764,14 @@ export function mountDashboard(root, bridge) {
         if (stamp?.petState) {
           state.petLive = { ...state.petLive, ...stamp.petState };
           if (state.pet.enabled) syncPetWidget();
+          patchLiveSquadRamBadge();
         }
         if (uiNeedsRender && !isEditingNow()) {
           animateBarsNext = false;
           render();
         }
       } catch {}
-    }, 950);
+    }, 1200);
   }
   document.addEventListener('focusout', () => {
     if (deferredLiveRender && !isEditingNow()) {
@@ -3404,11 +3441,9 @@ export function mountDashboard(root, bridge) {
                   <div class="squad-guard-head">
                     <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
                       <strong style="font-size:12px;">${isVi ? `Đội hình trên Antigravity (${totalSpawned}/5)` : `Antigravity Squad (${totalSpawned}/5)`}</strong>
-                      <span class="tag ${ovHealth?.guarded ? 'warn' : 'accent'}" style="font-size:10px;">
+                      <span id="squad-ram-badge" class="tag ${ovHealth?.guarded ? 'warn' : 'accent'}" style="font-size:10px;">
                         ${ICONS.shield} ${ovHealth?.running
-                          ? (isVi
-                              ? `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`
-                              : `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`)
+                          ? `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`
                           : (isVi ? `Bảo vệ RAM ≤ ${ramLimit} MB · Flyweight Cache` : `RAM Guard <= ${ramLimit} MB · Flyweight`)}
                       </span>
                     </div>
@@ -3485,7 +3520,7 @@ export function mountDashboard(root, bridge) {
                           </div>
                         </div>
                         <div class="custom-bot-actions">
-                          <button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn'}</button>
+                          <button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>${ICONS.plus} ${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : (isVi ? 'Thả thêm' : 'Spawn +1')}</button>
                           <button type="button" class="mini-act-btn" data-edit-custom="${esc(c.id)}">${ICONS.edit} ${isVi ? 'Sửa' : 'Edit'}</button>
                           <button type="button" class="mini-act-btn" data-export-custom="${esc(c.id)}">${ICONS.download} .chibipack</button>
                           <button type="button" class="mini-act-btn danger" data-delete-custom="${esc(c.id)}" title="${isVi ? 'Xoá nhân vật này' : 'Delete'}">${ICONS.trash}</button>
@@ -5047,7 +5082,6 @@ export function mountDashboard(root, bridge) {
         }
         curSquad.push(bid);
         await persistPet({ squad: curSquad, enabled: true, mode: 'window' }, true);
-        bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
         render();
         showToast(state.lang === 'vi'
           ? `Đã thả thêm Chibi vào Antigravity (${1 + curSquad.length}/5 · RAM Guard đang canh)!`
@@ -5249,6 +5283,14 @@ export function mountDashboard(root, bridge) {
       btn.addEventListener('click', () => {
         const m = btn.getAttribute('data-creator-mode');
         if (m === 'modular' || m === 'upload') {
+          if (m === 'upload' && state.creator.mode === 'modular' && !state.creator.editId) {
+            if (state.creator.autoPrefilledName && state.creator.name === state.creator.autoPrefilledName) {
+              state.creator.name = '';
+            }
+            if (state.creator.autoPrefilledCp && state.creator.catchphrase === state.creator.autoPrefilledCp) {
+              state.creator.catchphrase = '';
+            }
+          }
           state.creator.mode = m;
           render();
         }
@@ -5393,6 +5435,8 @@ export function mountDashboard(root, bridge) {
       state.creator.modular = { ...state.creator.modular, ...parsed.spec };
       state.creator.name = parsed.name;
       state.creator.catchphrase = parsed.catchphrase;
+      state.creator.autoPrefilledName = parsed.name;
+      state.creator.autoPrefilledCp = parsed.catchphrase;
       state.creator.accent = parsed.spec.eyeColor || '#06B6D4';
       render();
       showToast((state.lang === 'vi' ? 'Đã tự lắp Anime SVG theo gu: ' : 'Auto-built Anime SVG: ') + parsed.name);
@@ -5705,9 +5749,13 @@ export function mountDashboard(root, bridge) {
         });
         state.creator.slots = { ...state.creator.slots, ...res.slots };
         if (res.count > 4) state.creator.pro12Mode = true;
-        showToast(state.lang === 'vi'
-          ? `Đã cắt tự động lưới ${res.cols}×${res.rows} (${res.count} tư thế sạch nền)!`
-          : `Auto-sliced ${res.cols}x${res.rows} grid (${res.count} clean poses)!`);
+        showToast(res.singleDetected
+          ? (state.lang === 'vi'
+              ? 'Ảnh đơn 1 nhân vật — đã nạp thẳng vào dáng gốc & bật tái tạo 12 biểu cảm!'
+              : 'Single character detected — loaded into Idle slot with 12-expression rig!')
+          : (state.lang === 'vi'
+              ? `Đã cắt tự động lưới ${res.cols}×${res.rows} (${res.count} tư thế sạch nền)!`
+              : `Auto-sliced ${res.cols}x${res.rows} grid (${res.count} clean poses)!`));
       } catch (err) {
         showToast('Error: ' + (err?.message || err));
       } finally {

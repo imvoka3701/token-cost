@@ -73,6 +73,13 @@ function testStorageAndMigration() {
     const recovered = core.readJsonSafe(testJsonFp, { retries: 1, useBackup: true });
     assert.strictEqual(recovered.fromBackup, true, 'readJsonSafe must recover from .bak when primary is corrupted');
     assert.strictEqual(recovered.data.hello, 'v1', 'Backup should hold last valid snapshot');
+
+    // UTF-8 BOM tolerance check (critical for .NET interop JSON files like overlay-alive.json)
+    const bomJsonFp = path.join(dataDir, 'bom-test.json');
+    fs.writeFileSync(bomJsonFp, Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from('{"pid":4242,"rev":255,"ramMb":64.5}', 'utf8')]));
+    const bomRead = core.readJsonSafe(bomJsonFp, { retries: 1 });
+    assert.strictEqual(bomRead.data?.pid, 4242, 'readJsonSafe must strip UTF-8 BOM cleanly');
+    assert.strictEqual(bomRead.data?.rev, 255);
   } finally {
     fs.rmSync(tmpGemini, { recursive: true, force: true });
   }
@@ -816,6 +823,13 @@ function testUiIntegrity() {
       assert.ok(!fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'accessories', `${oldToy}.png`)), `Legacy toy accessory ${oldToy}.png must be purged from plugin/dist/overlay`);
     }
   }
+
+  const overlaySrcV255 = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
+  assert.ok(overlaySrcV255.includes('UTF8_NO_BOM = new UTF8Encoding(false)'), 'Overlay must write UTF-8 without BOM');
+  assert.ok(overlaySrcV255.includes('MoveFileEx'), 'Overlay must use atomic MoveFileEx for overlay JSON files');
+  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 255'), 'Overlay revision must match rev 255');
+  const studioSrcV255 = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-studio.js'), 'utf8');
+  assert.ok(studioSrcV255.includes('hasCleanGridSeparators'), 'chibi-studio.js must guard against false-positive 2x2 slicing on single images');
 
   console.log('[PASS] UI & Overlay v2.5 integrity tests (self-contained plugin/dist/overlay + 8 pure-RGBA companion modules verified)');
 }

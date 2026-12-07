@@ -168,9 +168,11 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 254;
+        private const int OVERLAY_REV = 255;
         private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
         private const int MAX_CACHED_BOT_SETS = 6;
+        private static readonly UTF8Encoding UTF8_NO_BOM = new UTF8Encoding(false);
+        private const uint MOVEFILE_REPLACE_EXISTING = 0x00000001;
         private const double STAGE_WIDTH = 256.0;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -183,6 +185,9 @@ namespace AntigravityChibiOverlay
 
         [DllImport("psapi.dll")]
         private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, uint dwFlags);
 
         [DllImport("user32.dll")]
         private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
@@ -509,6 +514,7 @@ namespace AntigravityChibiOverlay
                 Top = -10000;
                 Opacity = 0.0;
                 _launchGraceUntilUtc = DateTime.UtcNow.AddSeconds(3.0);
+                CleanupStaleTmpFiles();
                 WriteAliveMarker();
                 ApplySpriteAndText();
                 SyncSquadWindows();
@@ -548,6 +554,29 @@ namespace AntigravityChibiOverlay
             };
         }
 
+        private void WriteTextAtomicUtf8NoBom(string targetPath, string content)
+        {
+            string tmp = targetPath + ".tmp." + _myPid;
+            File.WriteAllText(tmp, content, UTF8_NO_BOM);
+            if (!MoveFileEx(tmp, targetPath, MOVEFILE_REPLACE_EXISTING))
+            {
+                File.Copy(tmp, targetPath, true);
+                try { File.Delete(tmp); } catch { }
+            }
+        }
+
+        private void CleanupStaleTmpFiles()
+        {
+            try
+            {
+                foreach (string fp in Directory.GetFiles(_dataDir, "overlay-*.json.tmp.*"))
+                {
+                    try { File.Delete(fp); } catch { }
+                }
+            }
+            catch { }
+        }
+
         private void WriteAliveMarker()
         {
             try
@@ -579,10 +608,7 @@ namespace AntigravityChibiOverlay
                     { "decodePx", GetAdaptiveDecodeWidth() },
                     { "guarded", _ramGuardedMode }
                 };
-                string tmp = _alivePath + ".tmp." + _myPid;
-                File.WriteAllText(tmp, _json.Serialize(data), Encoding.UTF8);
-                File.Copy(tmp, _alivePath, true);
-                try { File.Delete(tmp); } catch { }
+                WriteTextAtomicUtf8NoBom(_alivePath, _json.Serialize(data));
                 _lastAliveWriteUtc = DateTime.UtcNow;
             }
             catch { }
@@ -1783,10 +1809,7 @@ namespace AntigravityChibiOverlay
                     { "relRight", Math.Round(_relRight) },
                     { "relBottom", Math.Round(_relBottom) }
                 };
-                string tmp = _posPath + ".tmp." + _myPid;
-                File.WriteAllText(tmp, _json.Serialize(data), Encoding.UTF8);
-                File.Copy(tmp, _posPath, true);
-                try { File.Delete(tmp); } catch { }
+                WriteTextAtomicUtf8NoBom(_posPath, _json.Serialize(data));
             }
             catch { }
         }
@@ -1811,10 +1834,7 @@ namespace AntigravityChibiOverlay
                 long unixMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
                 doc["updatedAtMs"] = unixMs;
 
-                string tmp = _intentPath + ".tmp." + _myPid;
-                File.WriteAllText(tmp, _json.Serialize(doc), Encoding.UTF8);
-                File.Copy(tmp, _intentPath, true);
-                try { File.Delete(tmp); } catch { }
+                WriteTextAtomicUtf8NoBom(_intentPath, _json.Serialize(doc));
             }
             catch { }
         }
@@ -3046,6 +3066,7 @@ namespace AntigravityChibiOverlay
             if (_shouldCloseFromPricing) return;
 
             TrackAntigravityWindow(now);
+            TickMemoryGovernor(now);
             if (!_isAttachedVisible) return;
 
             _phase += dt * 3.2;
@@ -3196,7 +3217,6 @@ namespace AntigravityChibiOverlay
             }
 
             TickSquadCompanions(dt, now, liveState);
-            TickMemoryGovernor(now);
 
             if (_auraStyle == "prism" && _auraRotate != null)
             {
@@ -3767,6 +3787,7 @@ namespace AntigravityChibiOverlay
                     if (pricingChanged)
                     {
                         EnsureBotSpritesLoaded(_activeBot);
+                        SyncSquadWindows();
                         ApplyScale();
                         _lastRenderedSpriteKey = "";
                         _lastAccRenderKey = "";

@@ -448,6 +448,27 @@ input[type="number"] { -moz-appearance: textfield; }
   color: var(--accent-fg);
   font-weight: 650;
 }
+@media (max-width: 640px) {
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    width: 100%;
+    gap: 3px;
+    padding: 4px;
+  }
+  .tab-indicator { display: none; }
+  .tab {
+    flex: 1 1 auto;
+    padding: 5px 8px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+  .tab.active {
+    background: var(--accent-grad);
+    box-shadow: var(--accent-glow), inset 0 1px 1px var(--rim-inner-top);
+  }
+}
 
 .toolbar-right {
   display: flex;
@@ -490,6 +511,15 @@ input[type="number"] { -moz-appearance: textfield; }
 .btn.primary:hover {
   filter: brightness(1.06);
   box-shadow: var(--accent-glow-hover), inset 0 1px 1px var(--rim-inner-top);
+}
+.btn:disabled,
+.btn.primary:disabled {
+  opacity: 0.42;
+  filter: grayscale(0.35);
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
+  transform: none;
 }
 .btn.icon-only {
   width: 30px;
@@ -1971,12 +2001,14 @@ textarea {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Floating Liquid Glass Toast HUD */
+/* Floating Liquid Glass Toast HUD (top-right, non-blocking so bottom inputs are never occluded) */
 .toast {
   position: fixed;
-  bottom: 18px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 14px;
+  right: 14px;
+  left: auto;
+  bottom: auto;
+  max-width: min(360px, calc(100vw - 28px));
   background: var(--glass-pill-solid);
   color: var(--fg);
   backdrop-filter: blur(24px) saturate(195%);
@@ -1984,11 +2016,12 @@ textarea {
   border: 1px solid var(--rim-outer);
   box-shadow: var(--shadow-glass-hover), inset 0 1px 0 var(--rim-inner-top);
   border-radius: 12px;
-  padding: 8px 16px;
-  font-size: 12.5px;
+  padding: 8px 14px;
+  font-size: 12px;
   font-weight: 600;
-  z-index: 60;
-  animation: ios-toast-in 0.30s var(--spring) both;
+  z-index: 95;
+  pointer-events: none;
+  animation: ios-toast-in 0.28s var(--spring) both;
 }
 
 @keyframes ios-stage-in {
@@ -2000,8 +2033,8 @@ textarea {
   to { transform: scaleY(1); }
 }
 @keyframes ios-toast-in {
-  from { opacity: 0; transform: translate(-50%, 12px) scale(0.95); }
-  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes ios-spin {
   to { transform: rotate(360deg); }
@@ -2864,25 +2897,37 @@ textarea {
     flex-shrink: 0;
   }
   .atelier-pose-mini-grid {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 5px;
-    padding-bottom: 2px;
-    scrollbar-width: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
   }
-  .atelier-pose-mini-grid::-webkit-scrollbar { display: none; }
   .atelier-pose-chip {
-    flex: 0 0 auto;
-    padding: 4.5px 9px;
+    padding: 4px 4px;
+    font-size: 10px;
+    text-align: center;
+  }
+  .atelier-subbar .seg {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 3px;
   }
   .atelier-deck-card .seg-btn {
-    padding: 5px 8px;
-    font-size: 10.8px;
+    flex: 1 1 auto;
+    padding: 5px 7px;
+    font-size: 10.6px;
+    text-align: center;
+    justify-content: center;
   }
   .atelier-deck-card .btn {
     padding: 5px 8px;
     font-size: 10.8px;
+  }
+}
+@media (max-width: 390px) {
+  .atelier-pose-mini-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -3526,29 +3571,35 @@ textarea {
 .custom-bot-actions {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   margin-top: 2px;
   flex-wrap: wrap;
 }
 .mini-act-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
+  gap: 3px;
+  padding: 3px 6.5px;
   border-radius: 8px;
   border: 1px solid var(--rim-outer);
   background: var(--glass-bg-low);
   color: var(--fg-2);
   font-family: var(--font);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 .mini-act-btn:hover {
   border-color: var(--accent);
   color: var(--fg);
   background: var(--glass-hover-bg);
+}
+.mini-act-btn:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 .mini-act-btn.danger:hover {
   border-color: #EF4444;
