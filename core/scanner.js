@@ -29,7 +29,7 @@ const OUTSIDE_PROJECT = {
 };
 
 const INDEX_VERSION = 3;
-const RAW_STEP_LRU_MAX = 32;
+const RAW_STEP_LRU_MAX = 6;
 
 const EFFORT_LABELS = {
   xhigh: 'Extra High',

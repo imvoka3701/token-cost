@@ -1558,16 +1558,42 @@ export function mountDashboard(root, bridge) {
     return Boolean(ae && /^(INPUT|TEXTAREA)$/i.test(ae.tagName));
   };
 
+  function formatOverlayRamText(ovHealth, ramLimit, isVi) {
+    if (!ovHealth?.running) {
+      return isVi ? `Zero-Bloat Engine ≤ ${ramLimit} MB · Lazy LRU` : `Zero-Bloat Engine <= ${ramLimit} MB · Lazy LRU`;
+    }
+    const fpsStr = ovHealth.fps ? ` · ${ovHealth.fps}fps` : '';
+    const frStr = ovHealth.cachedFrames ? ` · ${ovHealth.cachedFrames}f` : '';
+    const ecoStr = ovHealth.ecoMode
+      ? (ovHealth.sysRamPct >= 80 ? ` · Eco (${ovHealth.sysRamPct}%)` : ' · Eco')
+      : '';
+    return `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 112}px${fpsStr}${frStr}${ecoStr}`;
+  }
+
+  function releaseCreatorCanvases(slotsObj) {
+    if (!slotsObj || typeof slotsObj !== 'object') return;
+    for (const sl of Object.values(slotsObj)) {
+      if (sl?.canvas) { try { sl.canvas.width = 0; sl.canvas.height = 0; } catch {} }
+      if (sl?.rawCanvas) { try { sl.rawCanvas.width = 0; sl.rawCanvas.height = 0; } catch {} }
+    }
+  }
+
   function patchLiveSquadRamBadge() {
     const el = root.querySelector('#squad-ram-badge');
     if (!el) return;
     const ovHealth = state.petLive?.overlayHealth || null;
-    const ramLimit = Math.max(110, Math.min(260, Number(state.pet?.ramLimitMb) || 180));
+    const ramLimit = Math.max(60, Math.min(180, Number(state.pet?.ramLimitMb) || 85));
     const isVi = state.lang === 'vi';
-    el.className = `tag ${ovHealth?.guarded ? 'warn' : 'accent'}`;
-    el.innerHTML = `${ICONS.shield} ${ovHealth?.running
-      ? `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`
-      : (isVi ? `Bảo vệ RAM ≤ ${ramLimit} MB · Flyweight Cache` : `RAM Guard <= ${ramLimit} MB · Flyweight`)}`;
+    el.className = `tag ${(ovHealth?.guarded || ovHealth?.ecoMode) ? 'warn' : 'accent'}`;
+    el.innerHTML = `${ICONS.shield} ${formatOverlayRamText(ovHealth, ramLimit, isVi)}`;
+  }
+
+  if (typeof document !== 'undefined') {
+    const syncBgPause = () => {
+      document.body?.classList?.toggle('perf-paused', document.visibilityState === 'hidden');
+    };
+    document.addEventListener('visibilitychange', syncBgPause);
+    syncBgPause();
   }
 
   const computeSig = (sum, q, act) =>
@@ -3430,7 +3456,7 @@ export function mountDashboard(root, bridge) {
                 const squadList = Array.isArray(pet.squad) ? pet.squad.slice(0, 4) : [];
                 const totalSpawned = 1 + squadList.length;
                 const squadFull = totalSpawned >= 5;
-                const ramLimit = Math.max(110, Math.min(260, Number(pet.ramLimitMb) || 180));
+                const ramLimit = Math.max(60, Math.min(180, Number(pet.ramLimitMb) || 85));
                 const ovHealth = state.petLive?.overlayHealth || state.petState?.overlayHealth || null;
                 const resolveBotLabel = (bid) => {
                   const built = PET_ROSTER_MAP[bid];
@@ -3450,16 +3476,14 @@ export function mountDashboard(root, bridge) {
                   <div class="squad-guard-head">
                     <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
                       <strong style="font-size:12px;">${isVi ? `Đội hình trên Antigravity (${totalSpawned}/5)` : `Antigravity Squad (${totalSpawned}/5)`}</strong>
-                      <span id="squad-ram-badge" class="tag ${ovHealth?.guarded ? 'warn' : 'accent'}" style="font-size:10px;">
-                        ${ICONS.shield} ${ovHealth?.running
-                          ? `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`
-                          : (isVi ? `Bảo vệ RAM ≤ ${ramLimit} MB · Flyweight Cache` : `RAM Guard <= ${ramLimit} MB · Flyweight`)}
+                      <span id="squad-ram-badge" class="tag ${(ovHealth?.guarded || ovHealth?.ecoMode) ? 'warn' : 'accent'}" style="font-size:10px;">
+                        ${ICONS.shield} ${formatOverlayRamText(ovHealth, ramLimit, isVi)}
                       </span>
                     </div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                       <div style="display:inline-flex;align-items:center;gap:5px;">
                         <span class="subtle" style="font-size:10.5px;">${isVi ? 'Trần RAM:' : 'RAM cap:'}</span>
-                        <input type="range" class="ios-range" id="rng-ram-limit" min="110" max="260" step="10" value="${ramLimit}" style="width:74px;"/>
+                        <input type="range" class="ios-range" id="rng-ram-limit" min="60" max="180" step="5" value="${ramLimit}" style="width:74px;"/>
                         <strong class="tabular" id="val-ram-limit" style="font-size:10.5px;min-width:40px;">${ramLimit}MB</strong>
                       </div>
                       ${squadList.length > 0 ? `
@@ -5190,7 +5214,7 @@ export function mountDashboard(root, bridge) {
         if (lb) lb.textContent = `${rngRamEl.value}MB`;
       });
       rngRamEl.addEventListener('change', async () => {
-        const cap = Math.max(110, Math.min(260, Number(rngRamEl.value) || 180));
+        const cap = Math.max(60, Math.min(180, Number(rngRamEl.value) || 85));
         await persistPet({ ramLimitMb: cap }, true);
         showToast(state.lang === 'vi' ? `Đã đặt trần bảo vệ RAM Overlay: ${cap} MB.` : `Set Overlay RAM Guard cap: ${cap} MB.`);
       });
@@ -5857,6 +5881,7 @@ export function mountDashboard(root, bridge) {
     });
 
     root.querySelector('#btn-creator-clear-all')?.addEventListener('click', () => {
+      releaseCreatorCanvases(state.creator.slots);
       state.creator = { ...defaultCreatorState(state.creator.modular), mode: 'upload' };
       render();
     });
@@ -5973,6 +5998,7 @@ export function mountDashboard(root, bridge) {
         if (state.pet.enabled && state.pet.mode === 'window') {
           bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
         }
+        releaseCreatorCanvases(state.creator.slots);
         state.creator = defaultCreatorState(state.creator.modular);
         state.atelierTab = 'roster';
         showToast((state.lang === 'vi' ? 'Đã tạo & trang bị Chibi mới: ' : 'Created & equipped: ') + saved.item.name);

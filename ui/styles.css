@@ -3774,6 +3774,12 @@ textarea {
   font-size: 10px;
   color: var(--fg-2);
 }
+body.perf-paused *,
+body.perf-paused *::before,
+body.perf-paused *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

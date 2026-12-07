@@ -295,7 +295,7 @@ const DEFAULT_PET = {
   showBubble: true,
   roamEnabled: true,
   squad: [], // Up to 4 additional companions on Antigravity window (total max 5 including primary `skin`)
-  ramLimitMb: 180, // Soft RAM ceiling enforced by ChibiMemoryGovernor (110..260 MB)
+  ramLimitMb: 85, // Soft RAM ceiling enforced by ChibiZeroBloat Memory Governor (60..180 MB)
   affinity: 0,
   patCount: 0
 };
@@ -430,7 +430,7 @@ function sanitizePet(raw, prev) {
   base.squad = Array.isArray(base.squad)
     ? base.squad.slice(0, MAX_CHIBI_SQUAD - 1).map((id) => normalizePetSkin(id))
     : [];
-  base.ramLimitMb = Math.max(110, Math.min(260, Math.round(Number(base.ramLimitMb) || 180)));
+  base.ramLimitMb = Math.max(60, Math.min(180, Math.round(Number(base.ramLimitMb) || 85)));
   if (!raw || typeof raw !== 'object') return base;
   if (typeof raw.enabled === 'boolean') base.enabled = raw.enabled;
   if (raw.mode === 'panel' || raw.mode === 'window') base.mode = raw.mode;
@@ -473,7 +473,7 @@ function sanitizePet(raw, prev) {
       .map((id) => normalizePetSkin(id));
   }
   if (raw.ramLimitMb != null) {
-    base.ramLimitMb = Math.max(110, Math.min(260, Math.round(Number(raw.ramLimitMb) || 180)));
+    base.ramLimitMb = Math.max(60, Math.min(180, Math.round(Number(raw.ramLimitMb) || 85)));
   }
   if (raw.affinity != null) base.affinity = Math.max(0, Math.min(99999, Math.round(Number(raw.affinity) || 0)));
   if (raw.patCount != null) base.patCount = Math.max(0, Math.min(999999, Math.round(Number(raw.patCount) || 0)));

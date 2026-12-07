@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -154,6 +155,20 @@ namespace AntigravityChibiOverlay
             public POINT ptScreenPos;
         }
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
         private const int CURSOR_SHOWING = 0x00000001;
         private const uint GA_ROOT = 2;
         private const uint GA_ROOTOWNER = 3;
@@ -168,9 +183,10 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 255;
+        private const int OVERLAY_REV = 260;
         private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
-        private const int MAX_CACHED_BOT_SETS = 6;
+        private const int MAX_LIVE_FRAMES_NORMAL = 14;
+        private const int MAX_LIVE_FRAMES_ECO = 8;
         private static readonly UTF8Encoding UTF8_NO_BOM = new UTF8Encoding(false);
         private const uint MOVEFILE_REPLACE_EXISTING = 0x00000001;
         private const double STAGE_WIDTH = 256.0;
@@ -185,6 +201,12 @@ namespace AntigravityChibiOverlay
 
         [DllImport("psapi.dll")]
         private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, uint dwFlags);
@@ -253,16 +275,24 @@ namespace AntigravityChibiOverlay
         private static readonly Regex RE_OUTPUT_GUARD = new Regex(@"(ngắn gọn|chỉ sửa|không giải thích|tóm tắt|tối đa|<= ?3|brief|concise|code only|diff|patch only)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private readonly Dictionary<string, BotProfile> _bots = new Dictionary<string, BotProfile>();
-        // Flyweight Shared Sprite Texture Pool controlled by ChibiMemoryGovernor (NEVER duplicates Bitmaps across squad slots!)
-        private readonly Dictionary<string, Dictionary<string, BitmapImage>> _botSpritePool = new Dictionary<string, Dictionary<string, BitmapImage>>();
-        private readonly Dictionary<string, DateTime> _botPoolLastUsedUtc = new Dictionary<string, DateTime>();
-        private readonly Dictionary<string, int> _botPoolDecodePx = new Dictionary<string, int>();
-        private readonly Dictionary<string, BitmapImage> _sprites = new Dictionary<string, BitmapImage>();
+        // ChibiZeroBloat Single-Frame Lazy LRU Texture Pool (NEVER preloads all 12 poses per bot; max 8..14 frames total!)
+        private readonly Dictionary<string, BitmapImage> _framePool = new Dictionary<string, BitmapImage>();
+        private readonly Dictionary<string, DateTime> _frameLastUsedUtc = new Dictionary<string, DateTime>();
+        private readonly Dictionary<string, int> _frameDecodePx = new Dictionary<string, int>();
         private readonly List<string> _squadBotIds = new List<string>();
         private readonly List<SquadCompanionWindow> _squadWindows = new List<SquadCompanionWindow>();
-        private int _ramBudgetMb = 180;
+        private int _ramBudgetMb = 85;
         private double _lastRamMb = 0;
+        private double _lastPrivMb = 0;
+        private int _lastSysRamPct = 0;
         private bool _ramGuardedMode = false;
+        private bool _ecoMode = false;
+        private bool _startupTrimDone = false;
+        private int _currentTimerMs = 66;
+        private DateTime _hiddenSinceUtc = DateTime.MinValue;
+        private bool _hiddenTrimDone = false;
+        private DateTime _lastHardTrimUtc = DateTime.MinValue;
+        private DateTime _startedAtUtc = DateTime.UtcNow;
         private DateTime _lastMemGovCheckUtc = DateTime.MinValue;
         private DateTime _lastAliveWriteUtc = DateTime.MinValue;
         private readonly Dictionary<string, BitmapImage> _accBitmaps = new Dictionary<string, BitmapImage>();
@@ -526,7 +556,8 @@ namespace AntigravityChibiOverlay
                 };
 
                 _animTimer = new DispatcherTimer(DispatcherPriority.Render);
-                _animTimer.Interval = TimeSpan.FromMilliseconds(16);
+                _animTimer.Interval = TimeSpan.FromMilliseconds(66);
+                _currentTimerMs = 66;
                 _animTimer.Tick += OnAnimTick;
                 _animTimer.Start();
 
@@ -596,16 +627,22 @@ namespace AntigravityChibiOverlay
                     catch { }
                 }
                 int activeCount = Math.Min(MAX_SPAWNED_CHIBIS, 1 + _squadWindows.Count);
+                int curFps = _currentTimerMs > 0 ? Math.Max(1, (int)Math.Round(1000.0 / _currentTimerMs)) : 15;
                 var data = new Dictionary<string, object>
                 {
                     { "pid", _myPid },
                     { "rev", OVERLAY_REV },
                     { "ramMb", ramMb },
+                    { "privMb", _lastPrivMb },
                     { "budgetMb", _ramBudgetMb },
                     { "activeCount", activeCount },
                     { "maxCount", MAX_SPAWNED_CHIBIS },
-                    { "cachedBots", _botSpritePool.Count },
+                    { "cachedBots", GetActiveBotIdSet().Count },
+                    { "cachedFrames", _framePool.Count },
                     { "decodePx", GetAdaptiveDecodeWidth() },
+                    { "fps", curFps },
+                    { "sysRamPct", _lastSysRamPct },
+                    { "ecoMode", _ecoMode },
                     { "guarded", _ramGuardedMode }
                 };
                 WriteTextAtomicUtf8NoBom(_alivePath, _json.Serialize(data));
@@ -1370,10 +1407,12 @@ namespace AntigravityChibiOverlay
             if (!File.Exists(fp)) return null;
             try
             {
+                // Keep only the single active accessory decoded in RAM (evict previously equipped accessories!)
+                _accBitmaps.Clear();
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.DecodePixelWidth = 140;
+                bmp.DecodePixelWidth = (_ramGuardedMode || _ecoMode) ? 80 : 104;
                 bmp.UriSource = new Uri(fp, UriKind.Absolute);
                 bmp.EndInit();
                 bmp.Freeze();
@@ -1406,11 +1445,11 @@ namespace AntigravityChibiOverlay
 
         private int GetAdaptiveDecodeWidth()
         {
-            if (_ramGuardedMode) return 128;
+            if (_ramGuardedMode || _ecoMode) return 96;
             int total = 1 + _squadBotIds.Count;
-            if (total >= 4) return 144;
-            if (total >= 2) return 176;
-            return 224;
+            if (total >= 4) return 112;
+            if (total >= 2) return 136;
+            return 168;
         }
 
         private HashSet<string> GetActiveBotIdSet()
@@ -1431,24 +1470,68 @@ namespace AntigravityChibiOverlay
             {
                 _squadWindows[i].ClearSource();
             }
-            _sprites.Clear();
-            _botSpritePool.Clear();
-            _botPoolLastUsedUtc.Clear();
-            _botPoolDecodePx.Clear();
+            _framePool.Clear();
+            _frameLastUsedUtc.Clear();
+            _frameDecodePx.Clear();
+            _accBitmaps.Clear();
             _loadedSpriteBot = "";
         }
 
-        private Dictionary<string, BitmapImage> EnsureSharedBotPoolLoaded(string botIdRaw)
+        private static int QuerySystemMemoryLoadPct()
+        {
+            try
+            {
+                var st = new MEMORYSTATUSEX();
+                st.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+                if (GlobalMemoryStatusEx(ref st)) return (int)st.dwMemoryLoad;
+            }
+            catch { }
+            return 0;
+        }
+
+        private void CompactProcessMemory(bool hard)
+        {
+            try
+            {
+                if (hard)
+                {
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect(2, GCCollectionMode.Forced, true, true);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(2, GCCollectionMode.Forced, true, true);
+                }
+                else
+                {
+                    GC.Collect(1, GCCollectionMode.Optimized, false);
+                }
+                using (Process p = Process.GetCurrentProcess())
+                {
+                    EmptyWorkingSet(p.Handle);
+                    if (hard) SetProcessWorkingSetSize(p.Handle, new IntPtr(-1), new IntPtr(-1));
+                    p.Refresh();
+                    double wsNow = Math.Round(p.WorkingSet64 / (1024.0 * 1024.0), 1);
+                    if (wsNow >= 6.0 || _lastRamMb <= 0.1) _lastRamMb = wsNow;
+                    _lastPrivMb = Math.Round(p.PrivateMemorySize64 / (1024.0 * 1024.0), 1);
+                }
+                _lastHardTrimUtc = DateTime.UtcNow;
+            }
+            catch { }
+        }
+
+        private BitmapImage LoadSingleFrameLazy(string botIdRaw, string poseRaw)
         {
             string botId = NormalizeBotId(botIdRaw);
+            string pose = string.IsNullOrEmpty(poseRaw) ? "idle" : poseRaw;
             int targetPx = GetAdaptiveDecodeWidth();
-            Dictionary<string, BitmapImage> existing;
+            string key = botId + ":" + pose;
+
+            BitmapImage existing;
             int cachedPx;
-            if (_botSpritePool.TryGetValue(botId, out existing) && existing != null && existing.ContainsKey("idle"))
+            if (_framePool.TryGetValue(key, out existing) && existing != null)
             {
-                if (_botPoolDecodePx.TryGetValue(botId, out cachedPx) && cachedPx <= targetPx + 48)
+                if (_frameDecodePx.TryGetValue(key, out cachedPx) && cachedPx <= targetPx + 32)
                 {
-                    _botPoolLastUsedUtc[botId] = DateTime.UtcNow;
+                    _frameLastUsedUtc[key] = DateTime.UtcNow;
                     return existing;
                 }
             }
@@ -1460,137 +1543,188 @@ namespace AntigravityChibiOverlay
             {
                 botId = "shin-croc";
                 botDir = System.IO.Path.Combine(_baseDir, "assets", botId);
-                if (_botSpritePool.TryGetValue(botId, out existing) && existing != null && existing.ContainsKey("idle"))
+                key = botId + ":" + pose;
+                if (_framePool.TryGetValue(key, out existing) && existing != null)
                 {
-                    _botPoolLastUsedUtc[botId] = DateTime.UtcNow;
+                    _frameLastUsedUtc[key] = DateTime.UtcNow;
                     return existing;
                 }
             }
 
-            var frames = new Dictionary<string, BitmapImage>();
-            foreach (string st in STATES)
+            string fp = System.IO.Path.Combine(botDir, pose + ".png");
+            if (!File.Exists(fp))
             {
-                string fp = System.IO.Path.Combine(botDir, st + ".png");
-                if (!File.Exists(fp)) continue;
-                try
+                pose = "idle";
+                key = botId + ":idle";
+                if (_framePool.TryGetValue(key, out existing) && existing != null)
                 {
-                    var bmp = new BitmapImage();
-                    bmp.BeginInit();
-                    bmp.CacheOption = BitmapCacheOption.OnLoad;
-                    bmp.DecodePixelWidth = targetPx;
-                    bmp.UriSource = new Uri(fp, UriKind.Absolute);
-                    bmp.EndInit();
-                    bmp.Freeze();
-                    frames[st] = bmp;
+                    _frameLastUsedUtc[key] = DateTime.UtcNow;
+                    return existing;
                 }
-                catch { }
+                fp = System.IO.Path.Combine(botDir, "idle.png");
+                if (!File.Exists(fp)) return null;
             }
 
-            _botSpritePool[botId] = frames;
-            _botPoolLastUsedUtc[botId] = DateTime.UtcNow;
-            _botPoolDecodePx[botId] = targetPx;
-            TrimUnusedTextures(false);
-            return frames;
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth = targetPx;
+                bmp.UriSource = new Uri(fp, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+                _framePool[key] = bmp;
+                _frameLastUsedUtc[key] = DateTime.UtcNow;
+                _frameDecodePx[key] = targetPx;
+                TrimUnusedTextures(false);
+                return bmp;
+            }
+            catch { return null; }
         }
 
         private BitmapImage GetSharedBotFrame(string botIdRaw, string pose)
         {
-            var pool = EnsureSharedBotPoolLoaded(botIdRaw);
-            if (pool == null) return null;
-            BitmapImage img;
-            if (pool.TryGetValue(pose, out img)) return img;
-            if (pool.TryGetValue("idle", out img)) return img;
-            return null;
+            return LoadSingleFrameLazy(botIdRaw, pose);
         }
 
         private void TrimUnusedTextures(bool aggressive)
         {
-            HashSet<string> active = GetActiveBotIdSet();
-            int maxKeep = aggressive ? active.Count : MAX_CACHED_BOT_SETS;
-            if (_botSpritePool.Count <= maxKeep && !aggressive) return;
+            HashSet<string> activeBots = GetActiveBotIdSet();
+            int maxFrames = (_ramGuardedMode || _ecoMode || aggressive) ? MAX_LIVE_FRAMES_ECO : MAX_LIVE_FRAMES_NORMAL;
 
-            var removable = new List<KeyValuePair<string, DateTime>>();
-            foreach (KeyValuePair<string, Dictionary<string, BitmapImage>> kv in _botSpritePool)
+            var toRemove = new List<string>();
+            foreach (string k in _framePool.Keys)
             {
-                if (active.Contains(kv.Key)) continue;
-                DateTime ts;
-                if (!_botPoolLastUsedUtc.TryGetValue(kv.Key, out ts)) ts = DateTime.MinValue;
-                removable.Add(new KeyValuePair<string, DateTime>(kv.Key, ts));
+                int sep = k.IndexOf(':');
+                string bid = sep > 0 ? k.Substring(0, sep) : k;
+                if (!activeBots.Contains(bid)) toRemove.Add(k);
             }
-            removable.Sort((a, b) => a.Value.CompareTo(b.Value));
-
-            int removed = 0;
-            for (int i = 0; i < removable.Count; i++)
+            for (int i = 0; i < toRemove.Count; i++)
             {
-                if (!aggressive && _botSpritePool.Count <= maxKeep) break;
-                string k = removable[i].Key;
-                _botSpritePool.Remove(k);
-                _botPoolLastUsedUtc.Remove(k);
-                _botPoolDecodePx.Remove(k);
-                removed++;
+                _framePool.Remove(toRemove[i]);
+                _frameLastUsedUtc.Remove(toRemove[i]);
+                _frameDecodePx.Remove(toRemove[i]);
             }
 
-            if (removed > 0 || aggressive)
+            if (_framePool.Count > maxFrames)
             {
-                try { GC.Collect(aggressive ? 2 : 1, GCCollectionMode.Optimized, false); } catch { }
-                if (aggressive)
+                var lru = new List<KeyValuePair<string, DateTime>>();
+                foreach (string k in _framePool.Keys)
                 {
-                    try
-                    {
-                        using (Process p = Process.GetCurrentProcess()) { EmptyWorkingSet(p.Handle); }
-                    }
-                    catch { }
+                    if (k == _lastRenderedSpriteKey) continue;
+                    DateTime ts;
+                    if (!_frameLastUsedUtc.TryGetValue(k, out ts)) ts = DateTime.MinValue;
+                    lru.Add(new KeyValuePair<string, DateTime>(k, ts));
+                }
+                lru.Sort((a, b) => a.Value.CompareTo(b.Value));
+                for (int i = 0; i < lru.Count && _framePool.Count > maxFrames; i++)
+                {
+                    string rk = lru[i].Key;
+                    _framePool.Remove(rk);
+                    _frameLastUsedUtc.Remove(rk);
+                    _frameDecodePx.Remove(rk);
                 }
             }
+
+            if (aggressive)
+            {
+                CompactProcessMemory(true);
+            }
+        }
+
+        private void UpdateTimerPacing(int targetMs)
+        {
+            if (_animTimer == null || _currentTimerMs == targetMs) return;
+            _currentTimerMs = targetMs;
+            _animTimer.Interval = TimeSpan.FromMilliseconds(targetMs);
         }
 
         private void TickMemoryGovernor(DateTime now)
         {
+            if (!_startupTrimDone && (now - _startedAtUtc).TotalSeconds >= 2.5)
+            {
+                _startupTrimDone = true;
+                CompactProcessMemory(true);
+                WriteAliveMarker();
+                return;
+            }
+
+            if (!_isAttachedVisible)
+            {
+                if (_hiddenSinceUtc == DateTime.MinValue) _hiddenSinceUtc = now;
+                if (!_hiddenTrimDone && (now - _hiddenSinceUtc).TotalSeconds >= 3.0 && (now - _lastHardTrimUtc).TotalSeconds >= 12.0)
+                {
+                    _hiddenTrimDone = true;
+                    TrimUnusedTextures(true);
+                    WriteAliveMarker();
+                }
+            }
+            else
+            {
+                _hiddenSinceUtc = DateTime.MinValue;
+                _hiddenTrimDone = false;
+            }
+
             if ((now - _lastMemGovCheckUtc).TotalSeconds < 3.5) return;
             _lastMemGovCheckUtc = now;
 
             double ramMb = 0;
+            double privMb = 0;
             try
             {
                 using (Process p = Process.GetCurrentProcess())
                 {
                     ramMb = Math.Round(p.WorkingSet64 / (1024.0 * 1024.0), 1);
+                    privMb = Math.Round(p.PrivateMemorySize64 / (1024.0 * 1024.0), 1);
                 }
             }
             catch { return; }
 
             _lastRamMb = ramMb;
-            int softLimit = Math.Max(110, Math.Min(260, _ramBudgetMb));
-            int hardLimit = softLimit + 55;
+            _lastPrivMb = privMb;
+            _lastSysRamPct = QuerySystemMemoryLoadPct();
 
-            if (ramMb > softLimit)
+            int softLimit = Math.Max(60, Math.Min(180, _ramBudgetMb));
+            int hardLimit = softLimit + 35;
+            bool sysPressure = _lastSysRamPct >= 80;
+            bool sysCritical = _lastSysRamPct >= 92;
+            _ecoMode = sysPressure || ramMb > softLimit * 0.85;
+
+            double trimTriggerMb = sysPressure ? Math.Min(softLimit * 0.72, 62.0) : (softLimit * 0.85);
+            if (ramMb > trimTriggerMb && (now - _lastHardTrimUtc).TotalSeconds >= 25.0)
+            {
+                TrimUnusedTextures(true);
+                ramMb = _lastRamMb;
+            }
+
+            if (ramMb > softLimit || sysPressure)
             {
                 bool wasGuarded = _ramGuardedMode;
                 _ramGuardedMode = true;
-                TrimUnusedTextures(true);
 
                 if (!wasGuarded)
                 {
-                    var active = GetActiveBotIdSet();
-                    var keys = new List<string>(active);
-                    for (int i = 0; i < keys.Count; i++)
+                    var oversize = new List<string>();
+                    foreach (KeyValuePair<string, int> kv in _frameDecodePx)
                     {
-                        int curPx;
-                        if (_botPoolDecodePx.TryGetValue(keys[i], out curPx) && curPx > 144)
-                        {
-                            _botSpritePool.Remove(keys[i]);
-                            _botPoolDecodePx.Remove(keys[i]);
-                        }
+                        if (kv.Value > 104) oversize.Add(kv.Key);
                     }
-                    EnsureBotSpritesLoaded(_activeBot);
+                    for (int i = 0; i < oversize.Count; i++)
+                    {
+                        _framePool.Remove(oversize[i]);
+                        _frameLastUsedUtc.Remove(oversize[i]);
+                        _frameDecodePx.Remove(oversize[i]);
+                    }
+                    _lastRenderedSpriteKey = "";
                     for (int i = 0; i < _squadWindows.Count; i++)
                     {
                         _squadWindows[i].InvalidateFrameCache();
                     }
+                    TrimUnusedTextures(true);
                 }
 
-                // Emergency hard RAM breaker: despawn excess squad companions to prevent any RAM leak/bloat
-                if (ramMb > hardLimit && _squadWindows.Count > 0)
+                if ((ramMb > hardLimit || sysCritical) && _squadWindows.Count > 0)
                 {
                     int removeIdx = _squadWindows.Count - 1;
                     try { _squadWindows[removeIdx].Close(); } catch { }
@@ -1600,7 +1734,7 @@ namespace AntigravityChibiOverlay
                     TrimUnusedTextures(true);
                 }
             }
-            else if (_ramGuardedMode && ramMb < softLimit * 0.78)
+            else if (_ramGuardedMode && ramMb < softLimit * 0.72 && _lastSysRamPct < 76)
             {
                 _ramGuardedMode = false;
             }
@@ -1614,16 +1748,8 @@ namespace AntigravityChibiOverlay
         private void EnsureBotSpritesLoaded(string botIdRaw)
         {
             string botId = NormalizeBotId(botIdRaw);
-            var pool = EnsureSharedBotPoolLoaded(botId);
-            _sprites.Clear();
-            if (pool != null)
-            {
-                foreach (KeyValuePair<string, BitmapImage> kv in pool)
-                {
-                    _sprites[botId + ":" + kv.Key] = kv.Value;
-                }
-            }
             _loadedSpriteBot = botId;
+            LoadSingleFrameLazy(botId, GetActivePose());
         }
 
         private bool AnySquadInteracting()
@@ -1676,18 +1802,19 @@ namespace AntigravityChibiOverlay
             int maxExtras = MAX_SPAWNED_CHIBIS - 1;
             while (_squadBotIds.Count > maxExtras) _squadBotIds.RemoveAt(_squadBotIds.Count - 1);
 
+            bool removedAny = false;
             while (_squadWindows.Count > _squadBotIds.Count)
             {
                 int idx = _squadWindows.Count - 1;
                 try { _squadWindows[idx].Close(); } catch { }
                 _squadWindows.RemoveAt(idx);
+                removedAny = true;
             }
 
             for (int i = 0; i < _squadBotIds.Count; i++)
             {
                 string bid = NormalizeBotId(_squadBotIds[i]);
                 _squadBotIds[i] = bid;
-                EnsureSharedBotPoolLoaded(bid);
                 if (i < _squadWindows.Count)
                 {
                     _squadWindows[i].UpdateConfig(i, bid, _scale);
@@ -1720,7 +1847,7 @@ namespace AntigravityChibiOverlay
                 }
             }
 
-            TrimUnusedTextures(false);
+            TrimUnusedTextures(removedAny);
             WriteAliveMarker();
         }
 
@@ -1930,7 +2057,7 @@ namespace AntigravityChibiOverlay
                 }
                 if (pet.ContainsKey("ramLimitMb") && pet["ramLimitMb"] != null)
                 {
-                    int rl = (int)Math.Round(Clamp(Convert.ToDouble(pet["ramLimitMb"], CultureInfo.InvariantCulture), 110.0, 260.0));
+                    int rl = (int)Math.Round(Clamp(Convert.ToDouble(pet["ramLimitMb"], CultureInfo.InvariantCulture), 60.0, 180.0));
                     if (rl != _ramBudgetMb) { _ramBudgetMb = rl; changed = true; }
                 }
                 if (pet.ContainsKey("squad") && pet["squad"] is ArrayList)
@@ -2065,14 +2192,15 @@ namespace AntigravityChibiOverlay
                     _lastCustomBotsMs = cbMs;
                     ReloadCustomBotsCatalog();
                     var staleCustomKeys = new List<string>();
-                    foreach (string pk in _botSpritePool.Keys)
+                    foreach (string pk in _framePool.Keys)
                     {
                         if (pk.StartsWith("u-")) staleCustomKeys.Add(pk);
                     }
                     for (int si = 0; si < staleCustomKeys.Count; si++)
                     {
-                        _botSpritePool.Remove(staleCustomKeys[si]);
-                        _botPoolDecodePx.Remove(staleCustomKeys[si]);
+                        _framePool.Remove(staleCustomKeys[si]);
+                        _frameLastUsedUtc.Remove(staleCustomKeys[si]);
+                        _frameDecodePx.Remove(staleCustomKeys[si]);
                     }
                     if (_activeBot.StartsWith("u-"))
                     {
@@ -2371,7 +2499,7 @@ namespace AntigravityChibiOverlay
                 if (_live != null && _live.State == "working") ApplySpriteAndText();
             };
 
-            _auraShadow = new DropShadowEffect { Color = Color.FromRgb(43, 29, 25), BlurRadius = 14, ShadowDepth = 3, Opacity = 0.28 };
+            _auraShadow = null;
             _flipScale = new ScaleTransform(1, 1);
             _animScale = new ScaleTransform(1, 1);
             _animRotate = new RotateTransform(0);
@@ -2383,7 +2511,7 @@ namespace AntigravityChibiOverlay
             tg.Children.Add(_animTranslate);
 
             _spriteImg = new Image { Stretch = Stretch.Uniform };
-            RenderOptions.SetBitmapScalingMode(_spriteImg, BitmapScalingMode.HighQuality);
+            RenderOptions.SetBitmapScalingMode(_spriteImg, BitmapScalingMode.Linear);
 
             _accRotate = new RotateTransform(0);
             _accBobTranslate = new TranslateTransform(0, 0);
@@ -2399,7 +2527,7 @@ namespace AntigravityChibiOverlay
                 RenderTransformOrigin = new Point(0.5, 0.92),
                 RenderTransform = accTg
             };
-            RenderOptions.SetBitmapScalingMode(_accImg, BitmapScalingMode.HighQuality);
+            RenderOptions.SetBitmapScalingMode(_accImg, BitmapScalingMode.Linear);
 
             _charStage = new Canvas
             {
@@ -2407,8 +2535,7 @@ namespace AntigravityChibiOverlay
                 VerticalAlignment = VerticalAlignment.Center,
                 ClipToBounds = false,
                 RenderTransformOrigin = new Point(0.5, 1.0),
-                RenderTransform = tg,
-                Effect = _auraShadow
+                RenderTransform = tg
             };
             Canvas.SetLeft(_spriteImg, 0);
             Canvas.SetTop(_spriteImg, 0);
@@ -2467,15 +2594,15 @@ namespace AntigravityChibiOverlay
 
         private void UpdateAuraVisual()
         {
-            if (_auraDisc == null || _auraShadow == null) return;
+            if (_auraDisc == null) return;
             BotProfile prof = GetActiveProfile();
             if (_auraStyle == "off")
             {
                 _auraDisc.Visibility = Visibility.Collapsed;
-                _auraShadow.Opacity = 0.14;
+                if (_auraShadow != null) _auraShadow.Opacity = 0.14;
                 return;
             }
-            _auraShadow.Opacity = 0.28;
+            if (_auraShadow != null) _auraShadow.Opacity = 0.28;
             _auraDisc.Visibility = Visibility.Visible;
             if (_auraStyle == "ring")
             {
@@ -3067,7 +3194,11 @@ namespace AntigravityChibiOverlay
 
             TrackAntigravityWindow(now);
             TickMemoryGovernor(now);
-            if (!_isAttachedVisible) return;
+            if (!_isAttachedVisible)
+            {
+                UpdateTimerPacing(250);
+                return;
+            }
 
             _phase += dt * 3.2;
             ProbeAntigravityTyping(now);
@@ -3141,6 +3272,9 @@ namespace AntigravityChibiOverlay
             }
 
             string pose = GetActivePose();
+            bool highMotion = _dragging || _isRunning || _particles.Count > 0 || pose == "walk1" || pose == "walk2" || pose == "happy" || pose == "alert" || pose == "butt" || pose == "typing" || AnySquadInteracting();
+            int targetMs = highMotion ? 33 : ((_ecoMode || _ramGuardedMode) ? 100 : 66);
+            UpdateTimerPacing(targetMs);
             string expectedSpriteKey = _activeBot + ":" + pose;
             if (expectedSpriteKey != _lastRenderedSpriteKey || needRefresh)
             {
@@ -3257,8 +3391,8 @@ namespace AntigravityChibiOverlay
             string spriteKey = _activeBot + ":" + pose;
             if (spriteKey != _lastRenderedSpriteKey)
             {
-                BitmapImage img;
-                if (_sprites.TryGetValue(spriteKey, out img) || _sprites.TryGetValue(_activeBot + ":idle", out img))
+                BitmapImage img = LoadSingleFrameLazy(_activeBot, pose);
+                if (img != null)
                 {
                     _spriteImg.Source = img;
                     _lastRenderedSpriteKey = spriteKey;
@@ -3381,9 +3515,12 @@ namespace AntigravityChibiOverlay
             _msgLbl.FontSize = (style == "jagged") ? 12.4 : 12.7;
             _msgLbl.Foreground = new SolidColorBrush(th.Text);
 
-            if (style == "jagged") _auraShadow.Color = Color.FromRgb(225, 29, 72);
-            else if (style == "burst") _auraShadow.Color = Color.FromRgb(16, 185, 129);
-            else _auraShadow.Color = Color.FromRgb(15, 23, 42);
+            if (_auraShadow != null)
+            {
+                if (style == "jagged") _auraShadow.Color = Color.FromRgb(225, 29, 72);
+                else if (style == "burst") _auraShadow.Color = Color.FromRgb(16, 185, 129);
+                else _auraShadow.Color = Color.FromRgb(15, 23, 42);
+            }
         }
 
         private void UpdateBubbleGeometry()
@@ -4480,7 +4617,7 @@ namespace AntigravityChibiOverlay
                 RenderTransform = tg,
                 Cursor = Cursors.Hand
             };
-            RenderOptions.SetBitmapScalingMode(_img, BitmapScalingMode.HighQuality);
+            RenderOptions.SetBitmapScalingMode(_img, BitmapScalingMode.Linear);
 
             var host = new Grid { Background = Brushes.Transparent };
             host.Children.Add(_img);
@@ -4714,6 +4851,8 @@ namespace AntigravityChibiOverlay
         [STAThread]
         public static void Main(string[] args)
         {
+            // SoftwareOnly eliminates DirectX 9 MILCore GPU surface + D3D9 allocation (~40-50 MB RAM saved immediately!)
+            RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
             CliOptions cli = ParseCli(args);
             if (!string.IsNullOrEmpty(cli.SnapshotPath))
             {

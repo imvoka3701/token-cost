@@ -495,11 +495,16 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
         pid,
         rev: Number(ad.rev) || 0,
         ramMb: Number(ad.ramMb) || 0,
-        budgetMb: Number(ad.budgetMb) || 180,
+        privMb: Number(ad.privMb) || 0,
+        budgetMb: Number(ad.budgetMb) || 85,
         activeCount: Math.max(1, Math.min(5, Number(ad.activeCount) || 1)),
         maxCount: 5,
         cachedBots: Number(ad.cachedBots) || 1,
-        decodePx: Number(ad.decodePx) || 224,
+        cachedFrames: Number(ad.cachedFrames) || 1,
+        decodePx: Number(ad.decodePx) || 168,
+        fps: Number(ad.fps) || 15,
+        sysRamPct: Number(ad.sysRamPct) || 0,
+        ecoMode: Boolean(ad.ecoMode),
         guarded: Boolean(ad.guarded)
       };
     }
@@ -589,7 +594,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 255;
+const OVERLAY_REV = 260;
 
 function isPidAlive(pid) {
   const n = Number(pid);

@@ -604,7 +604,7 @@ function saveQuotaRollupCache(fp, doc, nowMs) {
         delete doc.entries[k];
       }
     }
-    writeJsonAtomic(fp, doc, { keepBackup: false });
+    writeJsonAtomic(fp, doc, { keepBackup: false, compact: true });
     const st = fs.statSync(fp);
     _memQuotaRollup = { path: fp, mtimeMs: st.mtimeMs, doc };
   } catch {}

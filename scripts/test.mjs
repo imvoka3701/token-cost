@@ -827,7 +827,11 @@ function testUiIntegrity() {
   const overlaySrcV255 = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
   assert.ok(overlaySrcV255.includes('UTF8_NO_BOM = new UTF8Encoding(false)'), 'Overlay must write UTF-8 without BOM');
   assert.ok(overlaySrcV255.includes('MoveFileEx'), 'Overlay must use atomic MoveFileEx for overlay JSON files');
-  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 255'), 'Overlay revision must match rev 255');
+  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 260'), 'Overlay revision must match rev 260');
+  assert.ok(overlaySrcV255.includes('RenderMode.SoftwareOnly'), 'Overlay must disable DirectX 9 MILCore via SoftwareOnly to slash RAM');
+  assert.ok(overlaySrcV255.includes('GlobalMemoryStatusEx') && overlaySrcV255.includes('SetProcessWorkingSetSize'), 'Overlay must sense host RAM load and compact WorkingSet');
+  const mcpCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin', 'mcp_config.json'), 'utf8'));
+  assert.ok(mcpCfg.mcpServers.token_cost_mcp.args.includes('--max-old-space-size=96'), 'MCP server must cap V8 old-space to 96 MB');
   const studioSrcV255 = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-studio.js'), 'utf8');
   assert.ok(studioSrcV255.includes('hasCleanGridSeparators'), 'chibi-studio.js must guard against false-positive 2x2 slicing on single images');
   const exprSrcV2 = fs.readFileSync(path.join(ROOT, 'ui', 'chibi-expression-engine.js'), 'utf8');
@@ -882,8 +886,8 @@ async function testChibiAtelier() {
   });
   assert.strictEqual(san.skin, 'u-meo-dev');
   assert.strictEqual(san.squad.length, 4, 'Squad extra companions must be hard-capped to 4 (max 5 Chibis total)');
-  assert.strictEqual(san.ramLimitMb, 260, 'ramLimitMb must clamp to safe upper bound 260 MB');
-  assert.strictEqual(core.sanitizePet({ ramLimitMb: 20 }).ramLimitMb, 110, 'ramLimitMb must clamp to lower bound 110 MB');
+  assert.strictEqual(san.ramLimitMb, 180, 'ramLimitMb must clamp to safe upper bound 180 MB');
+  assert.strictEqual(core.sanitizePet({ ramLimitMb: 20 }).ramLimitMb, 60, 'ramLimitMb must clamp to lower bound 60 MB');
 
   const exprMod = await import(pathToFileURL(path.join(ROOT, 'ui', 'chibi-expression-engine.js')).href);
   assert.strictEqual(exprMod.EXPRESSION_MODES.length, 3, 'Expected 3 expression modes');
