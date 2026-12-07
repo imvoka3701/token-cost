@@ -267,6 +267,7 @@ const VALID_PET_FX_STYLES = ['hearts', 'stars', 'bolts', 'sakura', 'coins'];
 const VALID_PET_BUBBLE_THEMES = ['manga-classic', 'cream-retro', 'sakura-blush', 'cyber-frost', 'mint-soda'];
 const VALID_PET_AURA_STYLES = ['soft', 'ring', 'prism', 'off'];
 const CUSTOM_BOT_ID_RE = /^u-[a-z0-9_-]{3,28}$/;
+const MAX_CHIBI_SQUAD = 5; // Hard memory-safe cap: 1 primary leader + up to 4 roaming squad companions
 
 const LEGACY_PET_SKIN_MAP = {
   poco: 'shin-croc',
@@ -293,6 +294,8 @@ const DEFAULT_PET = {
   scale: 1.0,
   showBubble: true,
   roamEnabled: true,
+  squad: [], // Up to 4 additional companions on Antigravity window (total max 5 including primary `skin`)
+  ramLimitMb: 180, // Soft RAM ceiling enforced by ChibiMemoryGovernor (110..260 MB)
   affinity: 0,
   patCount: 0
 };
@@ -424,6 +427,10 @@ function sanitizePet(raw, prev) {
   base.customName = sanitizeCleanText(base.customName, 24);
   base.customCatchphrase = sanitizeCleanText(base.customCatchphrase, 80);
   if (typeof base.roamEnabled !== 'boolean') base.roamEnabled = true;
+  base.squad = Array.isArray(base.squad)
+    ? base.squad.slice(0, MAX_CHIBI_SQUAD - 1).map((id) => normalizePetSkin(id))
+    : [];
+  base.ramLimitMb = Math.max(110, Math.min(260, Math.round(Number(base.ramLimitMb) || 180)));
   if (!raw || typeof raw !== 'object') return base;
   if (typeof raw.enabled === 'boolean') base.enabled = raw.enabled;
   if (raw.mode === 'panel' || raw.mode === 'window') base.mode = raw.mode;
@@ -459,6 +466,15 @@ function sanitizePet(raw, prev) {
   if (raw.scale != null) base.scale = Math.max(0.6, Math.min(1.6, Math.round((Number(raw.scale) || 1) * 100) / 100));
   if (typeof raw.showBubble === 'boolean') base.showBubble = raw.showBubble;
   if (typeof raw.roamEnabled === 'boolean') base.roamEnabled = raw.roamEnabled;
+  if (Array.isArray(raw.squad)) {
+    base.squad = raw.squad
+      .filter((x) => typeof x === 'string' && x.trim())
+      .slice(0, MAX_CHIBI_SQUAD - 1)
+      .map((id) => normalizePetSkin(id));
+  }
+  if (raw.ramLimitMb != null) {
+    base.ramLimitMb = Math.max(110, Math.min(260, Math.round(Number(raw.ramLimitMb) || 180)));
+  }
   if (raw.affinity != null) base.affinity = Math.max(0, Math.min(99999, Math.round(Number(raw.affinity) || 0)));
   if (raw.patCount != null) base.patCount = Math.max(0, Math.min(999999, Math.round(Number(raw.patCount) || 0)));
   return base;

@@ -15,6 +15,8 @@ import {
   PET_AURA_STYLES
 } from './pet-accessories.js';
 import {
+  EXPRESSION_MODES,
+  RIG_PRESETS,
   processImageDataUrl,
   processUploadedPoseFile,
   sliceSpriteGridFile,
@@ -558,6 +560,9 @@ export function mountDashboard(root, bridge) {
       urlLoading: false,
       autoCutout: true,
       cutoutTolerance: 42,
+      expressionMode: 'anime-express',
+      rigPreset: 'auto',
+      faceOffsetY: 0,
       pro12Mode: false,
       advOpen: false,
       slots: {},
@@ -3120,12 +3125,18 @@ export function mountDashboard(root, bridge) {
     const useModularLive = subTab === 'creator' && creatorMode === 'modular';
     let draftSlot = null;
     if (subTab === 'creator' && creatorMode === 'upload') {
-      if (state.creator.slots[pvPose]) {
+      const exprOpts = {
+        expressionMode: state.creator.expressionMode || 'anime-express',
+        rigPreset: state.creator.rigPreset || 'auto',
+        faceOffsetY: Number(state.creator.faceOffsetY) || 0
+      };
+      const onlyIdle = Object.keys(state.creator.slots || {}).length === 1 && Boolean(state.creator.slots.idle);
+      if (state.creator.slots[pvPose] && !(pvPose === 'idle' && onlyIdle && exprOpts.expressionMode === 'anime-face-rebuild')) {
         draftSlot = state.creator.slots[pvPose];
       } else if (state.creator.slots.idle) {
-        if (pvPose !== 'idle' && state.creator.slots.idle.canvas) {
+        if (state.creator.slots.idle.canvas && (pvPose !== 'idle' || exprOpts.expressionMode === 'anime-face-rebuild')) {
           try {
-            draftSlot = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose);
+            draftSlot = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose, exprOpts);
           } catch {
             draftSlot = state.creator.slots.idle;
           }
@@ -3369,12 +3380,75 @@ export function mountDashboard(root, bridge) {
                 ` : ''}
               </div>
 
-              ${subTab === 'roster' ? `
+              ${subTab === 'roster' ? (() => {
+                const squadList = Array.isArray(pet.squad) ? pet.squad.slice(0, 4) : [];
+                const totalSpawned = 1 + squadList.length;
+                const squadFull = totalSpawned >= 5;
+                const ramLimit = Math.max(110, Math.min(260, Number(pet.ramLimitMb) || 180));
+                const ovHealth = state.petLive?.overlayHealth || state.petState?.overlayHealth || null;
+                const resolveBotLabel = (bid) => {
+                  const built = PET_ROSTER_MAP[bid];
+                  if (built) return built.name;
+                  const cust = (state.customChibis || []).find((x) => x.id === bid);
+                  return cust ? cust.name : bid;
+                };
+                const resolveBotThumbStyle = (bid) => {
+                  if (PET_SHEETS[bid]) return `background-image:url('${PET_SHEETS[bid]}');background-size:1200% 100%;background-position:0% 0%;`;
+                  const cust = (state.customChibis || []).find((x) => x.id === bid);
+                  const u = cust?.thumbDataUrl || cust?.sheetDataUrl || '';
+                  return u ? `background-image:url('${u}');background-size:contain;` : '';
+                };
+                const leaderId = activeCustom ? activeCustom.id : activeBotId;
+                return `
+                <div class="squad-guard-bar">
+                  <div class="squad-guard-head">
+                    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                      <strong style="font-size:12px;">${isVi ? `Đội hình trên Antigravity (${totalSpawned}/5)` : `Antigravity Squad (${totalSpawned}/5)`}</strong>
+                      <span class="tag ${ovHealth?.guarded ? 'warn' : 'accent'}" style="font-size:10px;">
+                        ${ICONS.shield} ${ovHealth?.running
+                          ? (isVi
+                              ? `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`
+                              : `RAM: ${ovHealth.ramMb || 0}/${ovHealth.budgetMb || ramLimit} MB · ${ovHealth.decodePx || 176}px`)
+                          : (isVi ? `Bảo vệ RAM ≤ ${ramLimit} MB · Flyweight Cache` : `RAM Guard <= ${ramLimit} MB · Flyweight`)}
+                      </span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <div style="display:inline-flex;align-items:center;gap:5px;">
+                        <span class="subtle" style="font-size:10.5px;">${isVi ? 'Trần RAM:' : 'RAM cap:'}</span>
+                        <input type="range" class="ios-range" id="rng-ram-limit" min="110" max="260" step="10" value="${ramLimit}" style="width:74px;"/>
+                        <strong class="tabular" id="val-ram-limit" style="font-size:10.5px;min-width:40px;">${ramLimit}MB</strong>
+                      </div>
+                      ${squadList.length > 0 ? `
+                        <button type="button" class="mini-act-btn" id="btn-squad-clear">${isVi ? 'Chỉ giữ 1 con' : 'Leader only'}</button>
+                      ` : ''}
+                    </div>
+                  </div>
+                  <div class="squad-slot-pills">
+                    <span class="squad-pill leader">
+                      <span class="squad-pill-ico" style="${resolveBotThumbStyle(leaderId)}"></span>
+                      <span>#1 ${esc(resolveBotLabel(leaderId))}</span>
+                      <span class="subtle" style="font-size:9.5px;">${isVi ? '(Chính)' : '(Lead)'}</span>
+                    </span>
+                    ${squadList.map((sid, sIdx) => `
+                      <span class="squad-pill">
+                        <span class="squad-pill-ico" style="${resolveBotThumbStyle(sid)}"></span>
+                        <span>#${sIdx + 2} ${esc(resolveBotLabel(sid))}</span>
+                        <button type="button" class="squad-pill-rm" data-squad-remove="${sIdx}" title="${isVi ? 'Cho Chibi này nghỉ' : 'Despawn'}">${ICONS.x}</button>
+                      </span>
+                    `).join('')}
+                    ${!squadFull ? `
+                      <span class="subtle" style="font-size:10.5px;padding:0 4px;">
+                        ${isVi ? `Bấm "+ Thả thêm" trên thẻ bất kỳ (còn ${5 - totalSpawned} chỗ)` : `Click "+ Spawn" on any card (${5 - totalSpawned} slots left)`}
+                      </span>
+                    ` : `<span class="tag" style="font-size:10px;">${isVi ? 'Đã đủ tối đa 5 con' : 'Max 5/5 active'}</span>`}
+                  </div>
+                </div>
+
                 <div class="atelier-roster-grid">
                   ${PET_ROSTER.map((c) => {
                     const isSelected = !activeCustom && activeBotId === c.id;
                     return `
-                      <button type="button" class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}">
+                      <div class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}" role="button" tabindex="0">
                         <div class="pet-roster-top">
                           <div class="pet-roster-thumb" style="--char-rgb:${hexRgbCsv(c.accent)};background-image:url('${PET_SHEETS[c.id]}');background-position:0% 0%;"></div>
                           <div class="pet-roster-meta">
@@ -3387,7 +3461,12 @@ export function mountDashboard(root, bridge) {
                           </div>
                         </div>
                         <div class="pet-roster-tagline">${esc(isVi ? c.taglineVi : c.taglineEn)}</div>
-                      </button>
+                        <div class="custom-bot-actions" style="margin-top:6px;">
+                          <button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>
+                            ${ICONS.plus} ${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : (isVi ? 'Thả thêm' : 'Spawn +1')}
+                          </button>
+                        </div>
+                      </div>
                     `;
                   }).join('')}
                   ${(state.customChibis || []).map((c) => {
@@ -3406,6 +3485,7 @@ export function mountDashboard(root, bridge) {
                           </div>
                         </div>
                         <div class="custom-bot-actions">
+                          <button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn'}</button>
                           <button type="button" class="mini-act-btn" data-edit-custom="${esc(c.id)}">${ICONS.edit} ${isVi ? 'Sửa' : 'Edit'}</button>
                           <button type="button" class="mini-act-btn" data-export-custom="${esc(c.id)}">${ICONS.download} .chibipack</button>
                           <button type="button" class="mini-act-btn danger" data-delete-custom="${esc(c.id)}" title="${isVi ? 'Xoá nhân vật này' : 'Delete'}">${ICONS.trash}</button>
@@ -3416,10 +3496,10 @@ export function mountDashboard(root, bridge) {
                   <button type="button" class="atelier-new-char-card" id="btn-open-creator-new">
                     <span>${ICONS.plus}</span>
                     <span>${isVi ? 'Mở Xưởng Thiết Kế Chibi Mới' : 'Open Custom Avatar Lab'}</span>
-                    <span class="subtle" style="font-size:10.5px;font-weight:500;">${isVi ? 'Tự lắp ghép nhân vật 12 tư thế hoặc nhập Sprite PNG' : 'Modular 12-pose avatar builder or PNG sprite import'}</span>
+                    <span class="subtle" style="font-size:10.5px;font-weight:500;">${isVi ? 'Lắp Anime SVG hoặc tái tạo 12 biểu cảm từ 1 ảnh' : 'Anime SVG lab or 12-expression rig from 1 image'}</span>
                   </button>
-                </div>
-              ` : ''}
+                </div>`;
+              })() : ''}
 
               ${subTab === 'accessories' ? `
                 <div>
@@ -3730,8 +3810,32 @@ export function mountDashboard(root, bridge) {
                                 <strong class="tabular" id="val-cutout-tol" style="font-size:11px;min-width:22px;">${state.creator.cutoutTolerance || 42}</strong>
                               </div>
                             </div>
-                            <div class="subtle" style="font-size:10.5px;">
-                              ${isVi ? 'Đang tự động diễn đủ 12 trạng thái Manga (bàn phím holo, ?, !, Zzz, sao) từ 1 ảnh — bấm các dáng trên sân khấu để xem!' : 'Auto-synthesizing all 12 manga acting poses (holo keyboard, ?, !, Zzz, sparkles) from 1 image — click stage poses to preview!'}
+                            <div class="expr-rig-panel">
+                              <div class="expr-rig-row">
+                                <span class="subtle" style="font-size:10.5px;font-weight:600;white-space:nowrap;">${isVi ? 'Tái tạo biểu cảm:' : 'Expression engine:'}</span>
+                                <div class="atelier-chip-row" style="gap:5px;">
+                                  ${EXPRESSION_MODES.map((em) => `
+                                    <button type="button" class="mini-act-btn ${(state.creator.expressionMode || 'anime-express') === em.id ? 'active-chip' : ''}" data-expr-mode="${esc(em.id)}">
+                                      ${esc(isVi ? em.nameVi : em.nameEn)}
+                                    </button>
+                                  `).join('')}
+                                </div>
+                              </div>
+                              <div class="expr-rig-row" style="margin-top:6px;">
+                                <span class="subtle" style="font-size:10.5px;font-weight:600;white-space:nowrap;">${isVi ? 'Khớp mặt:' : 'Face rig:'}</span>
+                                <div class="atelier-chip-row" style="gap:5px;">
+                                  ${RIG_PRESETS.map((rp) => `
+                                    <button type="button" class="mini-act-btn ${(state.creator.rigPreset || 'auto') === rp.id ? 'active-chip' : ''}" data-rig-preset="${esc(rp.id)}">
+                                      ${esc(isVi ? rp.nameVi : rp.nameEn)}
+                                    </button>
+                                  `).join('')}
+                                </div>
+                                <div style="display:inline-flex;align-items:center;gap:5px;flex:1;min-width:130px;">
+                                  <span class="subtle" style="font-size:10.5px;white-space:nowrap;">${isVi ? 'Tầm mắt:' : 'Eye Y:'}</span>
+                                  <input type="range" class="ios-range" id="rng-face-offset" min="-15" max="15" value="${Number(state.creator.faceOffsetY) || 0}"/>
+                                  <strong class="tabular" id="val-face-offset" style="font-size:10.5px;min-width:28px;">${Number(state.creator.faceOffsetY) || 0}%</strong>
+                                </div>
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -4638,6 +4742,9 @@ export function mountDashboard(root, bridge) {
       urlLoading: false,
       autoCutout: true,
       cutoutTolerance: 42,
+      expressionMode: 'anime-express',
+      rigPreset: 'auto',
+      faceOffsetY: 0,
       pro12Mode: false,
       advOpen: false,
       slots: {},
@@ -4927,6 +5034,59 @@ export function mountDashboard(root, bridge) {
       render();
       showToast(state.lang === 'vi' ? 'Đã khôi phục tên gốc của nhân vật.' : 'Restored default character identity.');
     });
+
+    // Multi-Chibi Squad Spawner (max 5 total) + RAM Governor Controls
+    root.querySelectorAll('[data-squad-add]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const bid = btn.getAttribute('data-squad-add');
+        const curSquad = Array.isArray(state.pet?.squad) ? [...state.pet.squad] : [];
+        if (curSquad.length >= 4) {
+          showToast(state.lang === 'vi' ? 'Đã đạt giới hạn tối đa 5 Chibi để bảo vệ RAM!' : 'Max 5 Chibis active (RAM Guard limit)!');
+          return;
+        }
+        curSquad.push(bid);
+        await persistPet({ squad: curSquad, enabled: true, mode: 'window' }, true);
+        bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+        render();
+        showToast(state.lang === 'vi'
+          ? `Đã thả thêm Chibi vào Antigravity (${1 + curSquad.length}/5 · RAM Guard đang canh)!`
+          : `Spawned companion on Antigravity (${1 + curSquad.length}/5 · RAM Guard active)!`);
+      });
+    });
+
+    root.querySelectorAll('[data-squad-remove]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.getAttribute('data-squad-remove'));
+        const curSquad = Array.isArray(state.pet?.squad) ? [...state.pet.squad] : [];
+        if (idx >= 0 && idx < curSquad.length) {
+          curSquad.splice(idx, 1);
+          await persistPet({ squad: curSquad }, true);
+          render();
+          showToast(state.lang === 'vi' ? `Đã cho 1 Chibi nghỉ (${1 + curSquad.length}/5).` : `Despawned companion (${1 + curSquad.length}/5).`);
+        }
+      });
+    });
+
+    root.querySelector('#btn-squad-clear')?.addEventListener('click', async () => {
+      await persistPet({ squad: [] }, true);
+      render();
+      showToast(state.lang === 'vi' ? 'Đã thu gọn đội hình về 1 Chibi chính.' : 'Reset squad to 1 primary Chibi.');
+    });
+
+    const rngRamEl = root.querySelector('#rng-ram-limit');
+    if (rngRamEl) {
+      rngRamEl.addEventListener('input', () => {
+        const lb = root.querySelector('#val-ram-limit');
+        if (lb) lb.textContent = `${rngRamEl.value}MB`;
+      });
+      rngRamEl.addEventListener('change', async () => {
+        const cap = Math.max(110, Math.min(260, Number(rngRamEl.value) || 180));
+        await persistPet({ ramLimitMb: cap }, true);
+        showToast(state.lang === 'vi' ? `Đã đặt trần bảo vệ RAM Overlay: ${cap} MB.` : `Set Overlay RAM Guard cap: ${cap} MB.`);
+      });
+    }
 
     // Export / Edit / Delete custom Chibi actions
     root.querySelectorAll('[data-export-custom]').forEach((btn) => {
@@ -5561,6 +5721,41 @@ export function mountDashboard(root, bridge) {
       render();
     });
 
+    root.querySelectorAll('[data-expr-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.creator.expressionMode = btn.getAttribute('data-expr-mode') || 'anime-express';
+        if (state.atelierPreviewPose === 'idle' && state.creator.expressionMode === 'anime-express') {
+          state.atelierPreviewPose = 'happy';
+        }
+        render();
+      });
+    });
+    root.querySelectorAll('[data-rig-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.creator.rigPreset = btn.getAttribute('data-rig-preset') || 'auto';
+        render();
+      });
+    });
+    const rngFaceOff = root.querySelector('#rng-face-offset');
+    if (rngFaceOff) {
+      rngFaceOff.addEventListener('input', () => {
+        const v = Number(rngFaceOff.value) || 0;
+        state.creator.faceOffsetY = v;
+        const lb = root.querySelector('#val-face-offset');
+        if (lb) lb.textContent = `${v}%`;
+        if (state.creator.slots?.idle?.canvas) {
+          const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
+          const synth = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose, {
+            expressionMode: state.creator.expressionMode || 'anime-express',
+            rigPreset: state.creator.rigPreset || 'auto',
+            faceOffsetY: v
+          });
+          const sprEl = root.querySelector('.atelier-preview-sprite');
+          if (sprEl && synth?.frameDataUrl) sprEl.style.backgroundImage = `url('${synth.frameDataUrl}')`;
+        }
+      });
+    }
+
     root.querySelector('#btn-creator-save')?.addEventListener('click', async () => {
       if (!state.creator.slots.idle) {
         showToast(state.lang === 'vi'
@@ -5574,10 +5769,13 @@ export function mountDashboard(root, bridge) {
         const bundle = await buildCompositeChibiBundle({
           id: state.creator.editId || undefined,
           name: state.creator.name.trim() || (state.lang === 'vi' ? 'Chibi Của Tôi' : 'My Chibi'),
-          subtitle: state.lang === 'vi' ? 'Nhân vật tự tạo' : 'Custom Chibi',
+          subtitle: state.lang === 'vi' ? '12 biểu cảm động · Live Rig' : '12 Live Expressions',
           accent: state.creator.accent,
           catchphrase: state.creator.catchphrase,
-          slots: state.creator.slots
+          slots: state.creator.slots,
+          expressionMode: state.creator.expressionMode || 'anime-express',
+          rigPreset: state.creator.rigPreset || 'auto',
+          faceOffsetY: Number(state.creator.faceOffsetY) || 0
         });
         const saved = await bridge.callTool('save_custom_chibi', bundle);
         if (!saved?.ok || !saved?.item?.id) throw new Error(saved?.error || 'Save failed');

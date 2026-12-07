@@ -484,6 +484,8 @@ export function createTokenCostServer() {
                 scale: z.number().min(0.6).max(1.6).optional(),
                 showBubble: z.boolean().optional(),
                 roamEnabled: z.boolean().optional(),
+                squad: z.array(z.string()).max(4).optional(),
+                ramLimitMb: z.number().min(110).max(260).optional(),
                 affinity: z.number().min(0).max(99999).optional(),
                 patCount: z.number().min(0).max(999999).optional()
               })

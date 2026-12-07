@@ -158,18 +158,31 @@ namespace AntigravityChibiOverlay
         private const uint GA_ROOT = 2;
         private const uint GA_ROOTOWNER = 3;
         private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_DLGMODALFRAME = 0x00000001;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const uint GW_OWNER = 4;
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 253;
+        private const int OVERLAY_REV = 254;
+        private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
+        private const int MAX_CACHED_BOT_SETS = 6;
         private const double STAGE_WIDTH = 256.0;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("psapi.dll")]
+        private static extern bool EmptyWorkingSet(IntPtr hProcess);
 
         [DllImport("user32.dll")]
         private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
@@ -235,7 +248,18 @@ namespace AntigravityChibiOverlay
         private static readonly Regex RE_OUTPUT_GUARD = new Regex(@"(ngắn gọn|chỉ sửa|không giải thích|tóm tắt|tối đa|<= ?3|brief|concise|code only|diff|patch only)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private readonly Dictionary<string, BotProfile> _bots = new Dictionary<string, BotProfile>();
+        // Flyweight Shared Sprite Texture Pool controlled by ChibiMemoryGovernor (NEVER duplicates Bitmaps across squad slots!)
+        private readonly Dictionary<string, Dictionary<string, BitmapImage>> _botSpritePool = new Dictionary<string, Dictionary<string, BitmapImage>>();
+        private readonly Dictionary<string, DateTime> _botPoolLastUsedUtc = new Dictionary<string, DateTime>();
+        private readonly Dictionary<string, int> _botPoolDecodePx = new Dictionary<string, int>();
         private readonly Dictionary<string, BitmapImage> _sprites = new Dictionary<string, BitmapImage>();
+        private readonly List<string> _squadBotIds = new List<string>();
+        private readonly List<SquadCompanionWindow> _squadWindows = new List<SquadCompanionWindow>();
+        private int _ramBudgetMb = 180;
+        private double _lastRamMb = 0;
+        private bool _ramGuardedMode = false;
+        private DateTime _lastMemGovCheckUtc = DateTime.MinValue;
+        private DateTime _lastAliveWriteUtc = DateTime.MinValue;
         private readonly Dictionary<string, BitmapImage> _accBitmaps = new Dictionary<string, BitmapImage>();
         private readonly Dictionary<string, AccessorySpec> _accessories = new Dictionary<string, AccessorySpec>();
         private readonly List<AccessorySpec> _accessoryOrder = new List<AccessorySpec>();
@@ -487,6 +511,7 @@ namespace AntigravityChibiOverlay
                 _launchGraceUntilUtc = DateTime.UtcNow.AddSeconds(3.0);
                 WriteAliveMarker();
                 ApplySpriteAndText();
+                SyncSquadWindows();
                 StartDataWatcher();
 
                 Loaded += (s, e) =>
@@ -509,6 +534,8 @@ namespace AntigravityChibiOverlay
 
             Closing += (s, e) =>
             {
+                try { CloseAllSquadWindows(); } catch { }
+                try { ClearAllTexturePools(); } catch { }
                 try { if (_dataWatcher != null) { _dataWatcher.EnableRaisingEvents = false; _dataWatcher.Dispose(); } } catch { }
                 try { if (_transcriptWatcher != null) { _transcriptWatcher.EnableRaisingEvents = false; _transcriptWatcher.Dispose(); } } catch { }
                 try { if (_animTimer != null) _animTimer.Stop(); } catch { }
@@ -526,15 +553,37 @@ namespace AntigravityChibiOverlay
             try
             {
                 Directory.CreateDirectory(_dataDir);
+                double ramMb = _lastRamMb;
+                if (ramMb <= 0.1)
+                {
+                    try
+                    {
+                        using (Process p = Process.GetCurrentProcess())
+                        {
+                            ramMb = Math.Round(p.WorkingSet64 / (1024.0 * 1024.0), 1);
+                            _lastRamMb = ramMb;
+                        }
+                    }
+                    catch { }
+                }
+                int activeCount = Math.Min(MAX_SPAWNED_CHIBIS, 1 + _squadWindows.Count);
                 var data = new Dictionary<string, object>
                 {
                     { "pid", _myPid },
-                    { "rev", OVERLAY_REV }
+                    { "rev", OVERLAY_REV },
+                    { "ramMb", ramMb },
+                    { "budgetMb", _ramBudgetMb },
+                    { "activeCount", activeCount },
+                    { "maxCount", MAX_SPAWNED_CHIBIS },
+                    { "cachedBots", _botSpritePool.Count },
+                    { "decodePx", GetAdaptiveDecodeWidth() },
+                    { "guarded", _ramGuardedMode }
                 };
                 string tmp = _alivePath + ".tmp." + _myPid;
                 File.WriteAllText(tmp, _json.Serialize(data), Encoding.UTF8);
                 File.Copy(tmp, _alivePath, true);
                 try { File.Delete(tmp); } catch { }
+                _lastAliveWriteUtc = DateTime.UtcNow;
             }
             catch { }
         }
@@ -714,10 +763,62 @@ namespace AntigravityChibiOverlay
             return null;
         }
 
+        private static string SafeGetClassName(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return "";
+            try
+            {
+                var sb = new StringBuilder(128);
+                int n = GetClassName(hwnd, sb, sb.Capacity);
+                return n > 0 ? sb.ToString() : "";
+            }
+            catch { return ""; }
+        }
+
+        private static bool IsSystemOrFileDialogWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            string cls = SafeGetClassName(hwnd);
+            if (cls == "#32770" || cls == "CabinetWClass" || cls == "ExploreWClass" ||
+                cls == "#32768" || cls == "tooltips_class32" || cls == "OperationStatusWindow" ||
+                cls == "Shell_TrayWnd" || cls == "NotifyIconOverflowWindow" ||
+                cls == "Xaml_WindowedPopupClass" || cls == "Progman" || cls == "WorkerW")
+            {
+                return true;
+            }
+            try
+            {
+                int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+                if ((ex & WS_EX_DLGMODALFRAME) != 0) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        private bool IsAnySquadHwnd(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            for (int i = 0; i < _squadWindows.Count; i++)
+            {
+                if (_squadWindows[i].Hwnd == hwnd) return true;
+            }
+            return false;
+        }
+
         private bool IsAntigravityHostWindow(IntPtr hwnd)
         {
-            if (hwnd == IntPtr.Zero || hwnd == _myHwnd) return false;
+            if (hwnd == IntPtr.Zero || hwnd == _myHwnd || IsAnySquadHwnd(hwnd)) return false;
             if (!IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+
+            // HARD GUARD: Never attach to Windows File Explorer Open/Save Dialogs (#32770), Explorer windows, menus, or modal/owned popups!
+            if (IsSystemOrFileDialogWindow(hwnd)) return false;
+            try
+            {
+                if (GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return false;
+                int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+                if ((ex & WS_EX_TOOLWINDOW) != 0 || (ex & WS_EX_DLGMODALFRAME) != 0) return false;
+            }
+            catch { }
 
             uint pid = 0;
             GetWindowThreadProcessId(hwnd, out pid);
@@ -727,13 +828,26 @@ namespace AntigravityChibiOverlay
             {
                 string pname = (Process.GetProcessById((int)pid).ProcessName ?? "").ToLowerInvariant();
                 if (pname.Contains("antigravitychibioverlay")) return false;
-                if (pname.Contains("antigravity")) return true;
                 if (pname == "chrome" || pname == "msedge" || pname == "firefox" || pname == "brave" || pname == "opera" || pname == "explorer") return false;
+
+                string cls = SafeGetClassName(hwnd);
+                if (pname.Contains("antigravity"))
+                {
+                    // Antigravity Electron/Chromium main host window always uses Chrome_WidgetWin_*, NEVER #32770 / dialogs!
+                    if (!string.IsNullOrEmpty(cls) && !cls.StartsWith("Chrome_WidgetWin_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+                    RECT r;
+                    if (GetWindowRect(hwnd, out r) && ((r.Right - r.Left) < 380 || (r.Bottom - r.Top) < 260)) return false;
+                    return true;
+                }
+
                 var sb = new StringBuilder(256);
                 if (GetWindowText(hwnd, sb, sb.Capacity) > 0)
                 {
                     string title = sb.ToString().ToLowerInvariant();
-                    if (title.Contains("antigravity")) return true;
+                    if (title.Contains("antigravity") && cls.StartsWith("Chrome_WidgetWin_", StringComparison.OrdinalIgnoreCase)) return true;
                 }
             }
             catch { }
@@ -837,6 +951,9 @@ namespace AntigravityChibiOverlay
         {
             if (fg != IntPtr.Zero)
             {
+                // Yield cleanly when Windows File Explorer or an Open/Save File Dialog (#32770) is focused so Chibis NEVER attach to or cover File Explorer!
+                if (IsSystemOrFileDialogWindow(fg)) return IntPtr.Zero;
+
                 if (IsAntigravityHostWindow(fg))
                 {
                     IntPtr r = GetAncestor(fg, GA_ROOT);
@@ -845,6 +962,7 @@ namespace AntigravityChibiOverlay
 
                 // Walk cross-process WS_CHILD / owner chain (critical when focus is inside embedded WebView2!)
                 IntPtr root = GetAncestor(fg, GA_ROOT);
+                if (root != IntPtr.Zero && IsSystemOrFileDialogWindow(root)) return IntPtr.Zero;
                 if (root != IntPtr.Zero && root != fg && IsAntigravityHostWindow(root)) return root;
 
                 IntPtr rootOwner = GetAncestor(fg, GA_ROOTOWNER);
@@ -937,7 +1055,7 @@ namespace AntigravityChibiOverlay
                 target = resolvedHost;
                 _isHostForeground = true;
             }
-            else if ((fg == _myHwnd || _menuOpen || _dragging) && IsAntigravityHostWindow(_attachedHwnd))
+            else if ((fg == _myHwnd || IsAnySquadHwnd(fg) || _menuOpen || _dragging || AnySquadInteracting()) && IsAntigravityHostWindow(_attachedHwnd))
             {
                 target = _attachedHwnd;
             }
@@ -950,6 +1068,7 @@ namespace AntigravityChibiOverlay
                     _isRunning = false;
                     Opacity = 0.0;
                     Visibility = Visibility.Hidden;
+                    SetSquadVisibility(false, false);
                 }
                 return;
             }
@@ -962,6 +1081,7 @@ namespace AntigravityChibiOverlay
                     _isAttachedVisible = false;
                     Opacity = 0.0;
                     Visibility = Visibility.Hidden;
+                    SetSquadVisibility(false, false);
                 }
                 return;
             }
@@ -975,6 +1095,7 @@ namespace AntigravityChibiOverlay
                 Visibility = Visibility.Visible;
                 Opacity = 1.0;
                 AssertTopmostNoActivate(true);
+                SetSquadVisibility(true, true);
                 _lastTopmostAssertUtc = now;
             }
             else if (forceImmediate || (now - _lastTopmostAssertUtc).TotalSeconds >= 1.2)
@@ -982,6 +1103,7 @@ namespace AntigravityChibiOverlay
                 if (Opacity < 0.99) Opacity = 1.0;
                 if (Visibility != Visibility.Visible) Visibility = Visibility.Visible;
                 AssertTopmostNoActivate(false);
+                SetSquadVisibility(true, false);
                 _lastTopmostAssertUtc = now;
             }
         }
@@ -1256,13 +1378,54 @@ namespace AntigravityChibiOverlay
             return new double[] { 0.52, 0.06 };
         }
 
-        private void EnsureBotSpritesLoaded(string botIdRaw)
+        private int GetAdaptiveDecodeWidth()
+        {
+            if (_ramGuardedMode) return 128;
+            int total = 1 + _squadBotIds.Count;
+            if (total >= 4) return 144;
+            if (total >= 2) return 176;
+            return 224;
+        }
+
+        private HashSet<string> GetActiveBotIdSet()
+        {
+            var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            active.Add(NormalizeBotId(_activeBot));
+            for (int i = 0; i < _squadBotIds.Count; i++)
+            {
+                active.Add(NormalizeBotId(_squadBotIds[i]));
+            }
+            return active;
+        }
+
+        private void ClearAllTexturePools()
+        {
+            if (_spriteImg != null) _spriteImg.Source = null;
+            for (int i = 0; i < _squadWindows.Count; i++)
+            {
+                _squadWindows[i].ClearSource();
+            }
+            _sprites.Clear();
+            _botSpritePool.Clear();
+            _botPoolLastUsedUtc.Clear();
+            _botPoolDecodePx.Clear();
+            _loadedSpriteBot = "";
+        }
+
+        private Dictionary<string, BitmapImage> EnsureSharedBotPoolLoaded(string botIdRaw)
         {
             string botId = NormalizeBotId(botIdRaw);
-            if (_loadedSpriteBot == botId && _sprites.ContainsKey(botId + ":idle")) return;
-
-            if (_spriteImg != null) _spriteImg.Source = null;
-            _sprites.Clear();
+            int targetPx = GetAdaptiveDecodeWidth();
+            Dictionary<string, BitmapImage> existing;
+            int cachedPx;
+            if (_botSpritePool.TryGetValue(botId, out existing) && existing != null && existing.ContainsKey("idle"))
+            {
+                if (_botPoolDecodePx.TryGetValue(botId, out cachedPx) && cachedPx <= targetPx + 48)
+                {
+                    _botPoolLastUsedUtc[botId] = DateTime.UtcNow;
+                    return existing;
+                }
+            }
 
             string botDir = botId.StartsWith("u-")
                 ? System.IO.Path.Combine(_dataDir, "custom-bots", botId)
@@ -1271,8 +1434,14 @@ namespace AntigravityChibiOverlay
             {
                 botId = "shin-croc";
                 botDir = System.IO.Path.Combine(_baseDir, "assets", botId);
+                if (_botSpritePool.TryGetValue(botId, out existing) && existing != null && existing.ContainsKey("idle"))
+                {
+                    _botPoolLastUsedUtc[botId] = DateTime.UtcNow;
+                    return existing;
+                }
             }
 
+            var frames = new Dictionary<string, BitmapImage>();
             foreach (string st in STATES)
             {
                 string fp = System.IO.Path.Combine(botDir, st + ".png");
@@ -1282,20 +1451,277 @@ namespace AntigravityChibiOverlay
                     var bmp = new BitmapImage();
                     bmp.BeginInit();
                     bmp.CacheOption = BitmapCacheOption.OnLoad;
-                    bmp.DecodePixelWidth = 240;
+                    bmp.DecodePixelWidth = targetPx;
                     bmp.UriSource = new Uri(fp, UriKind.Absolute);
                     bmp.EndInit();
                     bmp.Freeze();
-                    _sprites[botId + ":" + st] = bmp;
+                    frames[st] = bmp;
                 }
                 catch { }
             }
 
-            bool wasSwitch = !string.IsNullOrEmpty(_loadedSpriteBot) && _loadedSpriteBot != botId;
-            _loadedSpriteBot = botId;
-            if (wasSwitch)
+            _botSpritePool[botId] = frames;
+            _botPoolLastUsedUtc[botId] = DateTime.UtcNow;
+            _botPoolDecodePx[botId] = targetPx;
+            TrimUnusedTextures(false);
+            return frames;
+        }
+
+        private BitmapImage GetSharedBotFrame(string botIdRaw, string pose)
+        {
+            var pool = EnsureSharedBotPoolLoaded(botIdRaw);
+            if (pool == null) return null;
+            BitmapImage img;
+            if (pool.TryGetValue(pose, out img)) return img;
+            if (pool.TryGetValue("idle", out img)) return img;
+            return null;
+        }
+
+        private void TrimUnusedTextures(bool aggressive)
+        {
+            HashSet<string> active = GetActiveBotIdSet();
+            int maxKeep = aggressive ? active.Count : MAX_CACHED_BOT_SETS;
+            if (_botSpritePool.Count <= maxKeep && !aggressive) return;
+
+            var removable = new List<KeyValuePair<string, DateTime>>();
+            foreach (KeyValuePair<string, Dictionary<string, BitmapImage>> kv in _botSpritePool)
             {
-                try { GC.Collect(1, GCCollectionMode.Optimized); } catch { }
+                if (active.Contains(kv.Key)) continue;
+                DateTime ts;
+                if (!_botPoolLastUsedUtc.TryGetValue(kv.Key, out ts)) ts = DateTime.MinValue;
+                removable.Add(new KeyValuePair<string, DateTime>(kv.Key, ts));
+            }
+            removable.Sort((a, b) => a.Value.CompareTo(b.Value));
+
+            int removed = 0;
+            for (int i = 0; i < removable.Count; i++)
+            {
+                if (!aggressive && _botSpritePool.Count <= maxKeep) break;
+                string k = removable[i].Key;
+                _botSpritePool.Remove(k);
+                _botPoolLastUsedUtc.Remove(k);
+                _botPoolDecodePx.Remove(k);
+                removed++;
+            }
+
+            if (removed > 0 || aggressive)
+            {
+                try { GC.Collect(aggressive ? 2 : 1, GCCollectionMode.Optimized, false); } catch { }
+                if (aggressive)
+                {
+                    try
+                    {
+                        using (Process p = Process.GetCurrentProcess()) { EmptyWorkingSet(p.Handle); }
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void TickMemoryGovernor(DateTime now)
+        {
+            if ((now - _lastMemGovCheckUtc).TotalSeconds < 3.5) return;
+            _lastMemGovCheckUtc = now;
+
+            double ramMb = 0;
+            try
+            {
+                using (Process p = Process.GetCurrentProcess())
+                {
+                    ramMb = Math.Round(p.WorkingSet64 / (1024.0 * 1024.0), 1);
+                }
+            }
+            catch { return; }
+
+            _lastRamMb = ramMb;
+            int softLimit = Math.Max(110, Math.Min(260, _ramBudgetMb));
+            int hardLimit = softLimit + 55;
+
+            if (ramMb > softLimit)
+            {
+                bool wasGuarded = _ramGuardedMode;
+                _ramGuardedMode = true;
+                TrimUnusedTextures(true);
+
+                if (!wasGuarded)
+                {
+                    var active = GetActiveBotIdSet();
+                    var keys = new List<string>(active);
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        int curPx;
+                        if (_botPoolDecodePx.TryGetValue(keys[i], out curPx) && curPx > 144)
+                        {
+                            _botSpritePool.Remove(keys[i]);
+                            _botPoolDecodePx.Remove(keys[i]);
+                        }
+                    }
+                    EnsureBotSpritesLoaded(_activeBot);
+                    for (int i = 0; i < _squadWindows.Count; i++)
+                    {
+                        _squadWindows[i].InvalidateFrameCache();
+                    }
+                }
+
+                // Emergency hard RAM breaker: despawn excess squad companions to prevent any RAM leak/bloat
+                if (ramMb > hardLimit && _squadWindows.Count > 0)
+                {
+                    int removeIdx = _squadWindows.Count - 1;
+                    try { _squadWindows[removeIdx].Close(); } catch { }
+                    _squadWindows.RemoveAt(removeIdx);
+                    if (removeIdx < _squadBotIds.Count) _squadBotIds.RemoveAt(removeIdx);
+                    WriteOverlayIntent("squad", _squadBotIds.ToArray());
+                    TrimUnusedTextures(true);
+                }
+            }
+            else if (_ramGuardedMode && ramMb < softLimit * 0.78)
+            {
+                _ramGuardedMode = false;
+            }
+
+            if ((now - _lastAliveWriteUtc).TotalSeconds >= 4.0)
+            {
+                WriteAliveMarker();
+            }
+        }
+
+        private void EnsureBotSpritesLoaded(string botIdRaw)
+        {
+            string botId = NormalizeBotId(botIdRaw);
+            var pool = EnsureSharedBotPoolLoaded(botId);
+            _sprites.Clear();
+            if (pool != null)
+            {
+                foreach (KeyValuePair<string, BitmapImage> kv in pool)
+                {
+                    _sprites[botId + ":" + kv.Key] = kv.Value;
+                }
+            }
+            _loadedSpriteBot = botId;
+        }
+
+        private bool AnySquadInteracting()
+        {
+            for (int i = 0; i < _squadWindows.Count; i++)
+            {
+                if (_squadWindows[i].IsInteracting) return true;
+            }
+            return false;
+        }
+
+        private void CloseAllSquadWindows()
+        {
+            for (int i = 0; i < _squadWindows.Count; i++)
+            {
+                try { _squadWindows[i].Close(); } catch { }
+            }
+            _squadWindows.Clear();
+        }
+
+        private void SetSquadVisibility(bool show, bool assertTopmostShow)
+        {
+            for (int i = 0; i < _squadWindows.Count; i++)
+            {
+                _squadWindows[i].SetHostVisibility(show, assertTopmostShow);
+            }
+        }
+
+        private void RemoveSquadSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _squadBotIds.Count) return;
+            _squadBotIds.RemoveAt(slotIndex);
+            SyncSquadWindows();
+            WriteOverlayIntent("squad", _squadBotIds.ToArray());
+            WriteAliveMarker();
+        }
+
+        private void ClearSquadToLeaderOnly()
+        {
+            if (_squadBotIds.Count == 0) return;
+            _squadBotIds.Clear();
+            SyncSquadWindows();
+            WriteOverlayIntent("squad", new string[0]);
+            WriteAliveMarker();
+        }
+
+        private void SyncSquadWindows()
+        {
+            if (!string.IsNullOrEmpty(_cli.SnapshotPath)) return;
+            int maxExtras = MAX_SPAWNED_CHIBIS - 1;
+            while (_squadBotIds.Count > maxExtras) _squadBotIds.RemoveAt(_squadBotIds.Count - 1);
+
+            while (_squadWindows.Count > _squadBotIds.Count)
+            {
+                int idx = _squadWindows.Count - 1;
+                try { _squadWindows[idx].Close(); } catch { }
+                _squadWindows.RemoveAt(idx);
+            }
+
+            for (int i = 0; i < _squadBotIds.Count; i++)
+            {
+                string bid = NormalizeBotId(_squadBotIds[i]);
+                _squadBotIds[i] = bid;
+                EnsureSharedBotPoolLoaded(bid);
+                if (i < _squadWindows.Count)
+                {
+                    _squadWindows[i].UpdateConfig(i, bid, _scale);
+                }
+                else
+                {
+                    double startRelRight = 175.0 + i * 134.0;
+                    var win = new SquadCompanionWindow(
+                        i,
+                        bid,
+                        _scale,
+                        startRelRight,
+                        36.0 + (i % 2) * 8.0,
+                        (b, p) => GetSharedBotFrame(b, p),
+                        (slotIdx) => RemoveSquadSlot(slotIdx),
+                        () => ClearSquadToLeaderOnly(),
+                        () => _agRect
+                    );
+                    win.Show();
+                    if (_isAttachedVisible && !_agRect.IsEmpty)
+                    {
+                        win.PositionInHost(_agRect);
+                        win.SetHostVisibility(true, true);
+                    }
+                    else
+                    {
+                        win.SetHostVisibility(false, false);
+                    }
+                    _squadWindows.Add(win);
+                }
+            }
+
+            TrimUnusedTextures(false);
+            WriteAliveMarker();
+        }
+
+        private void TickSquadCompanions(double dt, DateTime now, string liveState)
+        {
+            if (_squadWindows.Count == 0 || _agRect.IsEmpty) return;
+
+            double leaderCenterX = Left + (ActualWidth > 10 ? ActualWidth : STAGE_WIDTH) * 0.5;
+            for (int i = 0; i < _squadWindows.Count; i++)
+            {
+                var sw = _squadWindows[i];
+                double repulseDir = 0;
+                double myCx = sw.CenterX;
+                if (Math.Abs(myCx - leaderCenterX) < 104.0)
+                {
+                    repulseDir += (myCx >= leaderCenterX ? 1.0 : -1.0);
+                }
+                for (int j = 0; j < _squadWindows.Count; j++)
+                {
+                    if (i == j) continue;
+                    double otherCx = _squadWindows[j].CenterX;
+                    if (Math.Abs(myCx - otherCx) < 92.0)
+                    {
+                        repulseDir += (myCx >= otherCx ? 1.0 : -1.0);
+                    }
+                }
+                sw.Tick(dt, now, liveState, _roamEnabled, _agRect, repulseDir);
             }
         }
 
@@ -1482,6 +1908,36 @@ namespace AntigravityChibiOverlay
                     bool rm = Convert.ToBoolean(pet["roamEnabled"]);
                     if (rm != _roamEnabled) { _roamEnabled = rm; changed = true; }
                 }
+                if (pet.ContainsKey("ramLimitMb") && pet["ramLimitMb"] != null)
+                {
+                    int rl = (int)Math.Round(Clamp(Convert.ToDouble(pet["ramLimitMb"], CultureInfo.InvariantCulture), 110.0, 260.0));
+                    if (rl != _ramBudgetMb) { _ramBudgetMb = rl; changed = true; }
+                }
+                if (pet.ContainsKey("squad") && pet["squad"] is ArrayList)
+                {
+                    var arr = (ArrayList)pet["squad"];
+                    var nextSquad = new List<string>();
+                    int maxExtras = MAX_SPAWNED_CHIBIS - 1;
+                    for (int si = 0; si < arr.Count && nextSquad.Count < maxExtras; si++)
+                    {
+                        string rawSid = arr[si] != null ? arr[si].ToString() : "";
+                        if (!string.IsNullOrWhiteSpace(rawSid)) nextSquad.Add(NormalizeBotId(rawSid));
+                    }
+                    bool squadDiff = nextSquad.Count != _squadBotIds.Count;
+                    if (!squadDiff)
+                    {
+                        for (int si = 0; si < nextSquad.Count; si++)
+                        {
+                            if (nextSquad[si] != _squadBotIds[si]) { squadDiff = true; break; }
+                        }
+                    }
+                    if (squadDiff)
+                    {
+                        _squadBotIds.Clear();
+                        _squadBotIds.AddRange(nextSquad);
+                        changed = true;
+                    }
+                }
                 if (!initial)
                 {
                     bool petEnabled = !pet.ContainsKey("enabled") || Convert.ToBoolean(pet["enabled"]);
@@ -1506,6 +1962,7 @@ namespace AntigravityChibiOverlay
                 return;
             }
             EnsureBotSpritesLoaded(_activeBot);
+            SyncSquadWindows();
             ApplyScale();
             _lastRenderedSpriteKey = "";
             _lastAccRenderKey = "";
@@ -1587,12 +2044,23 @@ namespace AntigravityChibiOverlay
                 {
                     _lastCustomBotsMs = cbMs;
                     ReloadCustomBotsCatalog();
+                    var staleCustomKeys = new List<string>();
+                    foreach (string pk in _botSpritePool.Keys)
+                    {
+                        if (pk.StartsWith("u-")) staleCustomKeys.Add(pk);
+                    }
+                    for (int si = 0; si < staleCustomKeys.Count; si++)
+                    {
+                        _botSpritePool.Remove(staleCustomKeys[si]);
+                        _botPoolDecodePx.Remove(staleCustomKeys[si]);
+                    }
                     if (_activeBot.StartsWith("u-"))
                     {
                         _loadedSpriteBot = "";
                         if (!_bots.ContainsKey(_activeBot)) _activeBot = "shin-croc";
                         EnsureBotSpritesLoaded(_activeBot);
                     }
+                    SyncSquadWindows();
                     _lastRenderedSpriteKey = "";
                     _lastAccRenderKey = "";
                     _lastRenderedBubbleKey = "";
@@ -2716,10 +3184,19 @@ namespace AntigravityChibiOverlay
             }
             else
             {
-                // Calm, subtle idle breathing (zero nervous bouncing)
-                _animTranslate.X = 0; _animTranslate.Y = Math.Sin(_phase * 0.7) * 1.2 - 0.6;
-                _animScale.ScaleX = 1.0; _animScale.ScaleY = 1.0 + Math.Sin(_phase * 0.7) * 0.008; _animRotate.Angle = 0;
+                // Live breathing + subtle jelly-squash (extra lively on custom user sprites so they always feel alive!)
+                bool isCustom = _activeBot.StartsWith("u-");
+                double ampY = isCustom ? 2.6 : 1.4;
+                double ampSy = isCustom ? 0.024 : 0.010;
+                double ampSx = isCustom ? 0.016 : 0.006;
+                double s = Math.Sin(_phase * (isCustom ? 1.3 : 0.8));
+                _animTranslate.X = 0; _animTranslate.Y = s * ampY - ampY * 0.5;
+                _animScale.ScaleX = 1.0 - s * ampSx; _animScale.ScaleY = 1.0 + s * ampSy;
+                _animRotate.Angle = isCustom ? Math.Sin(_phase * 0.65) * 1.6 : 0;
             }
+
+            TickSquadCompanions(dt, now, liveState);
+            TickMemoryGovernor(now);
 
             if (_auraStyle == "prism" && _auraRotate != null)
             {
@@ -3855,6 +4332,338 @@ namespace AntigravityChibiOverlay
         }
 
         private static double Clamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+    }
+
+    // Ultra-lightweight Flyweight Squad Companion Window (max 4 extras + 1 Leader = 5 Chibis max)
+    // Shares frozen BitmapImages from Leader's ChibiMemoryGovernor with zero extra timers, zero file watchers, and pixel-tight bounds.
+    internal sealed class SquadCompanionWindow : Window
+    {
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        private int _slotIndex;
+        private string _botId;
+        private double _scale;
+        private double _relRight;
+        private double _relBottom;
+        private double _phase;
+        private double _walkElapsedMs;
+        private int _walkDir = -1;
+        private bool _dragging = false;
+        private bool _dragMoved = false;
+        private bool _menuOpen = false;
+        private Point _dragStartScreen;
+        private double _dragStartLeft;
+        private double _dragStartTop;
+        private string _clickPose = null;
+        private DateTime _clickUntil = DateTime.MinValue;
+        private string _lastFrameKey = "";
+
+        private readonly Func<string, string, BitmapImage> _frameProvider;
+        private readonly Action<int> _onRemoveSelf;
+        private readonly Action _onClearSquad;
+        private readonly Func<Rect> _getHostRect;
+
+        private Image _img;
+        private ScaleTransform _flipScale;
+        private ScaleTransform _animScale;
+        private RotateTransform _animRotate;
+        private TranslateTransform _animTranslate;
+
+        public IntPtr Hwnd { get; private set; }
+        public bool IsInteracting { get { return _dragging || _menuOpen; } }
+        public double CenterX { get { return Left + (Width > 10 ? Width : 132.0) * 0.5; } }
+
+        public SquadCompanionWindow(
+            int slotIndex,
+            string botId,
+            double scale,
+            double startRelRight,
+            double startRelBottom,
+            Func<string, string, BitmapImage> frameProvider,
+            Action<int> onRemoveSelf,
+            Action onClearSquad,
+            Func<Rect> getHostRect)
+        {
+            _slotIndex = slotIndex;
+            _botId = botId;
+            _scale = scale;
+            _relRight = startRelRight;
+            _relBottom = startRelBottom;
+            _phase = (slotIndex + 1) * 1.73;
+            _walkDir = (slotIndex % 2 == 0) ? -1 : 1;
+            _frameProvider = frameProvider;
+            _onRemoveSelf = onRemoveSelf;
+            _onClearSquad = onClearSquad;
+            _getHostRect = getHostRect;
+
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            Topmost = true;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            ResizeMode = ResizeMode.NoResize;
+            Left = -10000;
+            Top = -10000;
+            Opacity = 0.0;
+            Visibility = Visibility.Hidden;
+
+            BuildUi();
+            ApplyScale();
+
+            SourceInitialized += (s, e) =>
+            {
+                var helper = new WindowInteropHelper(this);
+                Hwnd = helper.Handle;
+                if (Hwnd != IntPtr.Zero)
+                {
+                    int ex = GetWindowLong(Hwnd, GWL_EXSTYLE);
+                    SetWindowLong(Hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+                }
+            };
+        }
+
+        private void BuildUi()
+        {
+            _flipScale = new ScaleTransform(1.0, 1.0);
+            _animScale = new ScaleTransform(1.0, 1.0);
+            _animRotate = new RotateTransform(0.0);
+            _animTranslate = new TranslateTransform(0.0, 0.0);
+
+            var tg = new TransformGroup();
+            tg.Children.Add(_flipScale);
+            tg.Children.Add(_animScale);
+            tg.Children.Add(_animRotate);
+            tg.Children.Add(_animTranslate);
+
+            _img = new Image
+            {
+                Stretch = Stretch.Uniform,
+                RenderTransformOrigin = new Point(0.5, 0.9),
+                RenderTransform = tg,
+                Cursor = Cursors.Hand
+            };
+            RenderOptions.SetBitmapScalingMode(_img, BitmapScalingMode.HighQuality);
+
+            var host = new Grid { Background = Brushes.Transparent };
+            host.Children.Add(_img);
+
+            var cm = new ContextMenu();
+            cm.Opened += (s, e) => { _menuOpen = true; };
+            cm.Closed += (s, e) => { _menuOpen = false; };
+            var miHide = new MenuItem { Header = "Cho Chibi này nghỉ (Bớt khỏi đội hình)" };
+            miHide.Click += (s, e) => { if (_onRemoveSelf != null) _onRemoveSelf(_slotIndex); };
+            var miOne = new MenuItem { Header = "Thu gọn chỉ giữ 1 Chibi chính" };
+            miOne.Click += (s, e) => { if (_onClearSquad != null) _onClearSquad(); };
+            cm.Items.Add(miHide);
+            cm.Items.Add(miOne);
+            host.ContextMenu = cm;
+
+            host.MouseLeftButtonDown += (s, e) =>
+            {
+                _dragging = true;
+                _dragMoved = false;
+                _dragStartScreen = PointToScreen(e.GetPosition(this));
+                _dragStartLeft = Left;
+                _dragStartTop = Top;
+                host.CaptureMouse();
+            };
+            host.MouseMove += (s, e) =>
+            {
+                if (!_dragging) return;
+                Point cur = PointToScreen(e.GetPosition(this));
+                double dx = cur.X - _dragStartScreen.X;
+                double dy = cur.Y - _dragStartScreen.Y;
+                if (Math.Abs(dx) > 4 || Math.Abs(dy) > 4) _dragMoved = true;
+                Rect ag = _getHostRect != null ? _getHostRect() : Rect.Empty;
+                if (!ag.IsEmpty)
+                {
+                    double minL = ag.Left + 6;
+                    double maxL = Math.Max(minL, ag.Right - Width - 6);
+                    double minT = ag.Top + 36;
+                    double maxT = Math.Max(minT, ag.Bottom - Height - 6);
+                    Left = ClampVal(_dragStartLeft + dx, minL, maxL);
+                    Top = ClampVal(_dragStartTop + dy, minT, maxT);
+                    _relRight = Math.Max(6, ag.Right - Width - Left);
+                    _relBottom = Math.Max(6, ag.Bottom - Height - Top);
+                }
+            };
+            host.MouseLeftButtonUp += (s, e) =>
+            {
+                if (!_dragging) return;
+                _dragging = false;
+                host.ReleaseMouseCapture();
+                if (!_dragMoved)
+                {
+                    _clickPose = (_clickPose == "happy") ? "shy" : "happy";
+                    _clickUntil = DateTime.UtcNow.AddSeconds(2.2);
+                    _lastFrameKey = "";
+                }
+            };
+
+            Content = host;
+        }
+
+        public void ClearSource()
+        {
+            if (_img != null) _img.Source = null;
+            _lastFrameKey = "";
+        }
+
+        public void InvalidateFrameCache()
+        {
+            _lastFrameKey = "";
+        }
+
+        public void UpdateConfig(int slotIndex, string botId, double scale)
+        {
+            _slotIndex = slotIndex;
+            if (_botId != botId)
+            {
+                _botId = botId;
+                _lastFrameKey = "";
+            }
+            if (Math.Abs(_scale - scale) > 0.009)
+            {
+                _scale = scale;
+                ApplyScale();
+            }
+        }
+
+        private void ApplyScale()
+        {
+            double px = Math.Round(132.0 * ClampVal(_scale, 0.6, 1.5));
+            Width = px;
+            Height = px;
+            if (_img != null)
+            {
+                _img.Width = px;
+                _img.Height = px;
+            }
+        }
+
+        public void SetHostVisibility(bool show, bool assertShow)
+        {
+            if (!show)
+            {
+                if (Visibility != Visibility.Hidden)
+                {
+                    Opacity = 0.0;
+                    Visibility = Visibility.Hidden;
+                }
+                return;
+            }
+            if (Visibility != Visibility.Visible) Visibility = Visibility.Visible;
+            if (Opacity < 0.99) Opacity = 1.0;
+            if (Hwnd != IntPtr.Zero)
+            {
+                try
+                {
+                    uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | (assertShow ? SWP_SHOWWINDOW : 0u);
+                    SetWindowPos(Hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                }
+                catch { }
+            }
+        }
+
+        public void PositionInHost(Rect agRect)
+        {
+            if (agRect.IsEmpty || _dragging) return;
+            double minL = agRect.Left + 8;
+            double maxL = Math.Max(minL, agRect.Right - Width - 8);
+            double minT = agRect.Top + 36;
+            double maxT = Math.Max(minT, agRect.Bottom - Height - 8);
+            double l = ClampVal(agRect.Right - Width - _relRight, minL, maxL);
+            double t = ClampVal(agRect.Bottom - Height - _relBottom, minT, maxT);
+            if (Math.Abs(Left - l) > 0.5) Left = l;
+            if (Math.Abs(Top - t) > 0.5) Top = t;
+        }
+
+        public void Tick(double dt, DateTime now, string liveState, bool roamEnabled, Rect agRect, double repulseDir)
+        {
+            _phase += dt * (2.9 + (_slotIndex % 3) * 0.25);
+            if (_clickPose != null && now >= _clickUntil) _clickPose = null;
+
+            bool roaming = false;
+            if (!_dragging && !_menuOpen && roamEnabled && (liveState == "working" || Math.Abs(repulseDir) > 0.1))
+            {
+                roaming = true;
+                _walkElapsedMs += dt * 1000.0;
+                double speed = (liveState == "working") ? (54.0 + (_slotIndex % 3) * 9.0) : 68.0;
+                if (Math.Abs(repulseDir) > 0.1) _walkDir = repulseDir > 0 ? 1 : -1;
+                double maxRelR = Math.Max(10.0, agRect.Width - Width - 10.0);
+                _relRight -= _walkDir * speed * dt;
+                if (_relRight <= 10.0) { _relRight = 10.0; _walkDir = -1; }
+                else if (_relRight >= maxRelR) { _relRight = maxRelR; _walkDir = 1; }
+                _flipScale.ScaleX = _walkDir;
+            }
+
+            PositionInHost(agRect);
+
+            string pose = "idle";
+            if (!string.IsNullOrEmpty(_clickPose)) pose = _clickPose;
+            else if (roaming) pose = (((int)(_walkElapsedMs / 240.0) % 2) == 0) ? "walk1" : "walk2";
+            else if (liveState == "working" || liveState == "thinking" || liveState == "happy" || liveState == "alert" || liveState == "sleep") pose = liveState;
+
+            string fKey = _botId + ":" + pose;
+            if (fKey != _lastFrameKey && _frameProvider != null)
+            {
+                BitmapImage bmp = _frameProvider(_botId, pose);
+                if (bmp != null)
+                {
+                    _img.Source = bmp;
+                    _lastFrameKey = fKey;
+                }
+            }
+
+            if (_dragging)
+            {
+                _animTranslate.Y = -4; _animScale.ScaleX = 1.05; _animScale.ScaleY = 1.05; _animRotate.Angle = -3.5;
+            }
+            else if (pose == "walk1" || pose == "walk2")
+            {
+                _animTranslate.Y = -Math.Abs(Math.Sin(_phase * 4.2)) * 6.0;
+                _animScale.ScaleX = 1.0 + Math.Cos(_phase * 4.2) * 0.02;
+                _animScale.ScaleY = 1.0 + Math.Abs(Math.Sin(_phase * 4.2)) * 0.03;
+                _animRotate.Angle = _walkDir * Math.Sin(_phase * 4.2) * 2.6;
+            }
+            else if (pose == "happy")
+            {
+                _animTranslate.Y = -Math.Abs(Math.Sin(_phase * 3.2)) * 9.5;
+                _animScale.ScaleX = 1.03; _animScale.ScaleY = 1.0 + Math.Abs(Math.Sin(_phase * 3.2)) * 0.04;
+                _animRotate.Angle = Math.Sin(_phase * 3.2) * 3.2;
+            }
+            else if (pose == "alert")
+            {
+                _animTranslate.X = Math.Sin(_phase * 6.5) * 2.8; _animTranslate.Y = 0;
+                _animScale.ScaleX = 1.0; _animScale.ScaleY = 1.0; _animRotate.Angle = Math.Sin(_phase * 6.5) * 2.0;
+            }
+            else
+            {
+                double s = Math.Sin(_phase * 1.15);
+                _animTranslate.X = 0; _animTranslate.Y = s * 2.2 - 1.1;
+                _animScale.ScaleX = 1.0 - s * 0.015; _animScale.ScaleY = 1.0 + s * 0.020;
+                _animRotate.Angle = Math.Sin(_phase * 0.6) * 1.3;
+            }
+        }
+
+        private static double ClampVal(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
     }
 
     public static class Program

@@ -859,10 +859,24 @@ async function testChibiAtelier() {
     fxStyle: 'sakura',
     bubbleTheme: 'cyber-frost',
     auraStyle: 'prism',
+    squad: ['shin-croc', 'anime-yuki', 'anime-ren', 'shin-dino', 'shin-shiro', 'shin-pajama'],
+    ramLimitMb: 999,
     customName: 'Zero-Day',
     customCatchphrase: 'Giữ chặt từng đồng quota!'
   });
   assert.strictEqual(san.skin, 'u-meo-dev');
+  assert.strictEqual(san.squad.length, 4, 'Squad extra companions must be hard-capped to 4 (max 5 Chibis total)');
+  assert.strictEqual(san.ramLimitMb, 260, 'ramLimitMb must clamp to safe upper bound 260 MB');
+  assert.strictEqual(core.sanitizePet({ ramLimitMb: 20 }).ramLimitMb, 110, 'ramLimitMb must clamp to lower bound 110 MB');
+
+  const exprMod = await import(pathToFileURL(path.join(ROOT, 'ui', 'chibi-expression-engine.js')).href);
+  assert.strictEqual(exprMod.EXPRESSION_MODES.length, 3, 'Expected 3 expression modes');
+  assert.strictEqual(exprMod.RIG_PRESETS.length, 3, 'Expected 3 character rig presets');
+  assert.strictEqual(typeof exprMod.synthesizeExpressiveChibiPose, 'function');
+
+  const ovCs = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
+  assert.ok(ovCs.includes('#32770') && ovCs.includes('CabinetWClass') && ovCs.includes('IsSystemOrFileDialogWindow'), 'Overlay must reject File Explorer / #32770 dialogs');
+  assert.ok(ovCs.includes('MAX_SPAWNED_CHIBIS = 5') && ovCs.includes('TickMemoryGovernor') && ovCs.includes('SquadCompanionWindow'), 'Overlay must include 5-Chibi Squad & RAM Governor');
   assert.strictEqual(san.accessory, 'bit-drone');
   assert.strictEqual(san.accOffsetX, -0.12);
   assert.strictEqual(san.accOffsetY, 0.08);

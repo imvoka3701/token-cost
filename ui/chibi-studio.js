@@ -5,6 +5,14 @@
 // - 1-click horizontal sprite-strip slicer + synthesized motion frames for 1-to-4 image uploads
 
 import { PET_STATES } from './pet-sprites.js';
+import {
+  EXPRESSION_MODES,
+  RIG_PRESETS,
+  detectCharacterRig,
+  synthesizeExpressiveChibiPose
+} from './chibi-expression-engine.js';
+
+export { EXPRESSION_MODES, RIG_PRESETS, detectCharacterRig };
 
 const FRAME_SIZE = 320;
 const SHEET_CELL = 224;
@@ -368,186 +376,14 @@ export function buildAi12PosePrompt(characterName = 'my character', lang = 'vi')
   ].join('\n');
 }
 
-function drawFourPointSparkle(ctx, x, y, r, fillCol, strokeCol) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.beginPath();
-  ctx.moveTo(0, -r);
-  ctx.quadraticCurveTo(0, 0, r, 0);
-  ctx.quadraticCurveTo(0, 0, 0, r);
-  ctx.quadraticCurveTo(0, 0, -r, 0);
-  ctx.quadraticCurveTo(0, 0, 0, -r);
-  ctx.closePath();
-  ctx.fillStyle = fillCol;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = strokeCol;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawMangaActingOverlay(ctx, pose) {
-  const ink = '#1F1229';
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  if (pose === 'typing') {
-    // Floating translucent holographic mini-keyboard at hand height + typing sparks
-    ctx.save();
-    ctx.translate(160, 250);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
-    ctx.strokeStyle = '#38BDF8';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.roundRect(-52, -12, 104, 24, 8);
-    ctx.fill();
-    ctx.stroke();
-    const keyCols = ['#38BDF8', '#F472B6', '#38BDF8', '#A855F7', '#38BDF8'];
-    for (let i = 0; i < 5; i++) {
-      ctx.fillStyle = keyCols[i];
-      ctx.beginPath();
-      ctx.roundRect(-44 + i * 18, -6, 14, 5, 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#E0F2FE';
-    ctx.beginPath();
-    ctx.roundRect(-34, 3, 68, 4.5, 2);
-    ctx.fill();
-    ctx.strokeStyle = '#38BDF8';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-36, -18); ctx.lineTo(-44, -26);
-    ctx.moveTo(36, -18); ctx.lineTo(44, -26);
-    ctx.moveTo(0, -20); ctx.lineTo(0, -29);
-    ctx.stroke();
-    ctx.restore();
-  } else if (pose === 'thinking') {
-    // Classic hand-inked manga question mark + floating dots
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.arc(234, 96, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(244, 84, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(246, 54);
-    ctx.bezierCurveTo(246, 39, 268, 39, 268, 53);
-    ctx.bezierCurveTo(268, 62, 256, 63, 256, 70);
-    ctx.strokeStyle = ink; ctx.lineWidth = 8.5; ctx.stroke();
-    ctx.strokeStyle = '#FBBF24'; ctx.lineWidth = 4.6; ctx.stroke();
-    ctx.fillStyle = '#FBBF24'; ctx.strokeStyle = ink; ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.arc(256, 79, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else if (pose === 'alert') {
-    // Bold crimson anime exclamation + panic sweatdrop
-    ctx.save();
-    ctx.translate(254, 58);
-    ctx.rotate(0.16);
-    ctx.fillStyle = '#F43F5E';
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.roundRect(-6, -24, 12, 30, 6); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 16, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = '#38BDF8';
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(226, 98);
-    ctx.bezierCurveTo(234, 110, 236, 120, 226, 124);
-    ctx.bezierCurveTo(216, 120, 218, 110, 226, 98);
-    ctx.closePath();
-    ctx.fill(); ctx.stroke();
-  } else if (pose === 'happy') {
-    drawFourPointSparkle(ctx, 56, 70, 16, '#FDE047', ink);
-    drawFourPointSparkle(ctx, 262, 58, 13, '#F472B6', ink);
-    // Cute double anime music note
-    ctx.strokeStyle = ink; ctx.lineWidth = 3.4;
-    ctx.beginPath();
-    ctx.moveTo(248, 108); ctx.lineTo(248, 84); ctx.lineTo(266, 80); ctx.lineTo(266, 102);
-    ctx.stroke();
-    ctx.fillStyle = '#38BDF8'; ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.ellipse(243, 109, 6, 4.5, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(261, 103, 6, 4.5, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else if (pose === 'sleep') {
-    ctx.font = '900 20px "Comic Sans MS", "Trebuchet MS", sans-serif';
-    ctx.lineWidth = 4.5;
-    ctx.strokeStyle = ink;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeText('z', 216, 94); ctx.fillText('z', 216, 94);
-    ctx.font = '900 25px "Comic Sans MS", "Trebuchet MS", sans-serif';
-    ctx.strokeText('Z', 234, 74); ctx.fillText('Z', 234, 74);
-    ctx.font = '900 31px "Comic Sans MS", "Trebuchet MS", sans-serif';
-    ctx.strokeText('Z', 254, 52); ctx.fillText('Z', 254, 52);
-  } else if (pose === 'working') {
-    ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 4.5;
-    ctx.beginPath(); ctx.moveTo(52, 118); ctx.lineTo(74, 108); ctx.lineTo(64, 128); ctx.lineTo(84, 122); ctx.stroke();
-    ctx.strokeStyle = '#FBBF24';
-    ctx.beginPath(); ctx.moveTo(268, 110); ctx.lineTo(248, 100); ctx.lineTo(256, 120); ctx.lineTo(238, 114); ctx.stroke();
-  } else if (pose === 'peek') {
-    drawFourPointSparkle(ctx, 252, 74, 15, '#FDE047', ink);
-  } else if (pose === 'butt') {
-    drawFourPointSparkle(ctx, 64, 88, 13, '#F472B6', ink);
-    drawFourPointSparkle(ctx, 256, 86, 13, '#38BDF8', ink);
-  } else if (pose === 'shy') {
-    ctx.fillStyle = '#FB7185'; ctx.strokeStyle = ink; ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(250, 96);
-    ctx.bezierCurveTo(250, 86, 264, 86, 264, 96);
-    ctx.bezierCurveTo(264, 106, 250, 115, 250, 115);
-    ctx.bezierCurveTo(250, 115, 236, 106, 236, 96);
-    ctx.bezierCurveTo(236, 86, 250, 86, 250, 96);
-    ctx.closePath();
-    ctx.fill(); ctx.stroke();
-  } else if (pose === 'walk1') {
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.beginPath(); ctx.arc(214, 298, 7, 0, Math.PI * 2); ctx.arc(227, 293, 4.5, 0, Math.PI * 2); ctx.fill();
-  } else if (pose === 'walk2') {
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.beginPath(); ctx.arc(106, 298, 7, 0, Math.PI * 2); ctx.arc(93, 293, 4.5, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.restore();
-}
-
-export function renderSynthesizedVariant(baseCanvas, pose) {
-  const c = document.createElement('canvas');
-  c.width = FRAME_SIZE;
-  c.height = FRAME_SIZE;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-
-  let deg = 0;
-  let dy = 0;
-  let sx = 1;
-  let sy = 1;
-  if (pose === 'walk1') { deg = -4.2; dy = -7; sy = 1.02; }
-  else if (pose === 'walk2') { deg = 4.2; dy = -4; sx = 1.015; sy = 0.99; }
-  else if (pose === 'typing') { deg = 2.4; dy = 2; sx = 1.01; sy = 0.985; }
-  else if (pose === 'peek') { deg = 5.5; dy = -2; }
-  else if (pose === 'thinking') { deg = -4.8; dy = 0; }
-  else if (pose === 'working') { deg = -3.2; dy = -5; sx = 1.02; sy = 1.01; }
-  else if (pose === 'happy') { deg = -3.2; dy = -14; sx = 1.03; sy = 1.03; }
-  else if (pose === 'alert') { deg = 1.8; dy = -9; sx = 0.97; sy = 1.04; }
-  else if (pose === 'sleep') { deg = -5.5; dy = 6; sy = 0.94; sx = 1.04; }
-  else if (pose === 'butt') { deg = 5.2; dy = -6; sx = 1.03; sy = 0.98; }
-  else if (pose === 'shy') { deg = -4.2; dy = 2; sx = 0.98; sy = 0.98; }
-
-  ctx.save();
-  ctx.translate(FRAME_SIZE * 0.5, BASELINE_Y + dy);
-  if (deg !== 0) ctx.rotate((deg * Math.PI) / 180);
-  ctx.scale(sx, sy);
-  if (pose === 'sleep') {
-    ctx.filter = 'brightness(0.88) saturate(0.84)';
-  }
-  ctx.drawImage(baseCanvas, -FRAME_SIZE * 0.5, -BASELINE_Y);
-  ctx.restore();
-
-  drawMangaActingOverlay(ctx, pose);
-
+export function renderSynthesizedVariant(baseCanvas, pose, opts = {}) {
+  const res = synthesizeExpressiveChibiPose(baseCanvas, pose, opts);
+  const ctx = res.canvas.getContext('2d', { willReadFrequently: true });
   return {
-    canvas: c,
-    frameDataUrl: c.toDataURL('image/png'),
-    socket: measureCrownSocket(ctx, FRAME_SIZE)
+    canvas: res.canvas,
+    frameDataUrl: res.frameDataUrl,
+    socket: measureCrownSocket(ctx, FRAME_SIZE),
+    rig: res.rig
   };
 }
 
@@ -582,8 +418,12 @@ export async function buildCompositeChibiBundle({
   subtitle,
   accent,
   catchphrase,
-  slots
+  slots,
+  expressionMode = 'anime-express',
+  rigPreset = 'auto',
+  faceOffsetY = 0
 }) {
+  const exprOpts = { expressionMode, rigPreset, faceOffsetY };
   const hydrated = {};
   for (const st of PET_STATES) {
     if (slots[st]) {
@@ -620,10 +460,15 @@ export async function buildCompositeChibiBundle({
   sctx.imageSmoothingEnabled = true;
   sctx.imageSmoothingQuality = 'high';
 
+  const onlyIdleUploaded = Object.keys(hydrated).length === 1 && Boolean(hydrated.idle);
+
   for (let i = 0; i < PET_STATES.length; i++) {
     const pose = PET_STATES[i];
     if (hydrated[pose]) {
-      resolved[pose] = hydrated[pose];
+      // If user chose full Dynamic Anime Face Rebuild on a 1-image character, rebuild Idle face too so it matches all 12 poses seamlessly!
+      resolved[pose] = (pose === 'idle' && onlyIdleUploaded && expressionMode === 'anime-face-rebuild')
+        ? renderSynthesizedVariant(hydrated.idle.canvas, 'idle', exprOpts)
+        : hydrated[pose];
     } else {
       const chain = fallbackOrder[pose] || ['idle'];
       let pickedKey = 'idle';
@@ -635,7 +480,7 @@ export async function buildCompositeChibiBundle({
       }
       const base = hydrated[pickedKey] || hydrated.idle;
       resolved[pose] = pickedKey === 'idle' && pose !== 'idle'
-        ? renderSynthesizedVariant(base.canvas, pose)
+        ? renderSynthesizedVariant(base.canvas, pose, exprOpts)
         : base;
     }
     frames[pose] = resolved[pose].frameDataUrl;

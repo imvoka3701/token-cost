@@ -481,6 +481,30 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
   const projectId = liveDoc?.activeProject?.id || null;
   const projectName = liveDoc?.activeProject?.name || null;
 
+  let overlayHealth = null;
+  try {
+    const aliveFp = geminiHome
+      ? path.join(getPluginDataDir(geminiHome), 'overlay-alive.json')
+      : resolveDataFile('overlay-alive.json');
+    const ad = readJsonSafe(aliveFp, { retries: 1 }).data;
+    if (ad && typeof ad === 'object') {
+      const pid = Number(ad.pid) || 0;
+      const alive = pid > 0 && isPidAlive(pid);
+      overlayHealth = {
+        running: alive,
+        pid,
+        rev: Number(ad.rev) || 0,
+        ramMb: Number(ad.ramMb) || 0,
+        budgetMb: Number(ad.budgetMb) || 180,
+        activeCount: Math.max(1, Math.min(5, Number(ad.activeCount) || 1)),
+        maxCount: 5,
+        cachedBots: Number(ad.cachedBots) || 1,
+        decodePx: Number(ad.decodePx) || 224,
+        guarded: Boolean(ad.guarded)
+      };
+    }
+  } catch {}
+
   return {
     state,
     ageSeconds,
@@ -529,7 +553,8 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
     transcriptMtime,
     liveAt,
     currentContextTokens: currentContextTokens || Number(sessObj.peakContextTokens || 0) || null,
-    promptPeek
+    promptPeek,
+    overlayHealth
   };
 }
 
@@ -564,7 +589,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 252;
+const OVERLAY_REV = 254;
 
 function isPidAlive(pid) {
   const n = Number(pid);
