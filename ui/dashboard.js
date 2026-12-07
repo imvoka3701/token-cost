@@ -1,6 +1,6 @@
 // iOS 26 Liquid Glass Token Cost Dashboard
 // Shared by Antigravity MCP App + Antigravity IDE Webview
-import { createPetCompanion } from './pet-widget.js';
+import { createPetCompanion, buildMangaBubbleSvg } from './pet-widget.js';
 import { PET_STATES, PET_SHEETS } from './pet-sprites.js';
 import { PET_ROSTER, PET_ROSTER_MAP, DEFAULT_PET_ID } from './pet-roster.js';
 import {
@@ -516,7 +516,7 @@ export function mountDashboard(root, bridge) {
       accOffsetY: 0,
       accScale: 1.0,
       fxStyle: 'bolts',
-      bubbleTheme: 'cyber-frost',
+      bubbleTheme: 'manga-classic',
       auraStyle: 'soft',
       customName: '',
       customCatchphrase: '',
@@ -3157,7 +3157,14 @@ export function mountDashboard(root, bridge) {
       pvAccHtml = `<img class="atelier-preview-acc ${(accSpec.floatAmp || 0) > 0 ? 'floating' : ''} ${accSpec.behind ? 'behind' : ''}" id="stage-preview-acc" src="${accUrl}" alt="" style="width:${accPx}px;height:${accPx}px;left:${cxPx}px;top:${cyPx}px;--acc-tilt:${tilt}deg;"/>`;
     }
 
-    const bTheme = PET_BUBBLE_THEME_MAP[pet.bubbleTheme] || PET_BUBBLE_THEME_MAP['cyber-frost'] || PET_BUBBLE_THEME_MAP['manga-classic'];
+    const bTheme = PET_BUBBLE_THEME_MAP[pet.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
+    const pvBubStyle = (pvPose === 'thinking' || pvPose === 'sleep')
+      ? 'thought'
+      : pvPose === 'alert'
+        ? 'jagged'
+        : (pvPose === 'happy' || pvPose === 'shy')
+          ? 'burst'
+          : 'oval';
     const rem5 = state.quota?.window5h?.remainingPct != null ? Math.round(state.quota.window5h.remainingPct) : 88;
     const rawUsd = Number(state.todayTotals?.totalCostUsd || 0);
     const todaySpendStr = state.currency === 'VND'
@@ -3170,7 +3177,7 @@ export function mountDashboard(root, bridge) {
       : `$${rawUsd.toFixed(2)}`;
     const pvBubbleMsg = pvCatchphrase
       ? `${pvCatchphrase} · ${isVi ? `Quota 5h còn ${rem5}%` : `5h quota ${rem5}% left`}`
-      : (isVi ? `Phiên trực tuyến · Quota 5h còn ${rem5}%, theo sát từng bước tool.` : `Live telemetry · 5h quota ${rem5}% left.`);
+      : (isVi ? `Hôm nay ${todaySpendStr} · Quota 5h còn ${rem5}% nha!` : `Today ${todaySpendStr} · 5h quota ${rem5}% left!`);
 
     const fxIconMap = {
       hearts: ICONS.fxHearts,
@@ -3234,7 +3241,7 @@ export function mountDashboard(root, bridge) {
               ` : ''}
               <label class="check-inline">
                 <input class="ios-switch" type="checkbox" id="set-pet-bubble" ${pet.showBubble ? 'checked' : ''}/>
-                ${isVi ? 'HUD thoại' : 'HUD Callout'}
+                ${isVi ? 'Bóng thoại' : 'Comic Bubble'}
               </label>
               <label class="check-inline">
                 <input class="ios-switch" type="checkbox" id="set-pet-roam" ${pet.roamEnabled !== false ? 'checked' : ''}/>
@@ -3260,14 +3267,9 @@ export function mountDashboard(root, bridge) {
                   </div>
                 </div>
 
-                <div class="atelier-preview-bubble" id="stage-preview-bubble" style="background:${esc(bTheme.fill)};border-color:${esc(bTheme.stroke)};color:${esc(bTheme.text)};--bub-fill:${esc(bTheme.fill)};--bub-stroke:${esc(bTheme.stroke)};--bub-gap:${pvBubGapPx}px;">
-                  <div class="atelier-preview-pill" style="background:${esc(bTheme.pillBg)};color:${esc(bTheme.pillFg)};">
-                    <span style="width:6px;height:6px;border-radius:999px;background:${esc(pvAccent)};display:inline-block;flex-shrink:0;"></span>
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(pvCharName)}</span>
-                    <span class="atelier-preview-cost" style="background:${esc(bTheme.chipBg)};color:${esc(bTheme.chipFg)};">${esc(todaySpendStr)}</span>
-                  </div>
-                  <div>${esc(pvBubbleMsg)}</div>
-                  <span class="atelier-preview-tail"></span>
+                <div class="atelier-preview-bubble" id="stage-preview-bubble" data-bubble-style="${esc(pvBubStyle)}" style="--bub-gap:${Math.max(18, pvBubGapPx)}px;">
+                  <div class="atelier-preview-bubble-bg" id="stage-preview-bubble-bg">${buildMangaBubbleSvg(pvBubStyle, 218, 60, bTheme)}</div>
+                  <div class="atelier-preview-msg" style="color:${esc(bTheme.text)};">${esc(pvBubbleMsg)}</div>
                 </div>
 
                 <div class="atelier-preview-figure" id="stage-preview-figure" data-pose="${esc(pvPose)}" title="${isVi ? 'Bấm vào nhân vật để thử hiệu ứng tương tác' : 'Click character to test FX'}">
@@ -3299,7 +3301,7 @@ export function mountDashboard(root, bridge) {
                     ${isVi ? 'Module hộ vệ (8)' : 'Sidekick Gear (8)'}
                   </button>
                   <button type="button" class="seg-btn ${subTab === 'style' ? 'active' : ''}" data-atelier-tab="style">
-                    ${isVi ? 'Giao diện HUD' : 'HUD & FX'}
+                    ${isVi ? 'Bóng thoại & FX' : 'Comic Bubble & FX'}
                   </button>
                   <button type="button" class="seg-btn ${subTab === 'creator' ? 'active' : ''}" data-atelier-tab="creator">
                     ${ICONS.plus} ${isVi ? (state.creator.editId ? 'Đang chỉnh sửa' : 'Tạo Chibi mới') : (state.creator.editId ? 'Editing' : 'Avatar Lab')}
@@ -3407,10 +3409,10 @@ export function mountDashboard(root, bridge) {
               ${subTab === 'style' ? `
                 <div class="atelier-style-stack">
                   <div class="atelier-style-block">
-                    <span class="atelier-field-lbl">${isVi ? 'Chủ đề bảng HUD thoại' : 'Telemetry HUD callout theme'}</span>
+                    <span class="atelier-field-lbl">${isVi ? 'Giấy & nét mực bóng thoại truyện tranh' : 'Manga speech bubble paper & ink'}</span>
                     <div class="atelier-chip-row">
                       ${PET_BUBBLE_THEMES.map((th) => `
-                        <button type="button" class="atelier-swatch-pill ${(pet.bubbleTheme || 'cyber-frost') === th.id ? 'active' : ''}" data-pet-btheme="${esc(th.id)}">
+                        <button type="button" class="atelier-swatch-pill ${(pet.bubbleTheme || 'manga-classic') === th.id ? 'active' : ''}" data-pet-btheme="${esc(th.id)}">
                           <span class="atelier-swatch-dot" style="background:${th.preview};"></span>
                           <span>${esc(isVi ? th.nameVi : th.nameEn)}</span>
                         </button>
@@ -4538,6 +4540,15 @@ export function mountDashboard(root, bridge) {
       if (auraEl) auraEl.style.setProperty('--pet-accent', eyeHex);
       syncStageAccessoryLayout();
     };
+    const syncStageMangaBubbleSvg = () => {
+      const bubEl = root.querySelector('#stage-preview-bubble');
+      const bgEl = root.querySelector('#stage-preview-bubble-bg');
+      if (!bubEl || !bgEl) return;
+      const st = bubEl.getAttribute('data-bubble-style') || 'oval';
+      const th = PET_BUBBLE_THEME_MAP[state.pet?.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
+      bgEl.innerHTML = buildMangaBubbleSvg(st, bubEl.offsetWidth || 218, bubEl.offsetHeight || 60, th);
+    };
+    syncStageMangaBubbleSvg();
     paintLiveModularPreview();
 
     root.querySelectorAll('[data-stage-bg-btn]').forEach((btn) => {
@@ -4974,7 +4985,16 @@ export function mountDashboard(root, bridge) {
       el.addEventListener('input', () => {
         state.creator.modular[field] = el.value.toUpperCase();
         if (field === 'eyeColor') state.creator.accent = state.creator.modular.eyeColor;
-        paintLiveModularPreview();
+        const syncStageMangaBubbleSvg = () => {
+      const bubEl = root.querySelector('#stage-preview-bubble');
+      const bgEl = root.querySelector('#stage-preview-bubble-bg');
+      if (!bubEl || !bgEl) return;
+      const st = bubEl.getAttribute('data-bubble-style') || 'oval';
+      const th = PET_BUBBLE_THEME_MAP[state.pet?.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
+      bgEl.innerHTML = buildMangaBubbleSvg(st, bubEl.offsetWidth || 218, bubEl.offsetHeight || 60, th);
+    };
+    syncStageMangaBubbleSvg();
+    paintLiveModularPreview();
       });
     };
     wireModColor('#mod-col-suit', 'suitColor');

@@ -286,7 +286,7 @@ const DEFAULT_PET = {
   accOffsetY: 0,
   accScale: 1.0,
   fxStyle: 'bolts',
-  bubbleTheme: 'cyber-frost',
+  bubbleTheme: 'manga-classic',
   auraStyle: 'soft',
   customName: '',
   customCatchphrase: '',
@@ -419,7 +419,7 @@ function sanitizePet(raw, prev) {
   base.accOffsetY = Math.max(-0.4, Math.min(0.4, Math.round((Number(base.accOffsetY) || 0) * 1000) / 1000));
   base.accScale = Math.max(0.6, Math.min(1.5, Math.round((Number(base.accScale) || 1) * 100) / 100));
   if (!VALID_PET_FX_STYLES.includes(base.fxStyle)) base.fxStyle = 'bolts';
-  if (!VALID_PET_BUBBLE_THEMES.includes(base.bubbleTheme)) base.bubbleTheme = 'cyber-frost';
+  if (!VALID_PET_BUBBLE_THEMES.includes(base.bubbleTheme)) base.bubbleTheme = 'manga-classic';
   if (!VALID_PET_AURA_STYLES.includes(base.auraStyle)) base.auraStyle = 'soft';
   base.customName = sanitizeCleanText(base.customName, 24);
   base.customCatchphrase = sanitizeCleanText(base.customCatchphrase, 80);

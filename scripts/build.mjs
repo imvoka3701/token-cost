@@ -164,7 +164,9 @@ function buildSingleFileHtml(entryFile, outHtmlPath) {
     minify: true
   });
   const jsCode = res.outputFiles[0].text.replace(/<\/script>/gi, '<\\/script>');
-  const cssCode = fs.readFileSync(path.join(UI_SRC, 'styles.css'), 'utf8');
+  const comicCssPath = path.join(UI_SRC, 'comic-font.css');
+  const comicCss = fs.existsSync(comicCssPath) ? fs.readFileSync(comicCssPath, 'utf8') + '\n' : '';
+  const cssCode = comicCss + fs.readFileSync(path.join(UI_SRC, 'styles.css'), 'utf8');
   const tpl = fs.readFileSync(path.join(UI_SRC, 'template.html'), 'utf8');
   const html = tpl
     .replace('/*__INLINE_CSS__*/', () => cssCode)

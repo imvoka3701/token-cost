@@ -807,6 +807,9 @@ function testUiIntegrity() {
     for (const accId of ['bit-drone', 'holo-hud', 'aether-ring', 'kitsune-flame', 'pixel-ghost', 'prism-crystal', 'mecha-wing', 'orbital-sat']) {
       assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'accessories', `${accId}.png`)), `Bundled overlay companion module ${accId}.png missing`);
     }
+    for (const fontFile of ['Mali-SemiBold.ttf', 'Mali-Bold.ttf', 'Mali-SemiBoldItalic.ttf']) {
+      assert.ok(fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'fonts', fontFile)), `Bundled overlay comic font ${fontFile} missing`);
+    }
     for (const oldToy of ['duck', 'sprout', 'crown', 'wizard']) {
       assert.ok(!fs.existsSync(path.join(ROOT, 'plugin', 'dist', 'overlay', 'assets', 'accessories', `${oldToy}.png`)), `Legacy toy accessory ${oldToy}.png must be purged from plugin/dist/overlay`);
     }

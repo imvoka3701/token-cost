@@ -103,59 +103,128 @@ function evaluateLocalDraftHint(text, modelId, lang) {
 }
 
 export function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
-  const w = Math.max(176, Math.round(wRaw || 226));
-  const h = Math.max(54, Math.round(hRaw || 72));
-  const tailH = 9;
+  const w = Math.max(164, Math.round(wRaw || 218));
+  const h = Math.max(46, Math.round(hRaw || 64));
+  const tailH = 11.5;
   const tailY = h + tailH;
-  const cx = Math.round(w * 0.5);
-  const th = themeObj || PET_BUBBLE_THEME_MAP['cyber-frost'] || PET_BUBBLE_THEME_MAP['manga-classic'];
+  const cx = Number((w * 0.5).toFixed(1));
+  const th = themeObj || PET_BUBBLE_THEME_MAP['manga-classic'];
   const fillCol = style === 'burst' ? (th.burstFill || th.fill) : th.fill;
-  const strokeCol = style === 'jagged' ? '#F43F5E' : th.stroke;
-  const sw = style === 'jagged' ? 2.1 : 1.65;
+  const strokeCol = style === 'jagged' ? '#BE123C' : th.stroke;
+  const sw = style === 'jagged' ? 2.5 : 2.3;
+  const pad = 8;
+  const vbX = -pad;
+  const vbY = -pad;
+  const vbW = w + pad * 2;
+  const vbH = Math.ceil(tailY + 12 + pad);
 
-  if (style === 'jagged') {
-    // Chamfered tactical alert HUD callout (sharp octagonal corners, zero comic book spikes)
-    const c = 10;
+  if (style === 'thought') {
+    const x0 = 6, y0 = 6, x1 = w - 6, y1 = h - 6;
     const d = [
-      `M ${c + 2} 2`,
-      `L ${w - c - 2} 2`,
-      `L ${w - 2} ${c + 2}`,
-      `L ${w - 2} ${h - c - 2}`,
-      `L ${w - c - 2} ${h - 2}`,
-      `L ${cx + 8} ${h - 2}`,
-      `L ${cx} ${tailY}`,
-      `L ${cx - 8} ${h - 2}`,
-      `L ${c + 2} ${h - 2}`,
-      `L 2 ${h - c - 2}`,
-      `L 2 ${c + 2} Z`
+      `M ${x0 + 12} ${y0}`,
+      `Q ${(w * 0.30).toFixed(1)} -5 ${(w * 0.44).toFixed(1)} ${y0}`,
+      `Q ${(w * 0.56).toFixed(1)} -5.5 ${(w * 0.70).toFixed(1)} ${y0}`,
+      `Q ${(w * 0.84).toFixed(1)} -4 ${x1 - 8} ${y0 + 2}`,
+      `Q ${w + 5} ${(h * 0.26).toFixed(1)} ${x1} ${(h * 0.50).toFixed(1)}`,
+      `Q ${w + 5} ${(h * 0.76).toFixed(1)} ${x1 - 8} ${y1 - 2}`,
+      `Q ${(w * 0.82).toFixed(1)} ${h + 4.5} ${(w * 0.68).toFixed(1)} ${y1}`,
+      `Q ${(w * 0.50).toFixed(1)} ${h + 5.5} ${(w * 0.34).toFixed(1)} ${y1}`,
+      `Q ${(w * 0.18).toFixed(1)} ${h + 4.5} ${x0 + 8} ${y1 - 2}`,
+      `Q -5 ${(h * 0.76).toFixed(1)} ${x0} ${(h * 0.50).toFixed(1)}`,
+      `Q -5 ${(h * 0.26).toFixed(1)} ${x0 + 12} ${y0} Z`
     ].join(' ');
     return `
-      <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
-        <path d="${d}" fill="rgba(15,23,42,0.28)" transform="translate(0, 3)"/>
+      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+        <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.4, 3.2)"/>
+        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+        <circle cx="${cx + 3}" cy="${h + 7.5}" r="4.8" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.1"/>
+        <circle cx="${cx - 4}" cy="${h + 16}" r="3.1" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2"/>
+      </svg>
+    `;
+  }
+
+  if (style === 'jagged') {
+    const ix0 = 7, iy0 = 7, ix1 = w - 7, iy1 = h - 7;
+    const pts = [
+      [ix0, iy0],
+      [w * 0.18, 0.5],
+      [w * 0.30, iy0],
+      [w * 0.44, 0],
+      [w * 0.56, iy0],
+      [w * 0.70, 0],
+      [w * 0.82, iy0],
+      [w - 2, 1.5],
+      [ix1, h * 0.28],
+      [w + 4.5, h * 0.50],
+      [ix1, h * 0.72],
+      [w - 2, h - 1.5],
+      [w * 0.78, iy1],
+      [w * 0.66, h + 2],
+      [cx + 9, iy1],
+      [cx - 3, tailY + 2],
+      [cx - 7, iy1],
+      [w * 0.34, h + 2],
+      [w * 0.22, iy1],
+      [2, h - 1.5],
+      [ix0, h * 0.72],
+      [-4.5, h * 0.50],
+      [ix0, h * 0.28],
+      [2, 1.5]
+    ];
+    const d = pts.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`).join(' ') + ' Z';
+    return `
+      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+        <path d="${d}" fill="rgba(190,18,60,0.24)" transform="translate(2.4, 3.2)"/>
         <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
       </svg>
     `;
   }
 
-  // Sleek rounded-13px Developer HUD Callout with crisp geometric pointer tail
-  const r = 13;
+  if (style === 'burst') {
+    const x0 = 6, y0 = 6, x1 = w - 6, y1 = h - 6;
+    const d = [
+      `M ${x0 + 10} ${y0}`,
+      `Q ${(w * 0.28).toFixed(1)} -3.5 ${(w * 0.40).toFixed(1)} ${y0}`,
+      `Q ${(w * 0.50).toFixed(1)} -4.5 ${(w * 0.60).toFixed(1)} ${y0}`,
+      `Q ${(w * 0.72).toFixed(1)} -3.5 ${x1 - 10} ${y0}`,
+      `Q ${x1 + 5} ${y0} ${x1} ${y0 + 14}`,
+      `Q ${w + 4.5} ${(h * 0.50).toFixed(1)} ${x1} ${y1 - 14}`,
+      `Q ${x1 + 5} ${y1} ${x1 - 10} ${y1}`,
+      `Q ${(w * 0.72).toFixed(1)} ${h + 3} ${cx + 9} ${y1}`,
+      `Q ${cx + 4} ${h + 5} ${cx - 3.5} ${tailY}`,
+      `Q ${cx - 2} ${h + 4} ${cx - 7.5} ${y1}`,
+      `Q ${(w * 0.28).toFixed(1)} ${h + 3} ${x0 + 10} ${y1}`,
+      `Q ${x0 - 5} ${y1} ${x0} ${y1 - 14}`,
+      `Q -4.5 ${(h * 0.50).toFixed(1)} ${x0} ${y0 + 14}`,
+      `Q ${x0 - 5} ${y0} ${x0 + 10} ${y0} Z`
+    ].join(' ');
+    return `
+      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+        <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.4, 3.2)"/>
+        <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
+      </svg>
+    `;
+  }
+
+  // Classic hand-inked Manga Rounded Speech Balloon + Curved Hook Tail
+  const r = Math.min(23, Math.round(Math.min(w * 0.26, h * 0.46)));
   const d = [
     `M ${r + 2} 2`,
     `L ${w - r - 2} 2`,
     `Q ${w - 2} 2 ${w - 2} ${r + 2}`,
     `L ${w - 2} ${h - r - 2}`,
     `Q ${w - 2} ${h - 2} ${w - r - 2} ${h - 2}`,
-    `L ${cx + 7.5} ${h - 2}`,
-    `L ${cx} ${tailY}`,
-    `L ${cx - 7.5} ${h - 2}`,
+    `L ${cx + 9.5} ${h - 2}`,
+    `Q ${cx + 4.5} ${h + 6} ${cx - 4} ${tailY}`,
+    `Q ${cx - 2} ${h + 4.5} ${cx - 7.5} ${h - 2}`,
     `L ${r + 2} ${h - 2}`,
     `Q 2 ${h - 2} 2 ${h - r - 2}`,
     `L 2 ${r + 2}`,
     `Q 2 2 ${r + 2} 2 Z`
   ].join(' ');
   return `
-    <svg class="pet-bubble-svg" viewBox="0 0 ${w} ${tailY + 3}" width="${w}" height="${tailY + 3}" aria-hidden="true">
-      <path d="${d}" fill="rgba(15,23,42,0.22)" transform="translate(0, 3)"/>
+    <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+      <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.4, 3.2)"/>
       <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
     </svg>
   `;
@@ -182,7 +251,7 @@ export function createPetCompanion({
     accOffsetY: 0,
     accScale: 1.0,
     fxStyle: 'bolts',
-    bubbleTheme: 'cyber-frost',
+    bubbleTheme: 'manga-classic',
     auraStyle: 'soft',
     customName: '',
     customCatchphrase: '',
@@ -254,11 +323,6 @@ export function createPetCompanion({
     <div class="pet-bubble" id="pet-bubble" data-bubble-style="oval">
       <div class="pet-bubble-bg" id="pet-bubble-bg"></div>
       <div class="pet-bubble-inner">
-        <div class="pet-bubble-pill" id="pet-bubble-pill">
-          <span class="pet-status-dot" id="pet-dot"></span>
-          <span class="pet-status-lbl" id="pet-status-lbl">Shin</span>
-          <span class="pet-cost-chip tabular" id="pet-cost-chip"></span>
-        </div>
         <div class="pet-bubble-msg" id="pet-msg"></div>
       </div>
     </div>
@@ -281,9 +345,6 @@ export function createPetCompanion({
 
   const elBubble = wrap.querySelector('#pet-bubble');
   const elBubbleBg = wrap.querySelector('#pet-bubble-bg');
-  const elBubblePill = wrap.querySelector('#pet-bubble-pill');
-  const elStatusLbl = wrap.querySelector('#pet-status-lbl');
-  const elCostChip = wrap.querySelector('#pet-cost-chip');
   const elMsg = wrap.querySelector('#pet-msg');
   const elAura = wrap.querySelector('#pet-aura');
   const elAvatar = wrap.querySelector('#pet-avatar');
@@ -527,9 +588,7 @@ export function createPetCompanion({
     }
 
     const bStyle = dlg?.bubbleStyle || 'oval';
-    const bTheme = PET_BUBBLE_THEME_MAP[cfg.bubbleTheme] || PET_BUBBLE_THEME_MAP['cyber-frost'] || PET_BUBBLE_THEME_MAP['manga-classic'];
-    const badgeText = dlg?.badgeText || (charOverride.name || charMeta.name);
-    const costText = fmtCompactMoney(live.todayCostUsd, vndRate, currency);
+    const bTheme = PET_BUBBLE_THEME_MAP[cfg.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
     const msgText = dlg?.text || '';
 
     const showBub =
@@ -542,20 +601,11 @@ export function createPetCompanion({
       bStyle === 'jagged' ||
       pose === 'alert';
 
-    const contentKey = `${bStyle}|${bTheme.id}|${badgeText}|${costText}|${msgText}|${showBub ? 1 : 0}`;
+    const contentKey = `${bStyle}|${bTheme.id}|${msgText}|${showBub ? 1 : 0}`;
     if (contentKey !== lastBubbleContentKey) {
       lastBubbleContentKey = contentKey;
       elBubble.dataset.bubbleStyle = bStyle;
       elBubble.dataset.bubbleTheme = bTheme.id;
-      if (elBubblePill) {
-        elBubblePill.style.background = bTheme.pillBg;
-        elBubblePill.style.borderColor = 'transparent';
-      }
-      elStatusLbl.style.color = bTheme.pillFg;
-      elStatusLbl.textContent = badgeText;
-      elCostChip.style.background = bTheme.chipBg;
-      elCostChip.style.color = bTheme.chipFg;
-      elCostChip.textContent = costText;
       elMsg.style.color = bTheme.text;
       elMsg.textContent = msgText;
       elBubble.classList.toggle('visible', showBub);

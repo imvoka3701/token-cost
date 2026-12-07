@@ -562,7 +562,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 250;
+const OVERLAY_REV = 252;
 
 function isPidAlive(pid) {
   const n = Number(pid);

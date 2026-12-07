@@ -166,7 +166,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 250;
+        private const int OVERLAY_REV = 252;
         private const double STAGE_WIDTH = 256.0;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -283,6 +283,8 @@ namespace AntigravityChibiOverlay
         private TextBlock _costLbl;
         private StackPanel _bubbleContent;
         private TextBlock _msgLbl;
+        private FontFamily _comicFont;
+        private FontFamily _comicBoldFont;
 
         private Grid _avatarHost;
         private Ellipse _auraDisc;
@@ -315,7 +317,7 @@ namespace AntigravityChibiOverlay
         private double _accOffsetY = 0.0;
         private double _accScale = 1.0;
         private string _fxStyle = "bolts";
-        private string _bubbleTheme = "cyber-frost";
+        private string _bubbleTheme = "manga-classic";
         private string _auraStyle = "soft";
         private string _customName = "";
         private string _customCatchphrase = "";
@@ -1180,17 +1182,17 @@ namespace AntigravityChibiOverlay
             AddAccessorySpec("bit-drone", "Drone Hộ Vệ MK-II", 0.34, 0.14, -0.31, 4.5);
             AddAccessorySpec("holo-hud", "Màn Hình Radar Code", 0.34, 0.16, 0.32, 3.6);
             AddAccessorySpec("aether-ring", "Vòng Quang Năng", 0.35, -0.14, 0.0, 3.8);
-            AddAccessorySpec("kitsune-flame", "Linh Hỏa Hồ Ly", 0.33, 0.15, -0.30, 5.0);
+            AddAccessorySpec("kitsune-flame", "Linh Hỏa Hồ Ly", 0.33, 0.15, -0.34, 5.0);
             AddAccessorySpec("pixel-ghost", "Bóng Ma 8-Bit", 0.31, 0.15, 0.31, 4.4);
             AddAccessorySpec("prism-crystal", "Tinh Thể Lăng Kính", 0.33, 0.13, -0.30, 4.2);
             AddAccessorySpec("mecha-wing", "Cánh Quang Cơ Giáp", 0.38, 0.25, 0.28, 3.8);
             AddAccessorySpec("orbital-sat", "Vệ Tinh Viễn Thám", 0.34, 0.11, 0.32, 4.2);
 
-            AddBubbleTheme("cyber-frost", "HUD Đêm Neon", "#0B1221", "#111C33", "#38BDF8", "#F1F5F9", "#16243E", "#7DD3FC", "#0EA5E9", "#082F49");
-            AddBubbleTheme("manga-classic", "Giấy Trắng Sắc Nét", "#FFFFFF", "#F8FAFC", "#1E293B", "#0F172A", "#0F172A", "#F8FAFC", "#E2E8F0", "#0F172A");
-            AddBubbleTheme("mint-soda", "Terminal Ngọc Lục", "#071A17", "#0B2924", "#34D399", "#ECFDF5", "#064E3B", "#A7F3D0", "#10B981", "#022C22");
-            AddBubbleTheme("cream-retro", "Hổ Phách Cổ Điển", "#FFFBEB", "#FEF3C7", "#78350F", "#29170D", "#451A03", "#FDE68A", "#F59E0B", "#29170D");
-            AddBubbleTheme("sakura-blush", "Tím Ánh Sao", "#17112B", "#22183E", "#C084FC", "#FAF5FF", "#2E1065", "#E9D5FF", "#A855F7", "#FAF5FF");
+            AddBubbleTheme("manga-classic", "Truyện Tranh Trắng", "#FFFFFF", "#FFFDF7", "#141414", "#111827", "#141414", "#FFFFFF", "#F1F5F9", "#111827");
+            AddBubbleTheme("cream-retro", "Giấy Truyện Cổ Điển", "#FFFDF2", "#FEF3C7", "#27130A", "#231108", "#27130A", "#FEF3C7", "#FDE68A", "#27130A");
+            AddBubbleTheme("sakura-blush", "Truyện Shoujo Hồng", "#FFF1F5", "#FFE4EC", "#4C0519", "#3B0714", "#4C0519", "#FFE4EC", "#FBCFE8", "#4C0519");
+            AddBubbleTheme("mint-soda", "Giấy Bạc Hà", "#F0FDF4", "#DCFCE7", "#064E3B", "#052E16", "#064E3B", "#DCFCE7", "#A7F3D0", "#052E16");
+            AddBubbleTheme("cyber-frost", "Đêm Neon", "#0F172A", "#172554", "#38BDF8", "#F8FAFC", "#16243E", "#7DD3FC", "#0EA5E9", "#082F49");
 
             _poseTiltDeg["idle"] = 0;
             _poseTiltDeg["walk1"] = -4;
@@ -1448,7 +1450,7 @@ namespace AntigravityChibiOverlay
                 if (nextFx != _fxStyle) { _fxStyle = nextFx; changed = true; }
 
                 string nextTheme = GetStr(pet, "bubbleTheme").Trim().ToLowerInvariant();
-                if (string.IsNullOrEmpty(nextTheme) || !_bubbleThemes.ContainsKey(nextTheme)) nextTheme = "cyber-frost";
+                if (string.IsNullOrEmpty(nextTheme) || !_bubbleThemes.ContainsKey(nextTheme)) nextTheme = "manga-classic";
                 if (nextTheme != _bubbleTheme) { _bubbleTheme = nextTheme; changed = true; }
 
                 string nextAura = GetStr(pet, "auraStyle").Trim().ToLowerInvariant();
@@ -1774,9 +1776,31 @@ namespace AntigravityChibiOverlay
             if (!string.IsNullOrEmpty(_cli.BubbleOverride) || !string.IsNullOrEmpty(_cli.TextOverride)) _showBubble = true;
         }
 
+        private FontFamily LoadComicFont(bool bold)
+        {
+            try
+            {
+                string fontsDir = System.IO.Path.Combine(_baseDir, "assets", "fonts");
+                if (Directory.Exists(fontsDir))
+                {
+                    string uriStr = new Uri(fontsDir + System.IO.Path.DirectorySeparatorChar).AbsoluteUri;
+                    return new FontFamily(
+                        new Uri(uriStr, UriKind.Absolute),
+                        bold
+                            ? "./#Mali, ./#Mali SemiBold, Comic Sans MS, Segoe Print"
+                            : "./#Mali SemiBold, ./#Mali, Comic Sans MS, Segoe Print");
+                }
+            }
+            catch { }
+            return new FontFamily("Comic Sans MS, Segoe Print, Segoe UI");
+        }
+
         private void BuildUi()
         {
-            _shell = new Border { Background = Brushes.Transparent, Padding = new Thickness(6, 30, 6, 4) };
+            _comicFont = LoadComicFont(false);
+            _comicBoldFont = LoadComicFont(true);
+
+            _shell = new Border { Background = Brushes.Transparent, Padding = new Thickness(12, 32, 12, 4) };
             _root = new Grid { Width = STAGE_WIDTH, HorizontalAlignment = HorizontalAlignment.Center };
             _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -1784,82 +1808,62 @@ namespace AntigravityChibiOverlay
             _bubbleHost = new Grid
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 0, 0, 8),
+                Margin = new Thickness(0, 0, 0, 10),
                 ClipToBounds = false
             };
 
             _bubbleShadowPath = new System.Windows.Shapes.Path
             {
-                Fill = new SolidColorBrush(Color.FromArgb(52, 8, 15, 30)),
-                RenderTransform = new TranslateTransform(0.0, 3.0),
+                Fill = new SolidColorBrush(Color.FromArgb(62, 17, 24, 39)),
+                RenderTransform = new TranslateTransform(2.4, 3.2),
                 IsHitTestVisible = false
             };
             _bubblePath = new System.Windows.Shapes.Path
             {
-                Fill = new SolidColorBrush(Color.FromRgb(11, 18, 33)),
-                Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
-                StrokeThickness = 1.7,
+                Fill = new SolidColorBrush(Colors.White),
+                Stroke = new SolidColorBrush(Color.FromRgb(20, 20, 20)),
+                StrokeThickness = 2.35,
                 StrokeLineJoin = PenLineJoin.Round,
                 IsHitTestVisible = false
             };
-            _thoughtDot1 = new Ellipse { Width = 1, Height = 1, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-            _thoughtDot2 = new Ellipse { Width = 1, Height = 1, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            _thoughtDot1 = new Ellipse { Width = 10, Height = 10, StrokeThickness = 2.1, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            _thoughtDot2 = new Ellipse { Width = 6.5, Height = 6.5, StrokeThickness = 2.0, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
 
-            _topPill = new Border
-            {
-                CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(7, 3, 5, 3),
-                Background = new SolidColorBrush(Color.FromRgb(22, 36, 62)),
-                BorderBrush = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(0, 0, 0, 6)
-            };
-            var pillDock = new DockPanel { LastChildFill = true };
-            _costPill = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(6, 0, 0, 0), Background = new SolidColorBrush(Color.FromRgb(14, 165, 233)), VerticalAlignment = VerticalAlignment.Center };
-            _costLbl = new TextBlock { Text = "0₫", Foreground = new SolidColorBrush(Color.FromRgb(8, 47, 73)), FontFamily = new FontFamily("Consolas, Segoe UI"), FontSize = 9.8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-            _costPill.Child = _costLbl;
-            DockPanel.SetDock(_costPill, Dock.Right);
-            pillDock.Children.Add(_costPill);
-
-            var leftHead = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _statusDot = new Ellipse { Width = 6.0, Height = 6.0, Fill = new SolidColorBrush(Color.FromRgb(56, 189, 248)), Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-            _statusLbl = new TextBlock { Text = "Shin Cá Sấu · Sẵn sàng", Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)), FontFamily = new FontFamily("Segoe UI"), FontSize = 10, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 168, VerticalAlignment = VerticalAlignment.Center };
-            leftHead.Children.Add(_statusDot);
-            leftHead.Children.Add(_statusLbl);
-            pillDock.Children.Add(leftHead);
-            _topPill.Child = pillDock;
+            _topPill = new Border { Visibility = Visibility.Collapsed };
+            _costPill = new Border { Visibility = Visibility.Collapsed };
+            _costLbl = new TextBlock();
+            _statusDot = new Ellipse();
+            _statusLbl = new TextBlock();
 
             _bubbleContent = new StackPanel
             {
-                MinWidth = 178,
-                MaxWidth = 224,
+                MinWidth = 154,
+                MaxWidth = 222,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(11, 10, 11, 19)
+                Margin = new Thickness(16, 12, 16, 22)
             };
             _bubbleContent.SizeChanged += (s, e) => UpdateBubbleGeometry();
 
             _msgLbl = new TextBlock
             {
                 Text = "Đồng bộ dữ liệu thực từ Token Cost...",
-                Foreground = new SolidColorBrush(Color.FromRgb(241, 245, 249)),
-                FontFamily = new FontFamily("Segoe UI"),
-                FontSize = 11.4,
-                FontWeight = FontWeights.Medium,
+                Foreground = new SolidColorBrush(Color.FromRgb(17, 24, 39)),
+                FontFamily = _comicFont,
+                FontSize = 12.6,
+                FontWeight = FontWeights.Normal,
                 TextWrapping = TextWrapping.Wrap,
-                TextAlignment = TextAlignment.Left,
-                LineHeight = 16.0
+                TextAlignment = TextAlignment.Center,
+                LineHeight = 18.0
             };
-            _bubbleContent.Children.Add(_topPill);
             _bubbleContent.Children.Add(_msgLbl);
 
             _bubbleBackdrop = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = false, IsHitTestVisible = false };
             _bubbleBackdrop.Children.Add(_bubbleShadowPath);
             _bubbleBackdrop.Children.Add(_bubblePath);
+            _bubbleBackdrop.Children.Add(_thoughtDot1);
+            _bubbleBackdrop.Children.Add(_thoughtDot2);
 
             _bubbleHost.Children.Add(_bubbleBackdrop);
-            _bubbleHost.Children.Add(_thoughtDot1);
-            _bubbleHost.Children.Add(_thoughtDot2);
             _bubbleHost.Children.Add(_bubbleContent);
 
             Grid.SetRow(_bubbleHost, 0);
@@ -2820,16 +2824,8 @@ namespace AntigravityChibiOverlay
             _lastRenderedBubbleKey = bubbleKey;
 
             BubbleThemeSpec bTheme;
-            if (!_bubbleThemes.TryGetValue(_bubbleTheme, out bTheme)) bTheme = _bubbleThemes["cyber-frost"];
+            if (!_bubbleThemes.TryGetValue(_bubbleTheme, out bTheme)) bTheme = _bubbleThemes["manga-classic"];
 
-            _topPill.Background = new SolidColorBrush(bTheme.PillBg);
-            _topPill.BorderBrush = Brushes.Transparent;
-            _statusDot.Fill = new SolidColorBrush(dotColor);
-            _statusLbl.Foreground = new SolidColorBrush(bTheme.PillFg);
-            _statusLbl.Text = statusText;
-            _costPill.Background = new SolidColorBrush(bTheme.ChipBg);
-            _costLbl.Foreground = new SolidColorBrush(bTheme.ChipFg);
-            _costLbl.Text = costStr;
             _msgLbl.Text = msg;
 
             ApplyBubbleStyle(bubbleStyle, bTheme);
@@ -2837,7 +2833,7 @@ namespace AntigravityChibiOverlay
             _bubbleHost.Visibility = vis ? Visibility.Visible : Visibility.Collapsed;
             if (vis)
             {
-                _bubbleContent.Measure(new Size(228, 360));
+                _bubbleContent.Measure(new Size(236, 360));
                 UpdateBubbleGeometry();
             }
             PositionInsideAntigravity();
@@ -2846,22 +2842,44 @@ namespace AntigravityChibiOverlay
         private void ApplyBubbleStyle(string style, BubbleThemeSpec th)
         {
             _currentBubbleStyle = style;
-            Color strokeCol = (style == "jagged") ? Color.FromRgb(244, 63, 94) : th.Stroke;
+            Color strokeCol = (style == "jagged") ? Color.FromRgb(190, 18, 60) : th.Stroke;
             var fillBrush = new SolidColorBrush(style == "burst" ? th.BurstFill : th.Fill);
             var strokeBrush = new SolidColorBrush(strokeCol);
 
             _bubblePath.Fill = fillBrush;
             _bubblePath.Stroke = strokeBrush;
-            _bubblePath.StrokeThickness = (style == "jagged") ? 2.1 : 1.7;
+            _bubblePath.StrokeThickness = (style == "jagged") ? 2.6 : 2.35;
             _bubblePath.StrokeLineJoin = PenLineJoin.Round;
-            _bubbleShadowPath.Fill = new SolidColorBrush(Color.FromArgb(56, 8, 15, 30));
-            _thoughtDot1.Visibility = Visibility.Collapsed;
-            _thoughtDot2.Visibility = Visibility.Collapsed;
-            _bubbleContent.Margin = new Thickness(11, 10, 11, 19);
-            _msgLbl.FontFamily = new FontFamily("Segoe UI");
-            _msgLbl.FontWeight = (style == "jagged" || style == "burst") ? FontWeights.SemiBold : FontWeights.Medium;
-            _msgLbl.FontStyle = FontStyles.Normal;
-            _msgLbl.FontSize = 11.4;
+            _bubbleShadowPath.Fill = new SolidColorBrush(Color.FromArgb(62, strokeCol.R, strokeCol.G, strokeCol.B));
+
+            if (style == "thought")
+            {
+                _thoughtDot1.Fill = fillBrush;
+                _thoughtDot1.Stroke = strokeBrush;
+                _thoughtDot2.Fill = fillBrush;
+                _thoughtDot2.Stroke = strokeBrush;
+                _thoughtDot1.Visibility = Visibility.Visible;
+                _thoughtDot2.Visibility = Visibility.Visible;
+                _bubbleContent.Margin = new Thickness(18, 14, 18, 25);
+            }
+            else if (style == "jagged" || style == "burst")
+            {
+                _thoughtDot1.Visibility = Visibility.Collapsed;
+                _thoughtDot2.Visibility = Visibility.Collapsed;
+                _bubbleContent.Margin = new Thickness(19, 14, 19, 24);
+            }
+            else
+            {
+                _thoughtDot1.Visibility = Visibility.Collapsed;
+                _thoughtDot2.Visibility = Visibility.Collapsed;
+                _bubbleContent.Margin = new Thickness(16, 12, 16, 22);
+            }
+
+            bool useBold = (style == "jagged" || style == "burst");
+            _msgLbl.FontFamily = useBold ? _comicBoldFont : _comicFont;
+            _msgLbl.FontWeight = useBold ? FontWeights.Bold : FontWeights.Normal;
+            _msgLbl.FontStyle = (style == "thought") ? FontStyles.Italic : FontStyles.Normal;
+            _msgLbl.FontSize = (style == "jagged") ? 12.4 : 12.7;
             _msgLbl.Foreground = new SolidColorBrush(th.Text);
 
             if (style == "jagged") _auraShadow.Color = Color.FromRgb(225, 29, 72);
@@ -2873,77 +2891,123 @@ namespace AntigravityChibiOverlay
         {
             double cw = _bubbleContent.ActualWidth > 10 ? _bubbleContent.ActualWidth : _bubbleContent.DesiredSize.Width;
             double ch = _bubbleContent.ActualHeight > 10 ? _bubbleContent.ActualHeight : _bubbleContent.DesiredSize.Height;
-            if (cw < 160) cw = 186;
-            if (ch < 38) ch = 54;
+            if (cw < 146) cw = 162;
+            if (ch < 22) ch = 28;
 
             double w = cw + _bubbleContent.Margin.Left + _bubbleContent.Margin.Right;
-            double bodyH = _bubbleContent.Margin.Top + ch + 10.0;
-            double tailTipY = bodyH + 9.0;
+            double bodyH = _bubbleContent.Margin.Top + ch + 12.0;
+            double tailTipY = bodyH + 11.5;
 
             Geometry geom;
-            if (_currentBubbleStyle == "jagged") geom = BuildPolygonBubbleGeometry(w, bodyH, tailTipY);
+            if (_currentBubbleStyle == "jagged") geom = BuildJaggedMangaGeometry(w, bodyH, tailTipY);
+            else if (_currentBubbleStyle == "thought") geom = BuildThoughtBubbleGeometry(w, bodyH);
+            else if (_currentBubbleStyle == "burst") geom = BuildBurstMangaGeometry(w, bodyH, tailTipY);
             else geom = BuildOvalBubbleGeometry(w, bodyH, tailTipY);
 
             geom.Freeze();
             _bubblePath.Data = geom;
             _bubbleShadowPath.Data = geom;
+
+            if (_currentBubbleStyle == "thought")
+            {
+                double cx = w * 0.5;
+                Canvas.SetLeft(_thoughtDot1, cx - 2.0);
+                Canvas.SetTop(_thoughtDot1, bodyH + 2.5);
+                Canvas.SetLeft(_thoughtDot2, cx - 7.5);
+                Canvas.SetTop(_thoughtDot2, bodyH + 13.0);
+            }
         }
 
         private static Geometry BuildOvalBubbleGeometry(double w, double h, double tailTipY)
         {
-            double r = 13.0;
+            double r = Math.Min(23.0, Math.Min(w * 0.26, h * 0.46));
             double cx = w * 0.5;
-            var fig = new PathFigure { StartPoint = new Point(r + 1.5, 1.5), IsClosed = true, IsFilled = true };
-            fig.Segments.Add(new LineSegment(new Point(w - r - 1.5, 1.5), true));
-            fig.Segments.Add(new ArcSegment(new Point(w - 1.5, r + 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
-            fig.Segments.Add(new LineSegment(new Point(w - 1.5, h - r - 1.5), true));
-            fig.Segments.Add(new ArcSegment(new Point(w - r - 1.5, h - 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
-            fig.Segments.Add(new LineSegment(new Point(cx + 7.5, h - 1.5), true));
-            fig.Segments.Add(new LineSegment(new Point(cx, tailTipY), true));
-            fig.Segments.Add(new LineSegment(new Point(cx - 7.5, h - 1.5), true));
-            fig.Segments.Add(new LineSegment(new Point(r + 1.5, h - 1.5), true));
-            fig.Segments.Add(new ArcSegment(new Point(1.5, h - r - 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
-            fig.Segments.Add(new LineSegment(new Point(1.5, r + 1.5), true));
-            fig.Segments.Add(new ArcSegment(new Point(r + 1.5, 1.5), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            var fig = new PathFigure { StartPoint = new Point(r + 2.0, 2.0), IsClosed = true, IsFilled = true };
+            fig.Segments.Add(new LineSegment(new Point(w - r - 2.0, 2.0), true));
+            fig.Segments.Add(new ArcSegment(new Point(w - 2.0, r + 2.0), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            fig.Segments.Add(new LineSegment(new Point(w - 2.0, h - r - 2.0), true));
+            fig.Segments.Add(new ArcSegment(new Point(w - r - 2.0, h - 2.0), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            // Classic curved manga comic speech tail
+            fig.Segments.Add(new LineSegment(new Point(cx + 9.5, h - 2.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(cx + 4.5, h + 6.0), new Point(cx - 4.0, tailTipY), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(cx - 2.0, h + 4.5), new Point(cx - 7.5, h - 2.0), true));
+            fig.Segments.Add(new LineSegment(new Point(r + 2.0, h - 2.0), true));
+            fig.Segments.Add(new ArcSegment(new Point(2.0, h - r - 2.0), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            fig.Segments.Add(new LineSegment(new Point(2.0, r + 2.0), true));
+            fig.Segments.Add(new ArcSegment(new Point(r + 2.0, 2.0), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
             var pg = new PathGeometry(); pg.Figures.Add(fig); return pg;
         }
 
-        private static Geometry BuildPolygonBubbleGeometry(double w, double h, double tailTipY)
+        private static Geometry BuildJaggedMangaGeometry(double w, double h, double tailTipY)
         {
-            double c = 10.0;
             double cx = w * 0.5;
+            double ix0 = 7.0, iy0 = 7.0, ix1 = w - 7.0, iy1 = h - 7.0;
             Point[] pts = {
-                new Point(c + 1.5, 1.5),
-                new Point(w - c - 1.5, 1.5),
-                new Point(w - 1.5, c + 1.5),
-                new Point(w - 1.5, h - c - 1.5),
-                new Point(w - c - 1.5, h - 1.5),
-                new Point(cx + 8.0, h - 1.5),
-                new Point(cx, tailTipY),
-                new Point(cx - 8.0, h - 1.5),
-                new Point(c + 1.5, h - 1.5),
-                new Point(1.5, h - c - 1.5),
-                new Point(1.5, c + 1.5)
+                new Point(ix0, iy0),
+                new Point(w * 0.18, 0.5),
+                new Point(w * 0.30, iy0),
+                new Point(w * 0.44, 0.0),
+                new Point(w * 0.56, iy0),
+                new Point(w * 0.70, 0.0),
+                new Point(w * 0.82, iy0),
+                new Point(w - 2.0, 1.5),
+                new Point(ix1, h * 0.28),
+                new Point(w + 4.5, h * 0.50),
+                new Point(ix1, h * 0.72),
+                new Point(w - 2.0, h - 1.5),
+                new Point(w * 0.78, iy1),
+                new Point(w * 0.66, h + 2.0),
+                new Point(cx + 9.0, iy1),
+                new Point(cx - 3.0, tailTipY + 2.0),
+                new Point(cx - 7.0, iy1),
+                new Point(w * 0.34, h + 2.0),
+                new Point(w * 0.22, iy1),
+                new Point(2.0, h - 1.5),
+                new Point(ix0, h * 0.72),
+                new Point(-4.5, h * 0.50),
+                new Point(ix0, h * 0.28),
+                new Point(2.0, 1.5)
             };
             var fig = new PathFigure { StartPoint = pts[0], IsClosed = true, IsFilled = true };
             for (int i = 1; i < pts.Length; i++) fig.Segments.Add(new LineSegment(pts[i], true));
             var pg = new PathGeometry(); pg.Figures.Add(fig); return pg;
         }
 
+        private static Geometry BuildBurstMangaGeometry(double w, double h, double tailTipY)
+        {
+            double cx = w * 0.5;
+            double x0 = 6.0, y0 = 6.0, x1 = w - 6.0, y1 = h - 6.0;
+            var fig = new PathFigure { StartPoint = new Point(x0 + 10.0, y0), IsClosed = true, IsFilled = true };
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.28, -3.5), new Point(w * 0.40, y0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.50, -4.5), new Point(w * 0.60, y0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.72, -3.5), new Point(x1 - 10.0, y0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(x1 + 5.0, y0), new Point(x1, y0 + 14.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w + 4.5, h * 0.50), new Point(x1, y1 - 14.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(x1 + 5.0, y1), new Point(x1 - 10.0, y1), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.72, h + 3.0), new Point(cx + 9.0, y1), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(cx + 4.0, h + 5.0), new Point(cx - 3.5, tailTipY), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(cx - 2.0, h + 4.0), new Point(cx - 7.5, y1), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.28, h + 3.0), new Point(x0 + 10.0, y1), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(x0 - 5.0, y1), new Point(x0, y1 - 14.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(-4.5, h * 0.50), new Point(x0, y0 + 14.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(x0 - 5.0, y0), new Point(x0 + 10.0, y0), true));
+            var pg = new PathGeometry(); pg.Figures.Add(fig); return pg;
+        }
+
         private static Geometry BuildThoughtBubbleGeometry(double w, double h)
         {
-            double r = Math.Min(21.0, Math.Min(w * 0.26, h * 0.46));
-            var fig = new PathFigure { StartPoint = new Point(r, 2), IsClosed = true, IsFilled = true };
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.32, -4), new Point(w * 0.5, 2), true));
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.70, -4), new Point(w - r, 2), true));
-            fig.Segments.Add(new ArcSegment(new Point(w - 1, r), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
-            fig.Segments.Add(new LineSegment(new Point(w - 1, h - r), true));
-            fig.Segments.Add(new ArcSegment(new Point(w - r, h - 1), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.65, h + 4), new Point(w * 0.5, h - 2), true));
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.30, h + 4), new Point(r, h - 1), true));
-            fig.Segments.Add(new ArcSegment(new Point(1, h - r), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
-            fig.Segments.Add(new LineSegment(new Point(1, r), true));
-            fig.Segments.Add(new ArcSegment(new Point(r, 2), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            double x0 = 6.0, y0 = 6.0, x1 = w - 6.0, y1 = h - 6.0;
+            var fig = new PathFigure { StartPoint = new Point(x0 + 12.0, y0), IsClosed = true, IsFilled = true };
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.30, -5.0), new Point(w * 0.44, y0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.56, -5.5), new Point(w * 0.70, y0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.84, -4.0), new Point(x1 - 8.0, y0 + 2.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w + 5.0, h * 0.26), new Point(x1, h * 0.50), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w + 5.0, h * 0.76), new Point(x1 - 8.0, y1 - 2.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.82, h + 4.5), new Point(w * 0.68, y1), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.50, h + 5.5), new Point(w * 0.34, y1), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(w * 0.18, h + 4.5), new Point(x0 + 8.0, y1 - 2.0), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(-5.0, h * 0.76), new Point(x0, h * 0.50), true));
+            fig.Segments.Add(new QuadraticBezierSegment(new Point(-5.0, h * 0.26), new Point(x0 + 12.0, y0), true));
             var pg = new PathGeometry(); pg.Figures.Add(fig); return pg;
         }
 
