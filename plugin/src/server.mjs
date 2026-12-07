@@ -13,6 +13,7 @@ const {
   loadWallpaper,
   saveWallpaper,
   getLivePetState,
+  resolveModelQuotaFromGroups,
   syncPetProjectScope,
   getPlatformCapabilities,
   launchAntigravityOverlay,
@@ -203,14 +204,27 @@ export function createTokenCostServer() {
         project: petProjectScope !== 'all' ? petProjectScope : null
       });
       petState.quotaSource = quota.quotaSource;
-      petState.reset5hMinutes = quota.window5h?.nextReleaseInMinutes ?? null;
-      petState.quota5hPct = quota.window5h.enabled && quota.window5h.pct != null ? Number(quota.window5h.pct.toFixed(1)) : null;
-      petState.quota7dPct = quota.window7d.pct != null ? Number(quota.window7d.pct.toFixed(1)) : null;
-      petState.quota5hRemainingPct = quota.window5h.enabled && quota.window5h.remainingPct != null ? Number(quota.window5h.remainingPct.toFixed(1)) : null;
-      petState.quota7dRemainingPct = quota.window7d.remainingPct != null ? Number(quota.window7d.remainingPct.toFixed(1)) : null;
-      petState.minRemainingPct = quota.minRemainingPct != null ? Number(quota.minRemainingPct.toFixed(1)) : null;
-      petState.quotaLow30 = Boolean(quota.isLowQuota30);
       petState.planLabel = quota.plan.label;
+      const modelQuota = resolveModelQuotaFromGroups(quota.liveUsage?.groups, petState.model);
+      if (modelQuota) {
+        petState.quotaGroupId = modelQuota.quotaGroupId;
+        petState.quotaGroupLabel = modelQuota.quotaGroupLabel;
+        petState.quota5hPct = modelQuota.quota5hPct;
+        petState.quota7dPct = modelQuota.quota7dPct;
+        petState.quota5hRemainingPct = modelQuota.quota5hRemainingPct;
+        petState.quota7dRemainingPct = modelQuota.quota7dRemainingPct;
+        petState.reset5hMinutes = modelQuota.reset5hMinutes;
+        petState.minRemainingPct = modelQuota.minRemainingPct;
+        petState.quotaLow30 = Boolean(quota.quotaSource !== 'unavailable' && modelQuota.minRemainingPct != null && modelQuota.minRemainingPct <= 30);
+      } else {
+        petState.reset5hMinutes = quota.window5h?.nextReleaseInMinutes ?? null;
+        petState.quota5hPct = quota.window5h.enabled && quota.window5h.pct != null ? Number(quota.window5h.pct.toFixed(1)) : null;
+        petState.quota7dPct = quota.window7d.pct != null ? Number(quota.window7d.pct.toFixed(1)) : null;
+        petState.quota5hRemainingPct = quota.window5h.enabled && quota.window5h.remainingPct != null ? Number(quota.window5h.remainingPct.toFixed(1)) : null;
+        petState.quota7dRemainingPct = quota.window7d.remainingPct != null ? Number(quota.window7d.remainingPct.toFixed(1)) : null;
+        petState.minRemainingPct = quota.minRemainingPct != null ? Number(quota.minRemainingPct.toFixed(1)) : null;
+        petState.quotaLow30 = Boolean(quota.isLowQuota30);
+      }
       if (petState.promptPeek && (petState.state === 'alert' || petState.quotaLow30)) {
         petState.promptPeek.bubbleKind = 'jagged';
       }

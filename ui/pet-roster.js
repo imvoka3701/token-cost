@@ -186,13 +186,14 @@ export function getPetDialogue({
   const tool = live.activeTool || live.lastTool || 'tool';
   const isHeavy = Boolean(live.isHeavyModel || /(carbon|argon|opus)/i.test(String(live.model || model)));
 
-  // Quota summary snippet — ALWAYS explicit "còn X%" so user never confuses used% vs remaining%!
+  // Quota summary snippet — ALWAYS explicit "còn X%" + active model family pool (Claude vs Gemini)!
+  const qGrp = live.quotaGroupLabel ? ` ${live.quotaGroupLabel}` : '';
   const quotaPhraseVi = rem5 != null
-    ? `quota 5h còn ${rem5}%${reset5Str ? ` (làm mới sau ${reset5Str})` : ''}`
-    : (rem7 != null ? `quota tuần còn ${rem7}%` : null);
+    ? `quota 5h${qGrp} còn ${rem5}%${reset5Str ? ` (làm mới sau ${reset5Str})` : ''}`
+    : (rem7 != null ? `quota tuần${qGrp} còn ${rem7}%` : null);
   const quotaPhraseEn = rem5 != null
-    ? `5h quota ${rem5}% left${reset5Str ? ` (resets in ${reset5Str})` : ''}`
-    : (rem7 != null ? `weekly quota ${rem7}% left` : null);
+    ? `5h${qGrp} quota ${rem5}% left${reset5Str ? ` (resets in ${reset5Str})` : ''}`
+    : (rem7 != null ? `weekly${qGrp} quota ${rem7}% left` : null);
 
   // User direct click / poke triggers
   if (customTrigger === 'poke_butt') {

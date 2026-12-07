@@ -840,8 +840,23 @@ function testUiIntegrity() {
   const overlaySrcV255 = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
   assert.ok(overlaySrcV255.includes('UTF8_NO_BOM = new UTF8Encoding(false)'), 'Overlay must write UTF-8 without BOM');
   assert.ok(overlaySrcV255.includes('MoveFileEx'), 'Overlay must use atomic MoveFileEx for overlay JSON files');
-  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 263'), 'Overlay revision must match rev 263');
-  assert.ok(overlaySrcV255.includes('ShouldHideForOtherProjectWindow') && overlaySrcV255.includes('ResolveEffectiveProjectId'), 'Overlay must support per-project lock and window-title isolation');
+  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 264'), 'Overlay revision must match rev 264');
+  assert.ok(
+    overlaySrcV255.includes('class WindowProjectRouter') &&
+    overlaySrcV255.includes('--self-test-routing') &&
+    overlaySrcV255.includes('SelectQuotaGroupForModel') &&
+    overlaySrcV255.includes('ShouldHideForOtherProjectWindow'),
+    'Overlay rev 264 must include WindowProjectRouter (HWND binding), --self-test-routing, and per-model-group quota selection'
+  );
+  assert.ok(
+    dashSrc.includes('applyDashboardProjectFilter') && dashSrc.includes('setChibiProjectLock'),
+    'ui/dashboard.js must decouple header project filter from Chibi projectScope lock'
+  );
+  if (process.platform === 'win32') {
+    const ovExe = path.join(ROOT, 'plugin', 'dist', 'overlay', 'AntigravityChibiOverlay.exe');
+    const routingOut = execFileSync(ovExe, ['--self-test-routing'], { encoding: 'utf8', timeout: 10000 });
+    assert.ok(routingOut.includes('SELF_TEST_ROUTING_PASS'), `Overlay --self-test-routing failed: ${routingOut}`);
+  }
   assert.ok(overlaySrcV255.includes('GetDisplayDpiScale') && overlaySrcV255.includes('BitmapScalingMode.HighQuality'), 'Overlay must use DPI-aware HD decode and HighQuality Fant scaling');
   assert.ok(overlaySrcV255.includes('RenderMode.SoftwareOnly'), 'Overlay must disable DirectX 9 MILCore via SoftwareOnly to slash RAM');
   assert.ok(overlaySrcV255.includes('GlobalMemoryStatusEx') && overlaySrcV255.includes('SetProcessWorkingSetSize'), 'Overlay must sense host RAM load and compact WorkingSet');
@@ -1176,17 +1191,56 @@ function testHook() {
     const projBEntry = Object.values(phMulti.projects).find((p) => p.projectName === 'ws-netflix');
     assert.ok(projAEntry && projBEntry, 'Both ws-skill-cost and ws-netflix buckets must exist in phase.json');
 
+    // Inject dual-pool Antigravity quota groups (Gemini 96% left vs Claude 59.2% left) into live.json
+    // so scoped skill-cost (Gemini) vs netflix (Claude) prove 100% per-model-group quota isolation!
+    const dualGroups = [
+      {
+        id: 'gemini',
+        name: 'Gemini Models',
+        fiveHour: { remainingPct: 96, usedPct: 4, resetAt: new Date(Date.now() + 95 * 60000).toISOString() },
+        weekly: { remainingPct: 94, usedPct: 6 }
+      },
+      {
+        id: 'claude_gpt',
+        name: 'Claude and GPT models',
+        fiveHour: { remainingPct: 59.2, usedPct: 40.8, resetAt: new Date(Date.now() + 140 * 60000).toISOString() },
+        weekly: { remainingPct: 81.5, usedPct: 18.5 }
+      }
+    ];
+    liveMulti.quota = {
+      ...(liveMulti.quota || {}),
+      quotaSource: 'antigravity_live',
+      activeGroupId: 'gemini',
+      pct5h: 4,
+      rem5hPct: 96,
+      groups: dualGroups
+    };
+    fs.writeFileSync(core.getLiveStatePath(), JSON.stringify(liveMulti, null, 2), 'utf8');
+
+    const directGem = core.resolveModelQuotaFromGroups(dualGroups, 'gemini-4-neon');
+    const directCla = core.resolveModelQuotaFromGroups(dualGroups, 'claude-opus-5-5-high');
+    assert.strictEqual(directGem.quotaGroupLabel, 'Gemini');
+    assert.strictEqual(directGem.quota5hRemainingPct, 96);
+    assert.strictEqual(directCla.quotaGroupLabel, 'Claude');
+    assert.strictEqual(directCla.quota5hRemainingPct, 59.2);
+
     const stateA = core.getLivePetState({ geminiHome: tmpHookDir, includeQuota: false, project: projAEntry.projectId });
     assert.strictEqual(stateA.projectName, 'ws-skill-cost', 'Scoped skill-cost state must NEVER show netflix');
     assert.strictEqual(stateA.modelLabel, 'Gemini 4 Neon', 'Scoped skill-cost state must stay on Gemini 4 Neon');
     assert.strictEqual(stateA.state, 'working', 'Scoped skill-cost state must preserve its own working state');
     assert.strictEqual(stateA.activeTool, 'edit_file', 'Scoped skill-cost tool must not be wiped by netflix');
     assert.strictEqual(stateA.currentContextTokens, 114000, 'Scoped skill-cost context must stay 114K (not 826K from netflix)');
+    assert.strictEqual(stateA.quotaGroupId, 'gemini', 'Gemini project must bind to gemini quota group');
+    assert.strictEqual(stateA.quotaGroupLabel, 'Gemini');
+    assert.strictEqual(stateA.quota5hRemainingPct, 96, 'Gemini project must display 96% Gemini remaining quota');
 
     const stateB = core.getLivePetState({ geminiHome: tmpHookDir, includeQuota: false, project: projBEntry.projectId });
     assert.strictEqual(stateB.projectName, 'ws-netflix', 'Scoped netflix state must show ws-netflix');
     assert.strictEqual(stateB.modelLabel, 'Claude Opus 5.5', 'Scoped netflix state must show Claude Opus 5.5');
     assert.strictEqual(stateB.state, 'thinking', 'Scoped netflix state must show thinking');
+    assert.strictEqual(stateB.quotaGroupId, 'claude_gpt', 'Claude project must bind to claude_gpt quota group (NEVER Gemini!)');
+    assert.strictEqual(stateB.quotaGroupLabel, 'Claude');
+    assert.strictEqual(stateB.quota5hRemainingPct, 59.2, 'Claude project must display 59.2% Claude remaining quota (not 96% Gemini!)');
 
     // Verify pricing.json persists pet.projectScope cleanly
     const savedScopeCfg = core.savePricingConfig({ settings: { pet: { projectScope: projAEntry.projectId, projectScopeName: 'ws-skill-cost' } } });

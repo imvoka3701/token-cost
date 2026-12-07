@@ -99,11 +99,451 @@ namespace AntigravityChibiOverlay
         public int LastTurnSteps = 0;
         public double LastTurnCostVnd = 0;
         public string QuotaSource = "unavailable";
+        public string QuotaGroupId = "";
+        public string QuotaGroupLabel = "";
         public double Quota5hPct = -1;
         public double Quota7dPct = -1;
         public int Reset5hMinutes = -1;
         public double CurrentContextTokens = 0;
         public PromptPeekInfo PromptPeek = new PromptPeekInfo();
+    }
+
+    public class WindowProjectRouter
+    {
+        private readonly object _sync = new object();
+        private readonly Dictionary<IntPtr, string> _hwndToProject = new Dictionary<IntPtr, string>();
+        private readonly Dictionary<string, string> _knownNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _knownPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public string LockedProjectId = "";
+        public string LockedProjectName = "";
+        public string LockedProjectPath = "";
+
+        public static string NormalizeToken(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            return s.Trim().ToLowerInvariant().Replace('\\', '/').TrimEnd('/');
+        }
+
+        public static bool ContainsToken(string titleLower, string candidate)
+        {
+            if (string.IsNullOrWhiteSpace(titleLower) || string.IsNullOrWhiteSpace(candidate)) return false;
+            string needle = candidate.Trim().ToLowerInvariant();
+            if (needle.Length < 2) return false;
+            int idx = titleLower.IndexOf(needle, StringComparison.Ordinal);
+            while (idx >= 0)
+            {
+                bool leftOk = idx == 0 || !char.IsLetterOrDigit(titleLower[idx - 1]);
+                int end = idx + needle.Length;
+                bool rightOk = end >= titleLower.Length || !char.IsLetterOrDigit(titleLower[end]);
+                if (leftOk && rightOk) return true;
+                idx = titleLower.IndexOf(needle, idx + 1, StringComparison.Ordinal);
+            }
+            return false;
+        }
+
+        public void SetLock(string id, string name, string path)
+        {
+            lock (_sync)
+            {
+                string cleanId = (id ?? "").Trim();
+                if (string.IsNullOrEmpty(cleanId) || string.Equals(cleanId, "all", StringComparison.OrdinalIgnoreCase))
+                {
+                    LockedProjectId = "";
+                    LockedProjectName = "";
+                    LockedProjectPath = "";
+                }
+                else
+                {
+                    LockedProjectId = cleanId;
+                    LockedProjectName = (name ?? "").Trim();
+                    LockedProjectPath = (path ?? "").Trim();
+                    if (!string.IsNullOrEmpty(LockedProjectName)) _knownNames[LockedProjectId] = LockedProjectName;
+                    if (!string.IsNullOrEmpty(LockedProjectPath)) _knownPaths[LockedProjectId] = LockedProjectPath;
+                }
+            }
+        }
+
+        public void RegisterProject(string id, string name, string path)
+        {
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name)) return;
+            lock (_sync)
+            {
+                _knownNames[id.Trim()] = name.Trim();
+                if (!string.IsNullOrWhiteSpace(path)) _knownPaths[id.Trim()] = path.Trim();
+            }
+        }
+
+        public List<KeyValuePair<string, string>> SnapshotKnownProjects()
+        {
+            lock (_sync)
+            {
+                var list = new List<KeyValuePair<string, string>>(_knownNames);
+                list.Sort((a, b) => string.Compare(a.Value, b.Value, StringComparison.OrdinalIgnoreCase));
+                return list;
+            }
+        }
+
+        public string GetProjectName(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return "";
+            lock (_sync)
+            {
+                string nm;
+                if (_knownNames.TryGetValue(id, out nm)) return nm;
+                if (string.Equals(id, LockedProjectId, StringComparison.OrdinalIgnoreCase)) return LockedProjectName;
+                return "";
+            }
+        }
+
+        public int BoundWindowCount
+        {
+            get { lock (_sync) return _hwndToProject.Count; }
+        }
+
+        public string GetBoundProjectForHwnd(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return "";
+            lock (_sync)
+            {
+                string pid;
+                return _hwndToProject.TryGetValue(hwnd, out pid) ? pid : "";
+            }
+        }
+
+        public void PinWindow(IntPtr hwnd, string projectId)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            lock (_sync)
+            {
+                if (string.IsNullOrWhiteSpace(projectId) || string.Equals(projectId, "all", StringComparison.OrdinalIgnoreCase))
+                    _hwndToProject.Remove(hwnd);
+                else
+                    _hwndToProject[hwnd] = projectId.Trim();
+            }
+        }
+
+        public void PruneDeadWindows(Func<IntPtr, bool> isAlive)
+        {
+            if (isAlive == null) return;
+            lock (_sync)
+            {
+                var dead = new List<IntPtr>();
+                foreach (var kv in _hwndToProject)
+                {
+                    if (!isAlive(kv.Key)) dead.Add(kv.Key);
+                }
+                for (int i = 0; i < dead.Count; i++) _hwndToProject.Remove(dead[i]);
+            }
+        }
+
+        public string MatchKnownProjectFromTitle(string title)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return "";
+            string lowTitle = title.ToLowerInvariant();
+            string bestId = "";
+            int bestLen = 0;
+            lock (_sync)
+            {
+                foreach (var kv in _knownNames)
+                {
+                    string pname = kv.Value;
+                    if (string.IsNullOrWhiteSpace(pname)) continue;
+                    if (pname.Length > bestLen && ContainsToken(lowTitle, pname))
+                    {
+                        bestLen = pname.Length;
+                        bestId = kv.Key;
+                    }
+                }
+                if (!string.IsNullOrEmpty(LockedProjectId) && !string.IsNullOrEmpty(LockedProjectName))
+                {
+                    if (LockedProjectName.Length >= bestLen && ContainsToken(lowTitle, LockedProjectName))
+                        return LockedProjectId;
+                }
+            }
+            return bestId;
+        }
+
+        /// <summary>
+        /// Learns HWND -> projectId automatically when a foreground window triggers an interactive turn start
+        /// (SessionStart or fresh PreInvocation #1 within 4.5s of user input), while strictly rejecting
+        /// background autonomous tool loops from hijacking an already-bound foreground window!
+        /// </summary>
+        public bool LearnFromHookEvent(
+            IntPtr fgHwnd,
+            bool isHostForeground,
+            string fgTitle,
+            string hookProjectId,
+            string hookEvent,
+            int invocationNum,
+            long turnStartedAtMs,
+            long nowUnixMs,
+            double lastInputAgeSec,
+            Func<IntPtr, bool> isWindowAlive)
+        {
+            if (!isHostForeground || fgHwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(hookProjectId)) return false;
+
+            string titleProj = MatchKnownProjectFromTitle(fgTitle);
+            if (!string.IsNullOrEmpty(titleProj))
+            {
+                lock (_sync) { _hwndToProject[fgHwnd] = titleProj; }
+                return string.Equals(titleProj, hookProjectId, StringComparison.OrdinalIgnoreCase);
+            }
+
+            string ev = (hookEvent ?? "").Trim();
+            bool freshTurn = turnStartedAtMs > 0 && Math.Abs(nowUnixMs - turnStartedAtMs) <= 4500;
+            bool recentInput = lastInputAgeSec >= 0 && lastInputAgeSec <= 5.0;
+            bool isInteractiveStart =
+                string.Equals(ev, "SessionStart", StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(ev, "PreInvocation", StringComparison.OrdinalIgnoreCase) && invocationNum <= 1 && freshTurn && recentInput);
+
+            lock (_sync)
+            {
+                string existingId;
+                bool hasExisting = _hwndToProject.TryGetValue(fgHwnd, out existingId) && !string.IsNullOrEmpty(existingId);
+
+                if (hasExisting)
+                {
+                    if (string.Equals(existingId, hookProjectId, StringComparison.OrdinalIgnoreCase)) return false;
+                    // Never allow background PostToolUse / PostInvocation / Stop / invocationNum>1 to hijack this HWND!
+                    if (!isInteractiveStart) return false;
+                    _hwndToProject[fgHwnd] = hookProjectId.Trim();
+                    return true;
+                }
+
+                // Unbound HWND: bind immediately on interactive start, or on fresh user-active hook
+                // provided hookProjectId isn't already owned by another live Antigravity window.
+                if (isInteractiveStart)
+                {
+                    _hwndToProject[fgHwnd] = hookProjectId.Trim();
+                    return true;
+                }
+
+                if (recentInput && (string.Equals(ev, "PreInvocation", StringComparison.OrdinalIgnoreCase) || string.Equals(ev, "PostToolUse", StringComparison.OrdinalIgnoreCase)))
+                {
+                    bool ownedElsewhere = false;
+                    foreach (var kv in _hwndToProject)
+                    {
+                        if (kv.Key != fgHwnd && string.Equals(kv.Value, hookProjectId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (isWindowAlive == null || isWindowAlive(kv.Key)) { ownedElsewhere = true; break; }
+                        }
+                    }
+                    if (!ownedElsewhere)
+                    {
+                        _hwndToProject[fgHwnd] = hookProjectId.Trim();
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public string ResolveForWindow(IntPtr hwnd, string windowTitle, out string routingMode)
+        {
+            lock (_sync)
+            {
+                if (!string.IsNullOrEmpty(LockedProjectId))
+                {
+                    routingMode = "locked";
+                    return LockedProjectId;
+                }
+            }
+            string titleProj = MatchKnownProjectFromTitle(windowTitle);
+            if (!string.IsNullOrEmpty(titleProj))
+            {
+                if (hwnd != IntPtr.Zero)
+                {
+                    lock (_sync) { _hwndToProject[hwnd] = titleProj; }
+                }
+                routingMode = "auto-title";
+                return titleProj;
+            }
+            if (hwnd != IntPtr.Zero)
+            {
+                lock (_sync)
+                {
+                    string boundId;
+                    if (_hwndToProject.TryGetValue(hwnd, out boundId) && !string.IsNullOrEmpty(boundId))
+                    {
+                        routingMode = "auto-hwnd";
+                        return boundId;
+                    }
+                }
+            }
+            routingMode = "global";
+            return "";
+        }
+
+        public bool ShouldHideForOtherProjectWindow(IntPtr hwnd, string fgTitle)
+        {
+            string lockId, lockName, lockPath;
+            lock (_sync)
+            {
+                if (string.IsNullOrEmpty(LockedProjectId)) return false;
+                lockId = LockedProjectId;
+                lockName = LockedProjectName;
+                lockPath = LockedProjectPath;
+            }
+            if (!string.IsNullOrWhiteSpace(fgTitle))
+            {
+                string lowTitle = fgTitle.ToLowerInvariant();
+                if (!string.IsNullOrEmpty(lockName) && ContainsToken(lowTitle, lockName)) return false;
+                if (!string.IsNullOrEmpty(lockPath))
+                {
+                    string leaf = System.IO.Path.GetFileName(lockPath.TrimEnd('\\', '/'));
+                    if (!string.IsNullOrEmpty(leaf) && ContainsToken(lowTitle, leaf)) return false;
+                }
+                string titleOther = MatchKnownProjectFromTitle(fgTitle);
+                if (!string.IsNullOrEmpty(titleOther) && !string.Equals(titleOther, lockId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            if (hwnd != IntPtr.Zero)
+            {
+                string boundId = GetBoundProjectForHwnd(hwnd);
+                if (!string.IsNullOrEmpty(boundId) && !string.Equals(boundId, lockId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool SelectQuotaGroupForModel(
+            IList groups,
+            string modelRaw,
+            DateTime utcNow,
+            out string groupId,
+            out string groupLabel,
+            out double used5hPct,
+            out double used7dPct,
+            out int reset5hMinutes)
+        {
+            groupId = "";
+            groupLabel = "";
+            used5hPct = -1;
+            used7dPct = -1;
+            reset5hMinutes = -1;
+            if (groups == null || groups.Count == 0) return false;
+
+            string lowMod = (modelRaw ?? "").ToLowerInvariant();
+            bool wantClaude = lowMod.Contains("claude") || lowMod.Contains("gpt");
+            string wantId = wantClaude ? "claude_gpt" : "gemini";
+
+            Dictionary<string, object> chosen = null;
+            foreach (object item in groups)
+            {
+                var g = item as Dictionary<string, object>;
+                if (g == null) continue;
+                if (chosen == null) chosen = g;
+                string gid = g.ContainsKey("id") && g["id"] != null ? Convert.ToString(g["id"]) : "";
+                if (string.Equals(gid, wantId, StringComparison.OrdinalIgnoreCase)) { chosen = g; break; }
+                if (string.Equals(gid, "gemini", StringComparison.OrdinalIgnoreCase) && !wantClaude) chosen = g;
+            }
+            if (chosen == null) return false;
+
+            groupId = chosen.ContainsKey("id") && chosen["id"] != null ? Convert.ToString(chosen["id"]) : wantId;
+            groupLabel = string.Equals(groupId, "claude_gpt", StringComparison.OrdinalIgnoreCase) ? "Claude" : "Gemini";
+
+            if (chosen.ContainsKey("fiveHour") && chosen["fiveHour"] is Dictionary<string, object>)
+            {
+                var b5 = (Dictionary<string, object>)chosen["fiveHour"];
+                if (b5.ContainsKey("usedPct") && b5["usedPct"] != null)
+                {
+                    try { used5hPct = Convert.ToDouble(b5["usedPct"], CultureInfo.InvariantCulture); } catch { }
+                }
+                else if (b5.ContainsKey("remainingPct") && b5["remainingPct"] != null)
+                {
+                    try { used5hPct = Math.Max(0.0, 100.0 - Convert.ToDouble(b5["remainingPct"], CultureInfo.InvariantCulture)); } catch { }
+                }
+                if (b5.ContainsKey("resetAt") && b5["resetAt"] != null)
+                {
+                    DateTime rUtc;
+                    if (DateTime.TryParse(Convert.ToString(b5["resetAt"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out rUtc) && rUtc > utcNow)
+                    {
+                        reset5hMinutes = Math.Max(1, (int)Math.Ceiling((rUtc - utcNow).TotalMinutes));
+                    }
+                }
+            }
+            if (chosen.ContainsKey("weekly") && chosen["weekly"] is Dictionary<string, object>)
+            {
+                var b7 = (Dictionary<string, object>)chosen["weekly"];
+                if (b7.ContainsKey("usedPct") && b7["usedPct"] != null)
+                {
+                    try { used7dPct = Convert.ToDouble(b7["usedPct"], CultureInfo.InvariantCulture); } catch { }
+                }
+                else if (b7.ContainsKey("remainingPct") && b7["remainingPct"] != null)
+                {
+                    try { used7dPct = Math.Max(0.0, 100.0 - Convert.ToDouble(b7["remainingPct"], CultureInfo.InvariantCulture)); } catch { }
+                }
+            }
+            return used5hPct >= 0 || used7dPct >= 0;
+        }
+
+        public static int RunSelfTest()
+        {
+            var r = new WindowProjectRouter();
+            r.RegisterProject("proj-skill", "skill-cost", "d:/skill-cost");
+            r.RegisterProject("proj-netflix", "netflix", "d:/netflix");
+
+            IntPtr hwndA = new IntPtr(0x1001);
+            IntPtr hwndB = new IntPtr(0x2002);
+            long t0 = 1796659000000L;
+            Func<IntPtr, bool> bothAlive = h => h == hwndA || h == hwndB;
+
+            // 1. Window A titled generic "Antigravity" starts interactive turn in skill-cost -> binds hwndA -> proj-skill
+            bool learnedA = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-skill", "PreInvocation", 1, t0 - 600, t0, 0.8, bothAlive);
+            if (!learnedA) { Console.Error.WriteLine("FAIL 1: hwndA did not learn proj-skill"); return 1; }
+
+            // 2. While Window A (skill-cost) stays foreground, background netflix fires PostToolUse & PreInvocation #3 -> MUST NOT hijack hwndA!
+            bool hijack1 = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-netflix", "PostToolUse", 2, t0 - 15000, t0 + 1000, 12.0, bothAlive);
+            bool hijack2 = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-netflix", "PreInvocation", 3, t0 - 15000, t0 + 1500, 0.5, bothAlive);
+            if (hijack1 || hijack2) { Console.Error.WriteLine("FAIL 2: background netflix hijacked hwndA"); return 2; }
+
+            // 3. User switches to Window B ("Antigravity") and submits prompt in netflix -> binds hwndB -> proj-netflix
+            bool learnedB = r.LearnFromHookEvent(hwndB, true, "Antigravity", "proj-netflix", "PreInvocation", 1, t0 + 2000, t0 + 2400, 0.4, bothAlive);
+            if (!learnedB) { Console.Error.WriteLine("FAIL 3: hwndB did not learn proj-netflix"); return 3; }
+
+            // 4. Switching focus between Window A and Window B resolves exact project in auto-hwnd mode even with identical "Antigravity" title!
+            string modeA, modeB;
+            string resA = r.ResolveForWindow(hwndA, "Antigravity", out modeA);
+            string resB = r.ResolveForWindow(hwndB, "Antigravity", out modeB);
+            if (resA != "proj-skill" || modeA != "auto-hwnd") { Console.Error.WriteLine("FAIL 4a: " + resA + "/" + modeA); return 4; }
+            if (resB != "proj-netflix" || modeB != "auto-hwnd") { Console.Error.WriteLine("FAIL 4b: " + resB + "/" + modeB); return 4; }
+
+            // 5. Explicit lock to skill-cost hides overlay on Window B (bound to netflix) and keeps showing on Window A!
+            r.SetLock("proj-skill", "skill-cost", "d:/skill-cost");
+            if (r.ShouldHideForOtherProjectWindow(hwndA, "Antigravity")) { Console.Error.WriteLine("FAIL 5a: locked skill-cost hid on hwndA"); return 5; }
+            if (!r.ShouldHideForOtherProjectWindow(hwndB, "Antigravity")) { Console.Error.WriteLine("FAIL 5b: locked skill-cost did NOT hide on hwndB"); return 5; }
+            r.SetLock("all", "", "");
+
+            // 6. Per-model-group quota resolution: Claude Sonnet 5.5 -> claude_gpt (40.8% used = 59.2% left); Gemini 4 Neon -> gemini (4% used = 96% left)
+            var groups = new ArrayList
+            {
+                new Dictionary<string, object> {
+                    { "id", "gemini" },
+                    { "fiveHour", new Dictionary<string, object> { { "usedPct", 4.0 }, { "remainingPct", 96.0 } } },
+                    { "weekly", new Dictionary<string, object> { { "usedPct", 23.0 } } }
+                },
+                new Dictionary<string, object> {
+                    { "id", "claude_gpt" },
+                    { "fiveHour", new Dictionary<string, object> { { "usedPct", 40.8 }, { "remainingPct", 59.2 } } },
+                    { "weekly", new Dictionary<string, object> { { "usedPct", 65.1 } } }
+                }
+            };
+            string gidC, glC, gidG, glG;
+            double u5C, u7C, u5G, u7G;
+            int r5C, r5G;
+            bool okC = SelectQuotaGroupForModel(groups, "claude-sonnet-5-5-medium", DateTime.UtcNow, out gidC, out glC, out u5C, out u7C, out r5C);
+            bool okG = SelectQuotaGroupForModel(groups, "gemini-4-neon-xhigh", DateTime.UtcNow, out gidG, out glG, out u5G, out u7G, out r5G);
+            if (!okC || gidC != "claude_gpt" || glC != "Claude" || Math.Abs(u5C - 40.8) > 0.01) { Console.Error.WriteLine("FAIL 6a: Claude quota mismatch"); return 6; }
+            if (!okG || gidG != "gemini" || glG != "Gemini" || Math.Abs(u5G - 4.0) > 0.01) { Console.Error.WriteLine("FAIL 6b: Gemini quota mismatch"); return 6; }
+
+            // 7. Prune closed window B leaves only hwndA
+            r.PruneDeadWindows(h => h == hwndA);
+            if (r.BoundWindowCount != 1 || r.GetBoundProjectForHwnd(hwndA) != "proj-skill") { Console.Error.WriteLine("FAIL 7: PruneDeadWindows failed"); return 7; }
+
+            Console.WriteLine("SELF_TEST_ROUTING_PASS (7/7)");
+            return 0;
+        }
     }
 
     public class Particle
@@ -183,7 +623,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 263;
+        private const int OVERLAY_REV = 264;
         private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
         private const int MAX_LIVE_FRAMES_NORMAL = 14;
         private const int MAX_LIVE_FRAMES_ECO = 8;
@@ -295,14 +735,16 @@ namespace AntigravityChibiOverlay
         private DateTime _startedAtUtc = DateTime.UtcNow;
         private DateTime _lastMemGovCheckUtc = DateTime.MinValue;
         private DateTime _lastAliveWriteUtc = DateTime.MinValue;
+        private DateTime _lastHwndPruneUtc = DateTime.MinValue;
+        private readonly WindowProjectRouter _router = new WindowProjectRouter();
         private string _projectScopeId = "";
         private string _projectScopeName = "";
         private string _projectScopePath = "";
         private string _attachedWindowTitle = "";
         private string _resolvedProjectId = "";
         private string _resolvedProjectName = "";
-        private readonly Dictionary<string, string> _knownProjectsById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, string> _knownProjectPathsById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private string _routingMode = "global";
+        private long _lastLearnedHookSeq = 0;
         private readonly Dictionary<string, BitmapImage> _accBitmaps = new Dictionary<string, BitmapImage>();
         private readonly Dictionary<string, AccessorySpec> _accessories = new Dictionary<string, AccessorySpec>();
         private readonly List<AccessorySpec> _accessoryOrder = new List<AccessorySpec>();
@@ -653,7 +1095,11 @@ namespace AntigravityChibiOverlay
                     { "ecoMode", _ecoMode },
                     { "guarded", _ramGuardedMode },
                     { "projectScope", string.IsNullOrEmpty(_projectScopeId) ? "all" : _projectScopeId },
-                    { "activeProjectName", !string.IsNullOrEmpty(_resolvedProjectName) ? _resolvedProjectName : (_live != null ? (_live.ProjectName ?? "") : "") }
+                    { "routingMode", _routingMode ?? "global" },
+                    { "boundWindows", _router.BoundWindowCount },
+                    { "activeProjectId", _resolvedProjectId ?? "" },
+                    { "activeProjectName", !string.IsNullOrEmpty(_resolvedProjectName) ? _resolvedProjectName : (_live != null ? (_live.ProjectName ?? "") : "") },
+                    { "quotaGroup", _live != null ? (_live.QuotaGroupLabel ?? "") : "" }
                 };
                 WriteTextAtomicUtf8NoBom(_alivePath, _json.Serialize(data));
                 _lastAliveWriteUtc = DateTime.UtcNow;
@@ -1111,27 +1557,18 @@ namespace AntigravityChibiOverlay
             catch { return ""; }
         }
 
-        private static string NormalizeScopeToken(string s)
+        private static double GetLastInputAgeSeconds()
         {
-            if (string.IsNullOrWhiteSpace(s)) return "";
-            return s.Trim().ToLowerInvariant().Replace('\\', '/').TrimEnd('/');
+            uint tick = QueryLastInputTick();
+            if (tick == 0) return 999.0;
+            uint nowTick = unchecked((uint)Environment.TickCount);
+            uint diff = unchecked(nowTick - tick);
+            return diff / 1000.0;
         }
 
-        private static bool ContainsProjectToken(string titleLower, string candidate)
+        private static string NormalizeScopeToken(string s)
         {
-            if (string.IsNullOrWhiteSpace(titleLower) || string.IsNullOrWhiteSpace(candidate)) return false;
-            string needle = candidate.Trim().ToLowerInvariant();
-            if (needle.Length < 2) return false;
-            int idx = titleLower.IndexOf(needle, StringComparison.Ordinal);
-            while (idx >= 0)
-            {
-                bool leftOk = idx == 0 || !char.IsLetterOrDigit(titleLower[idx - 1]);
-                int end = idx + needle.Length;
-                bool rightOk = end >= titleLower.Length || !char.IsLetterOrDigit(titleLower[end]);
-                if (leftOk && rightOk) return true;
-                idx = titleLower.IndexOf(needle, idx + 1, StringComparison.Ordinal);
-            }
-            return false;
+            return WindowProjectRouter.NormalizeToken(s);
         }
 
         private void RegisterKnownProjects(Dictionary<string, object> rootDoc)
@@ -1149,63 +1586,16 @@ namespace AntigravityChibiOverlay
                 string pname = GetStr(entry, "name");
                 if (string.IsNullOrEmpty(pname)) pname = GetStr(entry, "projectName");
                 string ppath = GetStr(entry, "folderPath");
-                if (!string.IsNullOrEmpty(pid) && !string.IsNullOrEmpty(pname))
-                {
-                    _knownProjectsById[pid] = pname;
-                    if (!string.IsNullOrEmpty(ppath)) _knownProjectPathsById[pid] = ppath;
-                }
+                _router.RegisterProject(pid, pname, ppath);
             }
         }
 
-        private string MatchKnownProjectFromTitle(string title)
+        private string ResolveEffectiveProjectId(IntPtr hwnd, string fgTitle)
         {
-            if (string.IsNullOrWhiteSpace(title)) return "";
-            string lowTitle = title.ToLowerInvariant();
-            string bestId = "";
-            int bestLen = 0;
-            foreach (var kv in _knownProjectsById)
-            {
-                string pname = kv.Value;
-                if (string.IsNullOrWhiteSpace(pname)) continue;
-                if (pname.Length > bestLen && ContainsProjectToken(lowTitle, pname))
-                {
-                    bestLen = pname.Length;
-                    bestId = kv.Key;
-                }
-            }
-            if (!string.IsNullOrEmpty(_projectScopeId) && !string.IsNullOrEmpty(_projectScopeName))
-            {
-                if (_projectScopeName.Length >= bestLen && ContainsProjectToken(lowTitle, _projectScopeName))
-                {
-                    return _projectScopeId;
-                }
-            }
-            return bestId;
-        }
-
-        private bool ShouldHideForOtherProjectWindow(string fgTitle)
-        {
-            if (string.IsNullOrEmpty(_projectScopeId)) return false;
-            if (string.IsNullOrWhiteSpace(fgTitle)) return false;
-            string lowTitle = fgTitle.ToLowerInvariant();
-            if (!string.IsNullOrEmpty(_projectScopeName) && ContainsProjectToken(lowTitle, _projectScopeName)) return false;
-            if (!string.IsNullOrEmpty(_projectScopePath))
-            {
-                string leaf = System.IO.Path.GetFileName(_projectScopePath.TrimEnd('\\', '/'));
-                if (!string.IsNullOrEmpty(leaf) && ContainsProjectToken(lowTitle, leaf)) return false;
-            }
-            string matchedOther = MatchKnownProjectFromTitle(fgTitle);
-            if (!string.IsNullOrEmpty(matchedOther) && !string.Equals(matchedOther, _projectScopeId, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            return false;
-        }
-
-        private string ResolveEffectiveProjectId(string fgTitle)
-        {
-            if (!string.IsNullOrEmpty(_projectScopeId)) return _projectScopeId;
-            return MatchKnownProjectFromTitle(fgTitle);
+            string mode;
+            string pid = _router.ResolveForWindow(hwnd, fgTitle, out mode);
+            _routingMode = mode;
+            return pid;
         }
 
         private Dictionary<string, object> FindProjectDict(Dictionary<string, object> rootDoc, string wantId, string wantName, string wantPath)
@@ -1253,8 +1643,15 @@ namespace AntigravityChibiOverlay
                 }
             }
 
+            if ((now - _lastHwndPruneUtc).TotalSeconds >= 10.0)
+            {
+                _lastHwndPruneUtc = now;
+                _router.PruneDeadWindows(h => IsWindow(h));
+            }
+
             IntPtr fg = GetForegroundWindow();
             IntPtr target = IntPtr.Zero;
+            IntPtr prevAttached = _attachedHwnd;
             _isHostForeground = false;
 
             IntPtr resolvedHost = ResolveForegroundAntigravityWindow(fg, now);
@@ -1272,18 +1669,21 @@ namespace AntigravityChibiOverlay
             if (target != IntPtr.Zero)
             {
                 string fgTitle = SafeGetWindowTitle(target);
-                if (ShouldHideForOtherProjectWindow(fgTitle))
+                if (_router.ShouldHideForOtherProjectWindow(target, fgTitle))
                 {
                     target = IntPtr.Zero;
                 }
-                else if (fgTitle != _attachedWindowTitle)
+                else
                 {
-                    _attachedWindowTitle = fgTitle;
-                    if (string.IsNullOrEmpty(_projectScopeId))
+                    bool hwndChanged = target != prevAttached;
+                    bool titleChanged = fgTitle != _attachedWindowTitle;
+                    if (titleChanged) _attachedWindowTitle = fgTitle;
+                    if (hwndChanged || titleChanged)
                     {
-                        string titleProj = MatchKnownProjectFromTitle(fgTitle);
-                        if (!string.Equals(titleProj, _resolvedProjectId, StringComparison.OrdinalIgnoreCase))
+                        string nextProj = ResolveEffectiveProjectId(target, fgTitle);
+                        if (!string.Equals(nextProj, _resolvedProjectId, StringComparison.OrdinalIgnoreCase))
                         {
+                            _activeTranscriptPath = null;
                             _lastRenderedBubbleKey = "";
                             RefreshLiveStateAsync();
                         }
@@ -2259,6 +2659,7 @@ namespace AntigravityChibiOverlay
                     _projectScopeId = nextScopeId;
                     _projectScopeName = nextScopeName;
                     _projectScopePath = nextScopePath;
+                    _router.SetLock(_projectScopeId, _projectScopeName, _projectScopePath);
                     _activeTranscriptPath = null;
                     _lastRenderedBubbleKey = "";
                     changed = true;
@@ -2357,7 +2758,39 @@ namespace AntigravityChibiOverlay
                 _lastPhaseWriteUtc = wt;
                 RegisterKnownProjects(doc);
 
-                string effProj = ResolveEffectiveProjectId(_attachedWindowTitle);
+                long nowUnixMs = (long)(now - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                long topSeq = (long)GetDouble(doc, "seq");
+                if (topSeq > _lastLearnedHookSeq)
+                {
+                    _lastLearnedHookSeq = topSeq;
+                    string hookPid = GetStr(doc, "projectId");
+                    string hookEv = GetStr(doc, "event");
+                    int hookInv = (int)Math.Round(GetDouble(doc, "invocationNum"));
+                    long hookTurnMs = (long)GetDouble(doc, "turnStartedAtMs");
+                    if (hookTurnMs <= 0) hookTurnMs = (long)GetDouble(doc, "updatedAtMs");
+                    if (!string.IsNullOrEmpty(hookPid))
+                    {
+                        bool rebound = _router.LearnFromHookEvent(
+                            _attachedHwnd,
+                            _isHostForeground,
+                            _attachedWindowTitle,
+                            hookPid,
+                            hookEv,
+                            hookInv,
+                            hookTurnMs,
+                            nowUnixMs,
+                            GetLastInputAgeSeconds(),
+                            h => IsWindow(h));
+                        if (rebound)
+                        {
+                            _activeTranscriptPath = null;
+                            _lastRenderedBubbleKey = "";
+                            RefreshLiveStateAsync();
+                        }
+                    }
+                }
+
+                string effProj = ResolveEffectiveProjectId(_attachedHwnd, _attachedWindowTitle);
                 Dictionary<string, object> phaseNode = doc;
                 bool phaseBelongsToScope = true;
                 if (!string.IsNullOrEmpty(effProj))
@@ -2388,8 +2821,6 @@ namespace AntigravityChibiOverlay
                         EnsureTranscriptWatcher(tp);
                     }
                 }
-
-                long nowUnixMs = (long)(now - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
 
                 long reqRev = (long)GetDouble(doc, "requiredOverlayRev");
                 if (reqRev > OVERLAY_REV)
@@ -3002,6 +3433,45 @@ namespace AntigravityChibiOverlay
                 miGuard.Items.Add(subG);
             }
             cm.Items.Add(miGuard);
+
+            var miWinProj = new MenuItem { Header = "Dự án cửa sổ này (" + (!string.IsNullOrEmpty(_resolvedProjectName) ? _resolvedProjectName : "Tự động") + ")" };
+            string boundNow = _router.GetBoundProjectForHwnd(_attachedHwnd);
+            var miAutoWin = new MenuItem
+            {
+                Header = "Tự động theo cửa sổ Antigravity",
+                IsCheckable = true,
+                IsChecked = string.IsNullOrEmpty(boundNow) && string.IsNullOrEmpty(_projectScopeId)
+            };
+            miAutoWin.Click += (s, e) =>
+            {
+                _router.PinWindow(_attachedHwnd, "");
+                _activeTranscriptPath = null;
+                _lastRenderedBubbleKey = "";
+                RefreshLiveStateAsync();
+            };
+            miWinProj.Items.Add(miAutoWin);
+            var knownProjList = _router.SnapshotKnownProjects();
+            if (knownProjList.Count > 0) miWinProj.Items.Add(new Separator());
+            for (int pi = 0; pi < knownProjList.Count; pi++)
+            {
+                string pidVal = knownProjList[pi].Key;
+                string pnmVal = knownProjList[pi].Value;
+                var subP = new MenuItem
+                {
+                    Header = pnmVal,
+                    IsCheckable = true,
+                    IsChecked = string.Equals(boundNow, pidVal, StringComparison.OrdinalIgnoreCase)
+                };
+                subP.Click += (s, e) =>
+                {
+                    _router.PinWindow(_attachedHwnd, pidVal);
+                    _activeTranscriptPath = null;
+                    _lastRenderedBubbleKey = "";
+                    RefreshLiveStateAsync();
+                };
+                miWinProj.Items.Add(subP);
+            }
+            cm.Items.Add(miWinProj);
 
             var miRoam = new MenuItem { Header = "Chạy khi AI đang thực thi tool", IsCheckable = true, IsChecked = _roamEnabled };
             miRoam.Click += (s, e) =>
@@ -3902,14 +4372,16 @@ namespace AntigravityChibiOverlay
             {
                 int rem5 = (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota5hPct));
                 string rst = FormatResetMinutes(_live.Reset5hMinutes);
+                string grpTag = !string.IsNullOrEmpty(_live.QuotaGroupLabel) ? (" " + _live.QuotaGroupLabel) : "";
                 return rst != null
-                    ? string.Format("quota 5h còn {0}% (làm mới sau {1})", rem5, rst)
-                    : string.Format("quota 5h còn {0}%", rem5);
+                    ? string.Format("quota 5h{0} còn {1}% (làm mới sau {2})", grpTag, rem5, rst)
+                    : string.Format("quota 5h{0} còn {1}%", grpTag, rem5);
             }
             if (_live.Quota7dPct >= 0)
             {
                 int rem7 = (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota7dPct));
-                return string.Format("quota tuần còn {0}%", rem7);
+                string grpTag7 = !string.IsNullOrEmpty(_live.QuotaGroupLabel) ? (" " + _live.QuotaGroupLabel) : "";
+                return string.Format("quota tuần{0} còn {1}%", grpTag7, rem7);
             }
             return null;
         }
@@ -4251,7 +4723,7 @@ namespace AntigravityChibiOverlay
             }
             catch { }
 
-            string effProj = ResolveEffectiveProjectId(_attachedWindowTitle);
+            string effProj = ResolveEffectiveProjectId(_attachedHwnd, _attachedWindowTitle);
             if (!string.Equals(effProj, _resolvedProjectId, StringComparison.OrdinalIgnoreCase))
             {
                 _resolvedProjectId = effProj;
@@ -4259,22 +4731,28 @@ namespace AntigravityChibiOverlay
             }
             bool isScoped = !string.IsNullOrEmpty(effProj);
             string scopedTranscriptPath = null;
+            IList liveQuotaGroups = null;
 
             // 1b. Read Token Cost telemetry from live.json (strictly per-project when scoped!)
             try
             {
                 if (liveDoc != null)
                 {
-                    // Quota is account-wide; model pool (Gemini vs Claude) is refined in step 5 using this project's Model
+                    // Quota groups are account-wide; exact model group (Claude vs Gemini) is selected in step 5 using THIS project's Model!
                     if (liveDoc.ContainsKey("quota") && liveDoc["quota"] is Dictionary<string, object>)
                     {
                         var qd = (Dictionary<string, object>)liveDoc["quota"];
                         string qs = GetStr(qd, "quotaSource");
                         if (!string.IsNullOrEmpty(qs)) snap.QuotaSource = qs;
-                        if (qd.ContainsKey("pct5h") && qd["pct5h"] != null) snap.Quota5hPct = GetDouble(qd, "pct5h");
-                        if (qd.ContainsKey("pct7d") && qd["pct7d"] != null) snap.Quota7dPct = GetDouble(qd, "pct7d");
-                        if (qd.ContainsKey("nextReleaseInMinutes") && qd["nextReleaseInMinutes"] != null)
-                            snap.Reset5hMinutes = (int)Math.Round(GetDouble(qd, "nextReleaseInMinutes"));
+                        if (qd.ContainsKey("groups") && qd["groups"] is IList)
+                            liveQuotaGroups = (IList)qd["groups"];
+                        else
+                        {
+                            if (qd.ContainsKey("pct5h") && qd["pct5h"] != null) snap.Quota5hPct = GetDouble(qd, "pct5h");
+                            if (qd.ContainsKey("pct7d") && qd["pct7d"] != null) snap.Quota7dPct = GetDouble(qd, "pct7d");
+                            if (qd.ContainsKey("nextReleaseInMinutes") && qd["nextReleaseInMinutes"] != null)
+                                snap.Reset5hMinutes = (int)Math.Round(GetDouble(qd, "nextReleaseInMinutes"));
+                        }
                     }
 
                     Dictionary<string, object> projLive = isScoped
@@ -4381,8 +4859,8 @@ namespace AntigravityChibiOverlay
                     }
                     else
                     {
-                        string knownNm;
-                        if (_knownProjectsById.TryGetValue(effProj, out knownNm) && !string.IsNullOrEmpty(knownNm))
+                        string knownNm = _router.GetProjectName(effProj);
+                        if (!string.IsNullOrEmpty(knownNm))
                             snap.ProjectName = knownNm;
                         else if (!string.IsNullOrEmpty(_projectScopeName))
                             snap.ProjectName = _projectScopeName;
@@ -4689,7 +5167,8 @@ namespace AntigravityChibiOverlay
                 if (lowModCheck.Contains(HEAVY_MODELS[i])) { snap.IsHeavyModel = true; break; }
             }
 
-            // 5. Prefer freshest live server-side Antigravity quota from ag-usage.json
+            // 5. Strictly pick live Antigravity quota group matching THIS project's Model (Claude vs Gemini!)
+            bool quotaGroupResolved = false;
             try
             {
                 string agUsageFp = ResolveReadPath(_agUsagePath, _legacyAgUsagePath);
@@ -4702,47 +5181,38 @@ namespace AntigravityChibiOverlay
                         if (udoc != null && udoc.ContainsKey("groups") && udoc["groups"] is IList)
                         {
                             snap.QuotaSource = (udoc.ContainsKey("stale") && Convert.ToBoolean(udoc["stale"])) ? "antigravity_cached" : "antigravity_live";
-                            IList groups = (IList)udoc["groups"];
-                            string wantId = (lowModCheck.Contains("claude") || lowModCheck.Contains("gpt")) ? "claude_gpt" : "gemini";
-                            Dictionary<string, object> chosen = null;
-                            foreach (object item in groups)
+                            string gid, glbl;
+                            double u5, u7;
+                            int r5;
+                            if (WindowProjectRouter.SelectQuotaGroupForModel((IList)udoc["groups"], snap.Model, DateTime.UtcNow, out gid, out glbl, out u5, out u7, out r5))
                             {
-                                var g = item as Dictionary<string, object>;
-                                if (g == null) continue;
-                                if (chosen == null) chosen = g;
-                                string gid = GetStr(g, "id");
-                                if (gid == wantId) { chosen = g; break; }
-                                if (gid == "gemini" && wantId != "claude_gpt") chosen = g;
-                            }
-                            if (chosen != null)
-                            {
-                                if (chosen.ContainsKey("fiveHour") && chosen["fiveHour"] is Dictionary<string, object>)
-                                {
-                                    var b5 = (Dictionary<string, object>)chosen["fiveHour"];
-                                    if (b5.ContainsKey("usedPct") && b5["usedPct"] != null)
-                                        snap.Quota5hPct = GetDouble(b5, "usedPct");
-                                    string rAt = GetStr(b5, "resetAt");
-                                    if (!string.IsNullOrEmpty(rAt))
-                                    {
-                                        DateTime rUtc;
-                                        if (DateTime.TryParse(rAt, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out rUtc) && rUtc > DateTime.UtcNow)
-                                        {
-                                            snap.Reset5hMinutes = Math.Max(1, (int)Math.Ceiling((rUtc - DateTime.UtcNow).TotalMinutes));
-                                        }
-                                    }
-                                }
-                                if (chosen.ContainsKey("weekly") && chosen["weekly"] is Dictionary<string, object>)
-                                {
-                                    var b7 = (Dictionary<string, object>)chosen["weekly"];
-                                    if (b7.ContainsKey("usedPct") && b7["usedPct"] != null)
-                                        snap.Quota7dPct = GetDouble(b7, "usedPct");
-                                }
+                                snap.QuotaGroupId = gid;
+                                snap.QuotaGroupLabel = glbl;
+                                if (u5 >= 0) snap.Quota5hPct = u5;
+                                if (u7 >= 0) snap.Quota7dPct = u7;
+                                if (r5 > 0) snap.Reset5hMinutes = r5;
+                                quotaGroupResolved = true;
                             }
                         }
                     }
                 }
             }
             catch { }
+
+            if (!quotaGroupResolved && liveQuotaGroups != null)
+            {
+                string gid, glbl;
+                double u5, u7;
+                int r5;
+                if (WindowProjectRouter.SelectQuotaGroupForModel(liveQuotaGroups, snap.Model, DateTime.UtcNow, out gid, out glbl, out u5, out u7, out r5))
+                {
+                    snap.QuotaGroupId = gid;
+                    snap.QuotaGroupLabel = glbl;
+                    if (u5 >= 0) snap.Quota5hPct = u5;
+                    if (u7 >= 0) snap.Quota7dPct = u7;
+                    if (r5 > 0) snap.Reset5hMinutes = r5;
+                }
+            }
 
             return snap;
         }
@@ -5232,6 +5702,17 @@ namespace AntigravityChibiOverlay
         [STAThread]
         public static void Main(string[] args)
         {
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (args[i] == "--self-test-routing")
+                    {
+                        Environment.Exit(WindowProjectRouter.RunSelfTest());
+                        return;
+                    }
+                }
+            }
             // SoftwareOnly eliminates DirectX 9 MILCore GPU surface + D3D9 allocation (~40-50 MB RAM saved immediately!)
             RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
             CliOptions cli = ParseCli(args);

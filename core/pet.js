@@ -136,6 +136,52 @@ function buildFastTranscriptMeta(rawPath) {
   }
 }
 
+function resolveModelQuotaFromGroups(groups, modelRaw, nowMs = Date.now()) {
+  if (!Array.isArray(groups) || groups.length === 0) return null;
+  const lowMod = String(modelRaw || '').toLowerCase();
+  const wantClaude = lowMod.includes('claude') || lowMod.includes('gpt');
+  const grp =
+    groups.find((g) => g && g.id === (wantClaude ? 'claude_gpt' : 'gemini')) ||
+    groups.find((g) => g && g.id === 'gemini') ||
+    groups[0];
+  if (!grp) return null;
+  const quotaGroupId = grp.id || (wantClaude ? 'claude_gpt' : 'gemini');
+  const quotaGroupLabel = quotaGroupId === 'claude_gpt' ? 'Claude' : 'Gemini';
+  let quota5hPct = null;
+  let quota7dPct = null;
+  let reset5hMinutes = null;
+  if (grp.fiveHour) {
+    if (Number.isFinite(Number(grp.fiveHour.usedPct))) {
+      quota5hPct = Number(Number(grp.fiveHour.usedPct).toFixed(1));
+    } else if (Number.isFinite(Number(grp.fiveHour.remainingPct))) {
+      quota5hPct = Number(Math.max(0, 100 - Number(grp.fiveHour.remainingPct)).toFixed(1));
+    }
+    const rMs = grp.fiveHour.resetAt ? Date.parse(grp.fiveHour.resetAt) : null;
+    if (rMs && rMs > nowMs) reset5hMinutes = Math.max(1, Math.ceil((rMs - nowMs) / 60000));
+  }
+  if (grp.weekly) {
+    if (Number.isFinite(Number(grp.weekly.usedPct))) {
+      quota7dPct = Number(Number(grp.weekly.usedPct).toFixed(1));
+    } else if (Number.isFinite(Number(grp.weekly.remainingPct))) {
+      quota7dPct = Number(Math.max(0, 100 - Number(grp.weekly.remainingPct)).toFixed(1));
+    }
+  }
+  const quota5hRemainingPct = quota5hPct != null ? Number(Math.max(0, 100 - quota5hPct).toFixed(1)) : null;
+  const quota7dRemainingPct = quota7dPct != null ? Number(Math.max(0, 100 - quota7dPct).toFixed(1)) : null;
+  const remVals = [quota5hRemainingPct, quota7dRemainingPct].filter((v) => v != null && Number.isFinite(v));
+  const minRemainingPct = remVals.length ? Math.min(...remVals) : null;
+  return {
+    quotaGroupId,
+    quotaGroupLabel,
+    quota5hPct,
+    quota7dPct,
+    quota5hRemainingPct,
+    quota7dRemainingPct,
+    reset5hMinutes,
+    minRemainingPct
+  };
+}
+
 function normalizeScopeKey(val) {
   return String(val || '').trim().toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '');
 }
@@ -648,41 +694,51 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true, 
   const activeCanonicalModel = resolvedModelObj && resolvedModelObj.matched ? resolvedModelObj.canonicalId : (model || null);
   const isHeavyModel = Boolean(activeCanonicalModel && HEAVY_CANONICAL_MODELS.has(activeCanonicalModel));
 
-  // Real Quota resolution (ONLY from live/cached Antigravity `/usage` or explicit user calibration)
+  // Real Quota resolution strictly matching THIS project's active model family (Claude vs Gemini!)
   let quotaSource = liveDoc?.quota?.quotaSource || 'unavailable';
+  let quotaGroupId = null;
+  let quotaGroupLabel = null;
   let quota5hPct = null;
   let quota7dPct = null;
-  let reset5hMinutes = liveDoc?.quota?.nextReleaseInMinutes ?? null;
+  let reset5hMinutes = null;
   let planLabel = liveDoc?.quota?.planLabel || cfg.settings.subscriptionPlan.toUpperCase();
 
   if (includeQuota) {
     try {
       const q = getQuotaStatus({ plan: plan || null, geminiHome });
       quotaSource = q.quotaSource;
-      quota5hPct = q.window5h.enabled && q.window5h.pct != null ? Number(q.window5h.pct.toFixed(1)) : null;
-      quota7dPct = q.window7d.pct != null ? Number(q.window7d.pct.toFixed(1)) : null;
-      reset5hMinutes = q.window5h.nextReleaseInMinutes ?? null;
       planLabel = q.plan.label;
+      const byGrp = resolveModelQuotaFromGroups(q.liveUsage?.groups, model, nowMs);
+      if (byGrp) {
+        quotaGroupId = byGrp.quotaGroupId;
+        quotaGroupLabel = byGrp.quotaGroupLabel;
+        quota5hPct = byGrp.quota5hPct;
+        quota7dPct = byGrp.quota7dPct;
+        reset5hMinutes = byGrp.reset5hMinutes;
+      } else {
+        quota5hPct = q.window5h.enabled && q.window5h.pct != null ? Number(q.window5h.pct.toFixed(1)) : null;
+        quota7dPct = q.window7d.pct != null ? Number(q.window7d.pct.toFixed(1)) : null;
+        reset5hMinutes = q.window5h.nextReleaseInMinutes ?? null;
+      }
     } catch {}
-  } else if (!geminiHome) {
-    const cachedLiveUsage = readCachedAntigravityUsage();
-    if (cachedLiveUsage && Array.isArray(cachedLiveUsage.groups) && cachedLiveUsage.groups.length > 0) {
+  } else {
+    const cachedLiveUsage = !geminiHome ? readCachedAntigravityUsage() : null;
+    const grpFromCache = cachedLiveUsage?.groups ? resolveModelQuotaFromGroups(cachedLiveUsage.groups, model, nowMs) : null;
+    if (grpFromCache) {
       quotaSource = cachedLiveUsage.stale ? 'antigravity_cached' : 'antigravity_live';
-      const lowMod = String(model || '').toLowerCase();
-      const wantClaude = lowMod.includes('claude') || lowMod.includes('gpt');
-      const grp =
-        cachedLiveUsage.groups.find((g) => g.id === (wantClaude ? 'claude_gpt' : 'gemini')) ||
-        cachedLiveUsage.groups.find((g) => g.id === 'gemini') ||
-        cachedLiveUsage.groups[0];
-      if (grp) {
-        if (grp.fiveHour && Number.isFinite(Number(grp.fiveHour.usedPct))) {
-          quota5hPct = Number(Number(grp.fiveHour.usedPct).toFixed(1));
-          const rMs = grp.fiveHour.resetAt ? Date.parse(grp.fiveHour.resetAt) : null;
-          reset5hMinutes = rMs && rMs > nowMs ? Math.max(1, Math.ceil((rMs - nowMs) / 60000)) : null;
-        }
-        if (grp.weekly && Number.isFinite(Number(grp.weekly.usedPct))) {
-          quota7dPct = Number(Number(grp.weekly.usedPct).toFixed(1));
-        }
+      quotaGroupId = grpFromCache.quotaGroupId;
+      quotaGroupLabel = grpFromCache.quotaGroupLabel;
+      quota5hPct = grpFromCache.quota5hPct;
+      quota7dPct = grpFromCache.quota7dPct;
+      reset5hMinutes = grpFromCache.reset5hMinutes;
+    } else if (liveDoc?.quota?.groups) {
+      const grpFromLive = resolveModelQuotaFromGroups(liveDoc.quota.groups, model, nowMs);
+      if (grpFromLive) {
+        quotaGroupId = grpFromLive.quotaGroupId;
+        quotaGroupLabel = grpFromLive.quotaGroupLabel;
+        quota5hPct = grpFromLive.quota5hPct;
+        quota7dPct = grpFromLive.quota7dPct;
+        reset5hMinutes = grpFromLive.reset5hMinutes;
       }
     } else if (liveDoc?.quota) {
       if (liveDoc.quota.pct5h != null && Number.isFinite(Number(liveDoc.quota.pct5h))) {
@@ -691,6 +747,7 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true, 
       if (liveDoc.quota.pct7d != null && Number.isFinite(Number(liveDoc.quota.pct7d))) {
         quota7dPct = Number(Number(liveDoc.quota.pct7d).toFixed(1));
       }
+      reset5hMinutes = liveDoc.quota.nextReleaseInMinutes ?? null;
     }
   }
 
@@ -816,7 +873,11 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true, 
         ecoMode: Boolean(ad.ecoMode),
         guarded: Boolean(ad.guarded),
         projectScope: ad.projectScope || 'all',
-        activeProjectName: ad.activeProjectName || ''
+        routingMode: ad.routingMode || 'global',
+        boundWindows: Number(ad.boundWindows) || 0,
+        activeProjectId: ad.activeProjectId || '',
+        activeProjectName: ad.activeProjectName || '',
+        quotaGroup: ad.quotaGroup || ''
       };
     }
   } catch {}
@@ -854,6 +915,8 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true, 
     lastTurnCostUsd,
     lastTurnCostVnd,
     quotaSource,
+    quotaGroupId,
+    quotaGroupLabel,
     quota5hPct,
     quota7dPct,
     quota5hRemainingPct,
@@ -905,7 +968,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 263;
+const OVERLAY_REV = 264;
 
 function isPidAlive(pid) {
   const n = Number(pid);
@@ -1517,6 +1580,7 @@ module.exports = {
   DEFAULT_PET_ID,
   CANONICAL_POSES,
   normalizeCompactTranscriptPath,
+  resolveModelQuotaFromGroups,
   syncPetProjectScope,
   getLivePetState,
   getOverlayDir,
