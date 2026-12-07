@@ -368,7 +368,7 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true, 
   const explicitProj = (typeof project === 'string' && project.trim() && project.trim() !== 'all')
     ? project.trim()
     : null;
-  const savedScope = (typeof cfg.settings?.pet?.projectScope === 'string' && cfg.settings.pet.projectScope.trim() && cfg.settings.pet.projectScope.trim() !== 'all')
+  const savedScope = (!geminiHome && typeof cfg.settings?.pet?.projectScope === 'string' && cfg.settings.pet.projectScope.trim() && cfg.settings.pet.projectScope.trim() !== 'all')
     ? cfg.settings.pet.projectScope.trim()
     : null;
   const scopedProjectId = explicitProj || (project === 'all' ? null : savedScope);
