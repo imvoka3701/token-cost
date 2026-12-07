@@ -1,5 +1,5 @@
-// Procedural 12-Pose Articulated Cel-Shaded Chibi Avatar Maker (320x320 True RGBA)
-// Zero external dependencies, zero background cutout artifacts, genuine per-pose kinematics across all 12 AI states.
+// Procedural 12-Pose Articulated Cel-Shaded Chibi Avatar Studio Engine (320x320 True RGBA)
+// Zero external dependencies, zero cutout artifacts, live per-part cropped thumbnails & non-destructive spec persistence.
 
 import { PET_STATES } from './pet-sprites.js';
 
@@ -7,13 +7,18 @@ const SIZE = 320;
 const SHEET_CELL = 224;
 const INK = '#141926';
 
-export const AVATAR_ARCHETYPES = [
+export const AVATAR_PRESETS = [
   {
-    id: 'cyber-hoodie',
-    nameVi: 'Coder Áo Hoodie',
-    nameEn: 'Tech Hoodie Coder',
+    id: 'kuro-dev',
+    nameVi: 'Kuro Dev',
+    nameEn: 'Kuro Dev',
+    tagVi: 'Hoodie',
+    tagEn: 'Hoodie',
+    archetype: 'cyber-hoodie',
+    outfitStyle: 'hoodie',
     headStyle: 'spiky',
     eyeStyle: 'anime',
+    mouthStyle: 'smile',
     gearProp: 'keyboard',
     suitColor: '#2563EB',
     hairColor: '#1E293B',
@@ -21,11 +26,16 @@ export const AVATAR_ARCHETYPES = [
     skinTone: '#FFE4D6'
   },
   {
-    id: 'mecha-unit',
-    nameVi: 'Cơ Giáp Aegis SD',
-    nameEn: 'Aegis SD Mecha',
+    id: 'aegis-01',
+    nameVi: 'Aegis-01',
+    nameEn: 'Aegis-01',
+    tagVi: 'Mecha',
+    tagEn: 'Mecha',
+    archetype: 'mecha-unit',
+    outfitStyle: 'mecha',
     headStyle: 'mecha',
     eyeStyle: 'visor',
+    mouthStyle: 'calm',
     gearProp: 'katana',
     suitColor: '#E2E8F0',
     hairColor: '#334155',
@@ -33,11 +43,16 @@ export const AVATAR_ARCHETYPES = [
     skinTone: '#F1F5F9'
   },
   {
-    id: 'neko-hacker',
-    nameVi: 'Neko Netrunner',
-    nameEn: 'Neko Netrunner',
+    id: 'mimi-cyber',
+    nameVi: 'Mimi Neko',
+    nameEn: 'Mimi Neko',
+    tagVi: 'Neko',
+    tagEn: 'Neko',
+    archetype: 'neko-hacker',
+    outfitStyle: 'jacket',
     headStyle: 'twintail',
     eyeStyle: 'starry',
+    mouthStyle: 'cat',
     gearProp: 'orb',
     suitColor: '#7C3AED',
     hairColor: '#F472B6',
@@ -45,48 +60,115 @@ export const AVATAR_ARCHETYPES = [
     skinTone: '#FFE6DC'
   },
   {
-    id: 'kitsune-sage',
-    nameVi: 'Hồ Ly Tinh Anh',
-    nameEn: 'Astral Kitsune',
-    headStyle: 'bob',
+    id: 'haku-kitsune',
+    nameVi: 'Haku Hồ Ly',
+    nameEn: 'Haku Kitsune',
+    tagVi: 'Ronin',
+    tagEn: 'Ronin',
+    archetype: 'kitsune-sage',
+    outfitStyle: 'haori',
+    headStyle: 'kitsune',
     eyeStyle: 'focused',
-    gearProp: 'coffee',
+    mouthStyle: 'smirk',
+    gearProp: 'katana',
     suitColor: '#DC2626',
     hairColor: '#F8FAFC',
     eyeColor: '#F59E0B',
     skinTone: '#FFE4D6'
+  },
+  {
+    id: 'sora-street',
+    nameVi: 'Sora Coder',
+    nameEn: 'Sora Coder',
+    tagVi: 'Street',
+    tagEn: 'Street',
+    archetype: 'cyber-hoodie',
+    outfitStyle: 'jacket',
+    headStyle: 'bob',
+    eyeStyle: 'glasses',
+    mouthStyle: 'grin',
+    gearProp: 'coffee',
+    suitColor: '#F59E0B',
+    hairColor: '#312E81',
+    eyeColor: '#38BDF8',
+    skinTone: '#FCDCC7'
+  },
+  {
+    id: 'matcha-kigu',
+    nameVi: 'Matcha Ếch',
+    nameEn: 'Matcha Kigu',
+    tagVi: 'Kigu',
+    tagEn: 'Kigu',
+    archetype: 'cyber-hoodie',
+    outfitStyle: 'onesie',
+    headStyle: 'hood',
+    eyeStyle: 'anime',
+    mouthStyle: 'cat',
+    gearProp: 'coffee',
+    suitColor: '#10B981',
+    hairColor: '#1F2937',
+    eyeColor: '#FACC15',
+    skinTone: '#FFE8DC'
   }
 ];
 
+// Kept for backward compatibility with existing tests/imports
+export const AVATAR_ARCHETYPES = AVATAR_PRESETS.slice(0, 4).map((p) => ({
+  ...p,
+  id: p.archetype
+}));
+
 export const AVATAR_HEAD_STYLES = [
-  { id: 'spiky',    nameVi: 'Tóc Anime Rối',   nameEn: 'Anime Messy' },
-  { id: 'bob',      nameVi: 'Tóc Bob Layer',   nameEn: 'Layered Bob' },
-  { id: 'twintail', nameVi: 'Tai Mèo Cyber',   nameEn: 'Cyber Neko' },
-  { id: 'hood',     nameVi: 'Trùm Mũ Tech',    nameEn: 'Tech Hood' },
-  { id: 'mecha',    nameVi: 'Giáp V-Fin SD',   nameEn: 'Mecha V-Fin' }
+  { id: 'spiky',    nameVi: 'Tóc Nhím',    nameEn: 'Spiky Hair' },
+  { id: 'bob',      nameVi: 'Tóc Bob',     nameEn: 'Layered Bob' },
+  { id: 'twintail', nameVi: 'Tai Mèo',     nameEn: 'Cyber Neko' },
+  { id: 'kitsune',  nameVi: 'Tai Hồ Ly',   nameEn: 'Kitsune Ears' },
+  { id: 'hood',     nameVi: 'Trùm Mũ',     nameEn: 'Tech Hood' },
+  { id: 'mecha',    nameVi: 'Giáp V-Fin',  nameEn: 'Mecha V-Fin' }
+];
+
+export const AVATAR_OUTFITS = [
+  { id: 'hoodie', nameVi: 'Hoodie Tech', nameEn: 'Tech Hoodie' },
+  { id: 'mecha',  nameVi: 'Cơ Giáp SD',  nameEn: 'SD Mecha' },
+  { id: 'jacket', nameVi: 'Bomber Cyber',nameEn: 'Cyber Bomber' },
+  { id: 'haori',  nameVi: 'Áo Haori',    nameEn: 'Ronin Haori' },
+  { id: 'onesie', nameVi: 'Đồ Kigurumi', nameEn: 'Cozy Onesie' }
 ];
 
 export const AVATAR_EYE_STYLES = [
-  { id: 'anime',   nameVi: 'Mắt Anime Sáng', nameEn: 'Bright Anime' },
-  { id: 'visor',   nameVi: 'Kính LED Cyber', nameEn: 'Cyber Visor' },
-  { id: 'focused', nameVi: 'Điềm Tĩnh Sắc',  nameEn: 'Sharp Focus' },
-  { id: 'starry',  nameVi: 'Mắt Quang Tinh', nameEn: 'Starlight' },
-  { id: 'glasses', nameVi: 'Kính Gọng Dev',  nameEn: 'Dev Frames' }
+  { id: 'anime',   nameVi: 'Mắt Anime',   nameEn: 'Anime Eyes' },
+  { id: 'visor',   nameVi: 'Kính LED',    nameEn: 'Cyber Visor' },
+  { id: 'focused', nameVi: 'Mắt Sắc',     nameEn: 'Sharp Focus' },
+  { id: 'starry',  nameVi: 'Quang Tinh',  nameEn: 'Starlight' },
+  { id: 'glasses', nameVi: 'Kính Dev',    nameEn: 'Dev Glasses' }
+];
+
+export const AVATAR_MOUTH_STYLES = [
+  { id: 'smile', nameVi: 'Cười Tươi', nameEn: 'Warm Smile' },
+  { id: 'cat',   nameVi: 'Mèo :3',    nameEn: 'Cat :3' },
+  { id: 'grin',  nameVi: 'Hào Hứng',  nameEn: 'Bright Grin' },
+  { id: 'smirk', nameVi: 'Tự Tin',    nameEn: 'Confident' },
+  { id: 'calm',  nameVi: 'Điềm Tĩnh', nameEn: 'Calm' }
 ];
 
 export const AVATAR_GEAR_PROPS = [
-  { id: 'keyboard', nameVi: 'Phím Cơ Holo',   nameEn: 'Holo Mech Key' },
-  { id: 'katana',   nameVi: 'Kiếm Quang Code',nameEn: 'Code Katana' },
-  { id: 'orb',      nameVi: 'Lõi Lượng Tử',   nameEn: 'Quantum Core' },
-  { id: 'coffee',   nameVi: 'Ly Espresso',    nameEn: 'Dark Espresso' },
-  { id: 'none',     nameVi: 'Tối Giản',       nameEn: 'Clean Hands' }
+  { id: 'keyboard', nameVi: 'Phím Holo',  nameEn: 'Holo Keys' },
+  { id: 'katana',   nameVi: 'Kiếm Code',  nameEn: 'Code Katana' },
+  { id: 'orb',      nameVi: 'Lõi Năng',   nameEn: 'Energy Orb' },
+  { id: 'coffee',   nameVi: 'Espresso',   nameEn: 'Espresso' },
+  { id: 'none',     nameVi: 'Tay Không',  nameEn: 'Clean Hands' }
 ];
+
+export const SKIN_SWATCHES = ['#FFF0E6', '#FFE4D6', '#FCD5BC', '#E8B692', '#C58C64', '#F1F5F9'];
+export const HAIR_SWATCHES = ['#1E293B', '#0F172A', '#F8FAFC', '#F472B6', '#7C3AED', '#2563EB', '#EF4444', '#F59E0B', '#10B981', '#78350F'];
+export const SUIT_SWATCHES = ['#2563EB', '#1E293B', '#7C3AED', '#DC2626', '#10B981', '#F59E0B', '#EC4899', '#0EA5E9', '#E2E8F0', '#334155'];
+export const EYE_SWATCHES  = ['#38BDF8', '#10B981', '#F472B6', '#F59E0B', '#A855F7', '#EF4444', '#FACC15', '#22D3EE'];
 
 export const AVATAR_COLOR_PRESETS = [
   { nameVi: 'Midnight Cyan',   suitColor: '#1E293B', hairColor: '#0F172A', eyeColor: '#38BDF8', skinTone: '#FFE4D6', accent: '#38BDF8' },
-  { nameVi: 'Edgerunner',      suitColor: '#FACC15', hairColor: '#E2E8F0', eyeColor: '#22D3EE', skinTone: '#FFE4D6', accent: '#FACC15' },
+  { nameVi: 'Edgerunner',      suitColor: '#F59E0B', hairColor: '#E2E8F0', eyeColor: '#22D3EE', skinTone: '#FFE4D6', accent: '#F59E0B' },
   { nameVi: 'Unit-01 Violet',  suitColor: '#6D28D9', hairColor: '#1E1B4B', eyeColor: '#34D399', skinTone: '#F8FAFC', accent: '#A855F7' },
-  { nameVi: 'Crimson Ronin',   suitColor: '#B91C1C', hairColor: '#F1F5F9', eyeColor: '#F59E0B', skinTone: '#FFE4D6', accent: '#EF4444' },
+  { nameVi: 'Crimson Ronin',   suitColor: '#B91C1C', hairColor: '#F8FAFC', eyeColor: '#F59E0B', skinTone: '#FFE4D6', accent: '#EF4444' },
   { nameVi: 'Glacial Matcha',  suitColor: '#059669', hairColor: '#134E4A', eyeColor: '#6EE7B7', skinTone: '#FFE6DC', accent: '#10B981' },
   { nameVi: 'Aegis Titanium',  suitColor: '#CBD5E1', hairColor: '#334155', eyeColor: '#0EA5E9', skinTone: '#F1F5F9', accent: '#38BDF8' }
 ];
@@ -107,6 +189,21 @@ function shadeHex(hex, factor) {
     return Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
   };
   return `#${f(r)}${f(g)}${f(b)}`;
+}
+
+function normalizeModularSpec(raw) {
+  const base = AVATAR_PRESETS[0];
+  const s = { ...base, ...(raw || {}) };
+  if (!s.outfitStyle) {
+    if (s.archetype === 'mecha-unit' || s.headStyle === 'mecha') s.outfitStyle = 'mecha';
+    else if (s.archetype === 'kitsune-sage') s.outfitStyle = 'haori';
+    else if (s.archetype === 'neko-hacker') s.outfitStyle = 'jacket';
+    else s.outfitStyle = 'hoodie';
+  }
+  if (!s.mouthStyle) {
+    s.mouthStyle = s.archetype === 'neko-hacker' ? 'cat' : 'smile';
+  }
+  return s;
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -149,39 +246,39 @@ function drawStarSparkle(ctx, cx, cy, rOuter, rInner, fillCol) {
 }
 
 function drawTail(ctx, spec, pose) {
-  const isNeko = spec.archetype === 'neko-hacker' || spec.headStyle === 'twintail';
-  const isKitsune = spec.archetype === 'kitsune-sage';
+  const isKitsune = spec.headStyle === 'kitsune' || spec.archetype === 'kitsune-sage';
+  const isNeko = !isKitsune && (spec.headStyle === 'twintail' || spec.archetype === 'neko-hacker');
   if (!isNeko && !isKitsune) return;
 
   const wag = pose === 'walk1' ? 14 : pose === 'walk2' ? -10 : pose === 'happy' ? 18 : pose === 'butt' ? -18 : 0;
   ctx.save();
-  ctx.translate(188, 252);
+  ctx.translate(188, 250);
   ctx.rotate((wag * Math.PI) / 180);
 
   if (isKitsune) {
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(42, -8, 68, -48, 52, -78);
-    ctx.bezierCurveTo(32, -82, 4, -52, -4, -14);
+    ctx.bezierCurveTo(44, -8, 70, -50, 52, -82);
+    ctx.bezierCurveTo(30, -86, 2, -54, -4, -14);
     ctx.closePath();
     strokeAndFill(ctx, spec.hairColor, 5.2);
-    // White kitsune tail tip
+    // Crisp white spirit tip
     ctx.beginPath();
-    ctx.moveTo(32, -56);
-    ctx.bezierCurveTo(50, -64, 58, -72, 52, -78);
-    ctx.bezierCurveTo(40, -80, 26, -68, 24, -56);
+    ctx.moveTo(30, -56);
+    ctx.bezierCurveTo(50, -65, 58, -74, 52, -82);
+    ctx.bezierCurveTo(38, -84, 24, -70, 22, -56);
     ctx.closePath();
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
   } else {
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(44, 6, 58, -36, 42, -56);
-    ctx.lineWidth = 13;
+    ctx.bezierCurveTo(44, 6, 58, -36, 42, -58);
+    ctx.lineWidth = 13.5;
     ctx.lineCap = 'round';
     ctx.strokeStyle = INK;
     ctx.stroke();
-    ctx.lineWidth = 7.5;
+    ctx.lineWidth = 7.8;
     ctx.strokeStyle = spec.hairColor;
     ctx.stroke();
   }
@@ -190,7 +287,7 @@ function drawTail(ctx, spec, pose) {
 
 function drawLegs(ctx, spec, pose) {
   const bootDark = '#1E293B';
-  const pantsCol = shadeHex(spec.suitColor, -0.42);
+  const pantsCol = spec.outfitStyle === 'onesie' ? spec.suitColor : shadeHex(spec.suitColor, -0.44);
   const soleCol = '#F8FAFC';
 
   let lOff = { x: -21, y: 266, rot: 0 };
@@ -218,15 +315,12 @@ function drawLegs(ctx, spec, pose) {
     ctx.translate(160 + leg.x, leg.y);
     ctx.rotate((leg.rot * Math.PI) / 180);
 
-    // Leg upper
     roundRectPath(ctx, -12, -4, 24, 32, 10);
     strokeAndFill(ctx, pantsCol, 5.0);
 
-    // High-top sneaker / mecha boot
     roundRectPath(ctx, -14, 18, 28, 19, 9);
-    strokeAndFill(ctx, bootDark, 5.0);
+    strokeAndFill(ctx, spec.outfitStyle === 'onesie' ? shadeHex(spec.suitColor, -0.18) : bootDark, 5.0);
 
-    // Crisp white sneaker sole + accent tongue stripe
     roundRectPath(ctx, -14, 30, 28, 7, 3.5);
     strokeAndFill(ctx, soleCol, 3.8);
 
@@ -238,39 +332,137 @@ function drawLegs(ctx, spec, pose) {
 
 function drawTorso(ctx, spec) {
   const suitBase = spec.suitColor;
-  const suitShadow = shadeHex(suitBase, -0.22);
-  const suitHi = shadeHex(suitBase, 0.24);
-  const isMecha = spec.archetype === 'mecha-unit' || spec.headStyle === 'mecha';
+  const suitShadow = shadeHex(suitBase, -0.24);
+  const suitHi = shadeHex(suitBase, 0.28);
+  const outfit = spec.outfitStyle || 'hoodie';
 
-  // Oversized chibi A-line hoodie / armor torso
+  // Base torso silhouette
   ctx.beginPath();
-  ctx.moveTo(122, 188);
-  ctx.quadraticCurveTo(160, 180, 198, 188);
-  ctx.lineTo(208, 262);
-  ctx.quadraticCurveTo(160, 272, 112, 262);
+  if (outfit === 'haori') {
+    // Wider flaring kimono / haori robe
+    ctx.moveTo(118, 186);
+    ctx.quadraticCurveTo(160, 180, 202, 186);
+    ctx.lineTo(216, 266);
+    ctx.quadraticCurveTo(160, 276, 104, 266);
+  } else if (outfit === 'mecha') {
+    // Structured geometric SD mecha torso
+    ctx.moveTo(116, 188);
+    ctx.lineTo(204, 188);
+    ctx.lineTo(200, 258);
+    ctx.lineTo(160, 268);
+    ctx.lineTo(120, 258);
+  } else {
+    ctx.moveTo(122, 188);
+    ctx.quadraticCurveTo(160, 180, 198, 188);
+    ctx.lineTo(208, 262);
+    ctx.quadraticCurveTo(160, 272, 112, 262);
+  }
   ctx.closePath();
   strokeAndFill(ctx, suitBase, 5.4);
 
-  // Right-side cel shadow slice
+  // Inner clipped details & cel-shading
   ctx.save();
   ctx.clip();
   ctx.fillStyle = suitShadow;
-  ctx.fillRect(174, 180, 44, 100);
-  // Kangaroo pocket or chest armor core
-  if (isMecha) {
-    // Chest vent plates + glowing core
-    roundRectPath(ctx, 132, 206, 56, 34, 8);
+  ctx.fillRect(174, 180, 50, 102);
+
+  // Subtle left-edge rim highlight for collectible vinyl sheen
+  ctx.fillStyle = suitHi;
+  ctx.fillRect(108, 182, 16, 94);
+
+  if (outfit === 'mecha') {
+    // Armored chest plates + glowing energy reactor core
+    roundRectPath(ctx, 130, 203, 60, 36, 8);
     strokeAndFill(ctx, '#1E293B', 4.2);
+    // Gold/accent shoulder collar vents
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(134, 192, 14, 6);
+    ctx.fillRect(172, 192, 14, 6);
+    // Glowing reactor orb
     ctx.beginPath();
-    ctx.arc(160, 223, 10, 0, Math.PI * 2);
-    ctx.fillStyle = spec.eyeColor;
-    ctx.fill();
+    ctx.arc(160, 221, 11, 0, Math.PI * 2);
+    strokeAndFill(ctx, spec.eyeColor, 3.0);
     ctx.beginPath();
-    ctx.arc(157, 220, 3.5, 0, Math.PI * 2);
+    ctx.arc(156, 217, 4, 0, Math.PI * 2);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
+    // Waist armored belt
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(114, 246, 92, 14);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(150, 248, 20, 10);
+  } else if (outfit === 'jacket') {
+    // Open cyber bomber over dark inner graphic tee + chest tech buckle
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(142, 182, 36, 90);
+    // Glowing vertical neon trim strips along jacket lapels
+    ctx.fillStyle = spec.eyeColor;
+    ctx.fillRect(138, 186, 5, 78);
+    ctx.fillRect(177, 186, 5, 78);
+    // High tech bomber collar
+    roundRectPath(ctx, 130, 182, 60, 16, 6);
+    strokeAndFill(ctx, '#1E293B', 3.6);
+    // Diagonal tactical chest strap
+    ctx.beginPath();
+    ctx.moveTo(143, 212);
+    ctx.lineTo(177, 224);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#334155';
+    ctx.stroke();
+    ctx.fillStyle = spec.eyeColor;
+    ctx.fillRect(155, 213, 10, 10);
+  } else if (outfit === 'haori') {
+    // White inner kimono V-neck + dark obi sash + gold knot
+    ctx.beginPath();
+    ctx.moveTo(136, 182);
+    ctx.lineTo(160, 226);
+    ctx.lineTo(184, 182);
+    ctx.closePath();
+    strokeAndFill(ctx, '#F8FAFC', 4.0);
+    // Left lapel fold
+    ctx.beginPath();
+    ctx.moveTo(142, 184);
+    ctx.lineTo(165, 220);
+    ctx.lineWidth = 3.8;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    // Obi sash
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(102, 234, 116, 18);
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(104, 243);
+    ctx.lineTo(216, 243);
+    ctx.stroke();
+    // Central gold obi knot
+    roundRectPath(ctx, 151, 236, 18, 14, 5);
+    strokeAndFill(ctx, '#FACC15', 3.4);
+  } else if (outfit === 'onesie') {
+    // Cozy cream plush belly patch + paw-cuff seams + oversized kigurumi buttons
+    ctx.beginPath();
+    ctx.ellipse(160, 236, 28, 30, 0, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#FEF9C3', 3.8);
+    // Cute stitched pouch pocket curve across belly
+    ctx.beginPath();
+    ctx.arc(160, 240, 16, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#D97706';
+    ctx.stroke();
+    // Cozy neckline zip & plush buttons
+    ctx.beginPath();
+    ctx.moveTo(160, 186);
+    ctx.lineTo(160, 206);
+    ctx.lineWidth = 3.8;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    for (const by of [198, 212]) {
+      ctx.beginPath();
+      ctx.arc(160, by, 4.2, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#FFFFFF', 2.6);
+    }
   } else {
-    // Hoodie center zip/seam + kangaroo pocket + glowing aglet drawstrings
+    // Oversized Tech Hoodie: collar trim, kangaroo pocket, glowing drawstrings
     ctx.beginPath();
     ctx.moveTo(134, 236);
     ctx.lineTo(186, 236);
@@ -279,14 +471,12 @@ function drawTorso(ctx, spec) {
     ctx.closePath();
     strokeAndFill(ctx, suitShadow, 3.8);
 
-    // Collar trim
     ctx.beginPath();
     ctx.arc(160, 192, 22, 0.1 * Math.PI, 0.9 * Math.PI);
     ctx.strokeStyle = suitHi;
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Glowing cyber aglet drawstrings
     for (const sx of [148, 172]) {
       ctx.beginPath();
       ctx.moveTo(sx, 198);
@@ -300,41 +490,84 @@ function drawTorso(ctx, spec) {
   }
   ctx.restore();
 
-  // Re-stroke torso outer ink cleanly
+  // Crisp outer ink contour re-stroke
   ctx.beginPath();
-  ctx.moveTo(122, 188);
-  ctx.quadraticCurveTo(160, 180, 198, 188);
-  ctx.lineTo(208, 262);
-  ctx.quadraticCurveTo(160, 272, 112, 262);
+  if (outfit === 'haori') {
+    ctx.moveTo(118, 186);
+    ctx.quadraticCurveTo(160, 180, 202, 186);
+    ctx.lineTo(216, 266);
+    ctx.quadraticCurveTo(160, 276, 104, 266);
+  } else if (outfit === 'mecha') {
+    ctx.moveTo(116, 188);
+    ctx.lineTo(204, 188);
+    ctx.lineTo(200, 258);
+    ctx.lineTo(160, 268);
+    ctx.lineTo(120, 258);
+  } else {
+    ctx.moveTo(122, 188);
+    ctx.quadraticCurveTo(160, 180, 198, 188);
+    ctx.lineTo(208, 262);
+    ctx.quadraticCurveTo(160, 272, 112, 262);
+  }
   ctx.closePath();
   strokeAndFill(ctx, null, 5.4);
+
+  // Mecha shoulder pauldrons outside torso contour
+  if (outfit === 'mecha') {
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(160 + dir * 48, 194);
+      ctx.scale(dir, 1);
+      ctx.beginPath();
+      ctx.moveTo(-10, -10);
+      ctx.lineTo(16, -6);
+      ctx.lineTo(22, 14);
+      ctx.lineTo(-8, 16);
+      ctx.closePath();
+      strokeAndFill(ctx, suitBase, 4.6);
+      ctx.fillStyle = spec.eyeColor;
+      ctx.fillRect(2, -1, 10, 5);
+      ctx.restore();
+    }
+  }
 }
 
-function drawArm(ctx, x, y, rotDeg, suitColor, skinTone) {
+function drawArm(ctx, x, y, rotDeg, spec) {
+  const outfit = spec.outfitStyle || 'hoodie';
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate((rotDeg * Math.PI) / 180);
 
-  // Sleeve
-  roundRectPath(ctx, -11, -6, 22, 42, 10);
-  strokeAndFill(ctx, suitColor, 4.8);
+  if (outfit === 'haori') {
+    // Wide draped kimono sleeve
+    ctx.beginPath();
+    ctx.moveTo(-11, -6);
+    ctx.lineTo(11, -6);
+    ctx.lineTo(16, 36);
+    ctx.lineTo(-14, 36);
+    ctx.closePath();
+    strokeAndFill(ctx, spec.suitColor, 4.8);
+  } else {
+    roundRectPath(ctx, -11, -6, 22, 42, 10);
+    strokeAndFill(ctx, spec.suitColor, 4.8);
+  }
 
-  // Chubby chibi hand
+  // Chubby cel-shaded hand
   ctx.beginPath();
   ctx.arc(0, 38, 9.5, 0, Math.PI * 2);
-  strokeAndFill(ctx, skinTone, 4.4);
+  strokeAndFill(ctx, outfit === 'mecha' ? '#334155' : spec.skinTone, 4.4);
   ctx.restore();
 }
 
 function drawArmsAndProps(ctx, spec, pose) {
-  const suit = spec.suitColor;
-  const skin = spec.skinTone;
   const prop = spec.gearProp || 'keyboard';
 
   let lRot = 22;
   let rRot = -22;
   let ly = 198;
   let ry = 198;
+
+  const holdingKeys = pose === 'typing' || (prop === 'keyboard' && (pose === 'idle' || pose === 'working'));
 
   if (pose === 'walk1') { lRot = -28; rRot = 30; }
   else if (pose === 'walk2') { lRot = 30; rRot = -28; }
@@ -343,35 +576,33 @@ function drawArmsAndProps(ctx, spec, pose) {
   else if (pose === 'thinking') { lRot = 18; rRot = -128; }
   else if (pose === 'peek') { lRot = 16; rRot = -112; }
   else if (pose === 'shy') { lRot = 24; rRot = -146; }
-  else if (pose === 'typing') { lRot = -34; rRot = 34; ly = 204; ry = 204; }
+  else if (holdingKeys) { lRot = -28; rRot = 28; ly = 200; ry = 200; }
   else if (pose === 'working') { lRot = 26; rRot = -26; ly = 198; ry = 198; }
   else if (pose === 'butt') { lRot = 58; rRot = -68; }
   else if (pose === 'sleep') { lRot = 12; rRot = -12; ly = 208; ry = 208; }
 
-  drawArm(ctx, 118, ly, lRot, suit, skin);
-  drawArm(ctx, 202, ry, rRot, suit, skin);
+  drawArm(ctx, 118, ly, lRot, spec);
+  drawArm(ctx, 202, ry, rRot, spec);
 
-  // State-specific or equipped signature props
-  if (pose === 'typing' || (prop === 'keyboard' && (pose === 'idle' || pose === 'working'))) {
-    // Glowing angled holographic mechanical keyboard in front!
+  if (holdingKeys) {
+    // Sleek compact holographic cyber deck held naturally at hand height!
     ctx.save();
-    ctx.translate(160, pose === 'typing' ? 248 : 254);
-    roundRectPath(ctx, -56, -10, 112, 22, 7);
-    strokeAndFill(ctx, '#0F172A', 4.4);
+    ctx.translate(160, pose === 'typing' ? 242 : 238);
+    roundRectPath(ctx, -48, -9, 96, 20, 6);
+    strokeAndFill(ctx, '#0F172A', 4.2);
     ctx.strokeStyle = spec.eyeColor;
-    ctx.lineWidth = 2.2;
-    ctx.strokeRect(-49, -5, 98, 12);
-    for (let kx = -42; kx <= 36; kx += 13) {
-      ctx.fillStyle = kx % 26 === 0 ? spec.eyeColor : '#94A3B8';
-      ctx.fillRect(kx, -2.5, 8, 3.5);
-      ctx.fillRect(kx + 2, 2.5, 8, 3.5);
+    ctx.lineWidth = 2.0;
+    ctx.strokeRect(-42, -4.5, 84, 11);
+    for (let kx = -36; kx <= 30; kx += 12) {
+      ctx.fillStyle = kx % 24 === 0 ? spec.eyeColor : '#94A3B8';
+      ctx.fillRect(kx, -2, 7.5, 3);
+      ctx.fillRect(kx + 1.5, 2.5, 7.5, 3);
     }
     ctx.restore();
     return;
   }
 
   if (pose === 'peek') {
-    // High-tech cyan scanner lens held up!
     ctx.save();
     ctx.translate(216, 160);
     ctx.beginPath();
@@ -394,10 +625,10 @@ function drawArmsAndProps(ctx, spec, pose) {
   if (pose === 'sleep') return;
 
   if (prop === 'katana' && (pose === 'idle' || pose === 'working' || pose === 'walk1' || pose === 'walk2' || pose === 'alert')) {
+    // Angled outward-right away from the face/eyes so blade never crosses the head!
     ctx.save();
-    ctx.translate(220, 220);
-    ctx.rotate((-32 * Math.PI) / 180);
-    // Blade
+    ctx.translate(216, 232);
+    ctx.rotate((28 * Math.PI) / 180);
     ctx.beginPath();
     ctx.moveTo(0, 6);
     ctx.lineTo(0, -68);
@@ -405,17 +636,15 @@ function drawArmsAndProps(ctx, spec, pose) {
     ctx.lineTo(9, 6);
     ctx.closePath();
     strokeAndFill(ctx, '#E2E8F0', 4.4);
-    // Glowing plasma edge
     ctx.beginPath();
     ctx.moveTo(2, 2);
     ctx.lineTo(2, -66);
     ctx.strokeStyle = spec.eyeColor;
     ctx.lineWidth = 3;
     ctx.stroke();
-    // Hilt & tsuba
     roundRectPath(ctx, -6, 4, 20, 6, 2);
     strokeAndFill(ctx, '#F59E0B', 3.6);
-    roundRectPath(ctx, 0, 10, 9, 20, 3);
+    roundRectPath(ctx, 0, 10, 9, 18, 3);
     strokeAndFill(ctx, '#1E293B', 3.8);
     ctx.restore();
   } else if (prop === 'orb' && (pose === 'idle' || pose === 'working' || pose === 'happy' || pose === 'thinking')) {
@@ -436,6 +665,13 @@ function drawArmsAndProps(ctx, spec, pose) {
     strokeAndFill(ctx, '#FFFFFF', 4.2);
     ctx.fillStyle = spec.suitColor;
     ctx.fillRect(-9, -4, 18, 8);
+    // Warm steam curls
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-4, -18); ctx.quadraticCurveTo(-8, -24, -3, -29);
+    ctx.moveTo(4, -17); ctx.quadraticCurveTo(8, -23, 3, -28);
+    ctx.stroke();
     ctx.restore();
   }
 }
@@ -445,7 +681,6 @@ function drawBackHairOrHood(ctx, spec) {
   const hairDark = shadeHex(hair, -0.24);
 
   if (spec.headStyle === 'twintail') {
-    // Twin dynamic side tails behind shoulders
     for (const dir of [-1, 1]) {
       ctx.save();
       ctx.translate(160 + dir * 68, 128);
@@ -458,7 +693,7 @@ function drawBackHairOrHood(ctx, spec) {
       strokeAndFill(ctx, hair, 5.2);
       ctx.restore();
     }
-  } else if (spec.headStyle === 'bob') {
+  } else if (spec.headStyle === 'bob' || spec.headStyle === 'kitsune') {
     roundRectPath(ctx, 84, 72, 152, 122, 56);
     strokeAndFill(ctx, hairDark, 5.4);
   } else if (spec.headStyle === 'hood') {
@@ -472,17 +707,19 @@ function drawHeadAndFace(ctx, spec, pose) {
   const skin = spec.skinTone;
   const skinShadow = shadeHex(skin, -0.10);
   const hair = spec.hairColor;
-  const hairHi = shadeHex(hair, 0.28);
+  const hairHi = shadeHex(hair, 0.30);
   const eyeCol = spec.eyeColor;
 
-  // Ears
-  for (const ex of [92, 228]) {
-    ctx.beginPath();
-    ctx.arc(ex, 142, 13, 0, Math.PI * 2);
-    strokeAndFill(ctx, skin, 4.8);
+  // Ears (skip when mecha ear-pods replace them)
+  if (spec.headStyle !== 'mecha') {
+    for (const ex of [92, 228]) {
+      ctx.beginPath();
+      ctx.arc(ex, 142, 13, 0, Math.PI * 2);
+      strokeAndFill(ctx, skin, 4.8);
+    }
   }
 
-  // Chubby anime chibi head shape (wide soft lower cheeks)
+  // Chubby anime chibi head contour
   ctx.beginPath();
   ctx.moveTo(94, 116);
   ctx.bezierCurveTo(94, 62, 226, 62, 226, 116);
@@ -500,7 +737,7 @@ function drawHeadAndFace(ctx, spec, pose) {
   ctx.fill();
   ctx.restore();
 
-  // Re-stroke head contour
+  // Re-stroke head contour cleanly
   ctx.beginPath();
   ctx.moveTo(94, 116);
   ctx.bezierCurveTo(94, 62, 226, 62, 226, 116);
@@ -509,21 +746,19 @@ function drawHeadAndFace(ctx, spec, pose) {
   ctx.closePath();
   strokeAndFill(ctx, null, 5.4);
 
-  // Cheek blush strokes
+  // Soft anime cheek blush
   const strongBlush = pose === 'shy' || pose === 'happy';
-  ctx.fillStyle = strongBlush ? 'rgba(244, 63, 94, 0.45)' : 'rgba(251, 113, 133, 0.26)';
+  ctx.fillStyle = strongBlush ? 'rgba(244, 63, 94, 0.46)' : 'rgba(251, 113, 133, 0.28)';
   ctx.beginPath();
   ctx.ellipse(115, 160, strongBlush ? 13 : 10, 5.5, 0, 0, Math.PI * 2);
   ctx.ellipse(205, 160, strongBlush ? 13 : 10, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eyes & Visors
   const isClosedHappy = pose === 'happy' || pose === 'shy';
   const isSleep = pose === 'sleep';
   const isAlert = pose === 'alert';
 
   if (spec.eyeStyle === 'visor') {
-    // Angled V-Notch SD Cyber / Mecha Tactical Visor!
     ctx.beginPath();
     ctx.moveTo(105, 128);
     ctx.lineTo(146, 128);
@@ -554,7 +789,6 @@ function drawHeadAndFace(ctx, spec, pose) {
       ctx.moveTo(174, 147); ctx.quadraticCurveTo(187, 134, 200, 147);
       ctx.stroke();
     } else {
-      // Sharp angled dual optical glow lenses
       ctx.fillStyle = visorCol;
       ctx.beginPath();
       ctx.moveTo(116, 135); ctx.lineTo(147, 137); ctx.lineTo(145, 150); ctx.lineTo(118, 148); ctx.closePath();
@@ -588,12 +822,10 @@ function drawHeadAndFace(ctx, spec, pose) {
     const lookX = pose === 'thinking' ? -3 : pose === 'peek' ? 4 : 0;
     const lookY = pose === 'thinking' ? -3 : 0;
     for (const ex of [130, 190]) {
-      // Sclera
       ctx.beginPath();
       ctx.ellipse(ex, 143, 15, isAlert ? 18 : 16, 0, 0, Math.PI * 2);
       strokeAndFill(ctx, '#FFFFFF', 4.2);
 
-      // Iris
       const ix = ex + lookX;
       const iy = 144 + lookY;
       ctx.beginPath();
@@ -601,13 +833,17 @@ function drawHeadAndFace(ctx, spec, pose) {
       ctx.fillStyle = eyeCol;
       ctx.fill();
 
-      // Deep upper pupil crescent
+      // Rich lower iris glow
       ctx.beginPath();
-      ctx.arc(ix, iy - 1, isAlert ? 4.5 : 6.2, 0, Math.PI * 2);
+      ctx.arc(ix, iy + 5, 6.2, 0, Math.PI);
+      ctx.fillStyle = shadeHex(eyeCol, 0.42);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(ix, iy - 1, isAlert ? 4.5 : 6.0, 0, Math.PI * 2);
       ctx.fillStyle = INK;
       ctx.fill();
 
-      // Starlight or crisp anime specular highlights
       if (spec.eyeStyle === 'starry') {
         drawStarSparkle(ctx, ix + 3, iy - 3, 6.5, 2.5, '#FFFFFF');
       } else {
@@ -618,7 +854,6 @@ function drawHeadAndFace(ctx, spec, pose) {
         ctx.fill();
       }
 
-      // Upper heavy anime eyelash
       ctx.beginPath();
       ctx.moveTo(ex - 16, 134);
       ctx.quadraticCurveTo(ex, 123, ex + 16, 134);
@@ -629,9 +864,9 @@ function drawHeadAndFace(ctx, spec, pose) {
 
     if (spec.eyeStyle === 'glasses') {
       roundRectPath(ctx, 108, 127, 42, 31, 8);
-      strokeAndFill(ctx, 'rgba(255,255,255,0.14)', 3.8);
+      strokeAndFill(ctx, 'rgba(255,255,255,0.16)', 3.8);
       roundRectPath(ctx, 170, 127, 42, 31, 8);
-      strokeAndFill(ctx, 'rgba(255,255,255,0.14)', 3.8);
+      strokeAndFill(ctx, 'rgba(255,255,255,0.16)', 3.8);
       ctx.beginPath();
       ctx.moveTo(150, 140);
       ctx.lineTo(170, 140);
@@ -641,7 +876,7 @@ function drawHeadAndFace(ctx, spec, pose) {
     }
   }
 
-  // Eyebrows (skip when full mecha helmet + visor already frames brow)
+  // Eyebrows
   if (!(spec.headStyle === 'mecha' && spec.eyeStyle === 'visor')) {
     for (const [bx, dir] of [[130, -1], [190, 1]]) {
       ctx.beginPath();
@@ -661,9 +896,10 @@ function drawHeadAndFace(ctx, spec, pose) {
     }
   }
 
-  // Mouth
+  // Mouth (respects spec.mouthStyle on calm poses, adapts expressively on happy/alert/sleep)
+  const mStyle = spec.mouthStyle || 'smile';
   ctx.beginPath();
-  if (pose === 'happy') {
+  if (pose === 'happy' || (pose !== 'alert' && pose !== 'sleep' && pose !== 'peek' && mStyle === 'grin')) {
     ctx.moveTo(148, 166);
     ctx.lineTo(172, 166);
     ctx.quadraticCurveTo(160, 184, 148, 166);
@@ -671,11 +907,22 @@ function drawHeadAndFace(ctx, spec, pose) {
   } else if (pose === 'alert' || pose === 'peek' || pose === 'sleep') {
     ctx.arc(160, 171, pose === 'alert' ? 6.5 : 4.2, 0, Math.PI * 2);
     strokeAndFill(ctx, '#FB7185', 3.8);
-  } else if (pose === 'shy' || spec.archetype === 'neko-hacker') {
-    // Crisp neko `:3` smile
+  } else if (pose === 'shy' || mStyle === 'cat') {
     ctx.moveTo(150, 169);
     ctx.quadraticCurveTo(155, 175, 160, 169);
     ctx.quadraticCurveTo(165, 175, 170, 169);
+    ctx.lineWidth = 3.8;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  } else if (mStyle === 'smirk') {
+    ctx.moveTo(150, 172);
+    ctx.quadraticCurveTo(162, 173, 171, 166);
+    ctx.lineWidth = 4.0;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  } else if (mStyle === 'calm') {
+    ctx.moveTo(153, 171);
+    ctx.lineTo(167, 171);
     ctx.lineWidth = 3.8;
     ctx.strokeStyle = INK;
     ctx.stroke();
@@ -690,12 +937,10 @@ function drawHeadAndFace(ctx, spec, pose) {
   // Front Bangs / Helmet / Ears
   if (spec.headStyle === 'mecha') {
     const armorMain = spec.suitColor || '#E2E8F0';
-    // Side SD Gundam Cheek-Guards & Comms Ear-Pods (frames the jaw so it reads like sharp mecha armor!)
     for (const dir of [-1, 1]) {
       ctx.save();
       ctx.translate(160 + dir * 68, 140);
       ctx.scale(dir, 1);
-      // Outer ear comms pod
       ctx.beginPath();
       ctx.moveTo(-8, -28);
       ctx.lineTo(14, -20);
@@ -704,10 +949,8 @@ function drawHeadAndFace(ctx, spec, pose) {
       ctx.lineTo(-14, 24);
       ctx.closePath();
       strokeAndFill(ctx, hair, 4.8);
-      // Glowing cyan comms slit
       ctx.fillStyle = eyeCol;
       ctx.fillRect(2, -8, 6, 18);
-      // Angled cheek-vent armor plate hugging face
       ctx.beginPath();
       ctx.moveTo(-8, 6);
       ctx.lineTo(-2, 34);
@@ -718,11 +961,9 @@ function drawHeadAndFace(ctx, spec, pose) {
       ctx.restore();
     }
 
-    // Mecha crimson/accent chin guard crest
     roundRectPath(ctx, 150, 181, 20, 12, 4);
     strokeAndFill(ctx, '#EF4444', 3.8);
 
-    // Tactical SD Mecha Helmet Dome + Brow Guard
     ctx.beginPath();
     ctx.moveTo(86, 118);
     ctx.bezierCurveTo(86, 50, 234, 50, 234, 118);
@@ -732,7 +973,6 @@ function drawHeadAndFace(ctx, spec, pose) {
     ctx.closePath();
     strokeAndFill(ctx, hair, 5.4);
 
-    // Helmet upper armor ridge
     ctx.beginPath();
     ctx.moveTo(144, 58);
     ctx.lineTo(176, 58);
@@ -741,7 +981,6 @@ function drawHeadAndFace(ctx, spec, pose) {
     ctx.closePath();
     strokeAndFill(ctx, armorMain, 4.4);
 
-    // Iconic Mecha V-Fin Antenna!
     ctx.beginPath();
     ctx.moveTo(160, 94);
     ctx.lineTo(88, 44);
@@ -752,11 +991,9 @@ function drawHeadAndFace(ctx, spec, pose) {
     ctx.closePath();
     strokeAndFill(ctx, '#FACC15', 4.8);
 
-    // Forehead sensor gem
     roundRectPath(ctx, 151, 72, 18, 22, 4);
     strokeAndFill(ctx, eyeCol, 4.0);
   } else if (spec.headStyle === 'hood') {
-    // Oversized Techwear Hood framing bangs
     ctx.beginPath();
     ctx.moveTo(86, 140);
     ctx.bezierCurveTo(80, 48, 240, 48, 234, 140);
@@ -765,7 +1002,19 @@ function drawHeadAndFace(ctx, spec, pose) {
     ctx.closePath();
     strokeAndFill(ctx, spec.suitColor, 5.4);
 
-    // Inner bangs peeking under hood
+    // Cute frog/bear hood ears when wearing onesie!
+    if (spec.outfitStyle === 'onesie') {
+      for (const ex of [112, 208]) {
+        ctx.beginPath();
+        ctx.arc(ex, 62, 18, 0, Math.PI * 2);
+        strokeAndFill(ctx, spec.suitColor, 5.0);
+        ctx.beginPath();
+        ctx.arc(ex, 62, 10, 0, Math.PI * 2);
+        ctx.fillStyle = '#FEF9C3';
+        ctx.fill();
+      }
+    }
+
     ctx.beginPath();
     ctx.moveTo(112, 96);
     ctx.lineTo(132, 122);
@@ -775,7 +1024,7 @@ function drawHeadAndFace(ctx, spec, pose) {
     ctx.closePath();
     strokeAndFill(ctx, hair, 4.4);
   } else {
-    // Layered Anime Hair Cap + Spiky Bangs + Halo Highlight Band
+    // Layered Anime Hair Cap + Spiky Bangs + Angel-Ring Gloss
     ctx.beginPath();
     ctx.moveTo(88, 128);
     ctx.bezierCurveTo(84, 52, 236, 52, 232, 128);
@@ -789,14 +1038,12 @@ function drawHeadAndFace(ctx, spec, pose) {
     ctx.closePath();
     strokeAndFill(ctx, hair, 5.4);
 
-    // Anime hair angel-ring gloss highlight
     ctx.beginPath();
     ctx.arc(160, 98, 42, 1.18 * Math.PI, 1.82 * Math.PI);
     ctx.lineWidth = 6.5;
     ctx.strokeStyle = hairHi;
     ctx.stroke();
 
-    // Top ahoge / spiky tuft for 'spiky'
     if (spec.headStyle === 'spiky') {
       ctx.beginPath();
       ctx.moveTo(152, 66);
@@ -806,26 +1053,26 @@ function drawHeadAndFace(ctx, spec, pose) {
       strokeAndFill(ctx, hair, 4.8);
     }
 
-    // Cyber Neko or Kitsune ears on top!
-    if (spec.headStyle === 'twintail' || spec.archetype === 'neko-hacker' || spec.archetype === 'kitsune-sage') {
-      const earFill = spec.archetype === 'kitsune-sage' ? hair : '#1E293B';
+    if (spec.headStyle === 'twintail' || spec.headStyle === 'kitsune') {
+      const isKitsune = spec.headStyle === 'kitsune';
+      const earFill = isKitsune ? hair : '#1E293B';
+      const innerFill = isKitsune ? '#FDA4AF' : eyeCol;
       for (const dir of [-1, 1]) {
         ctx.save();
         ctx.translate(160 + dir * 48, 72);
         ctx.scale(dir, 1);
         ctx.beginPath();
         ctx.moveTo(-18, 12);
-        ctx.lineTo(8, -32);
+        ctx.lineTo(isKitsune ? 12 : 8, isKitsune ? -38 : -32);
         ctx.lineTo(24, 18);
         ctx.closePath();
         strokeAndFill(ctx, earFill, 5.0);
-        // Glowing inner ear triangle
         ctx.beginPath();
         ctx.moveTo(-8, 8);
-        ctx.lineTo(6, -18);
+        ctx.lineTo(isKitsune ? 8 : 6, isKitsune ? -22 : -18);
         ctx.lineTo(14, 12);
         ctx.closePath();
-        ctx.fillStyle = eyeCol;
+        ctx.fillStyle = innerFill;
         ctx.fill();
         ctx.restore();
       }
@@ -835,7 +1082,6 @@ function drawHeadAndFace(ctx, spec, pose) {
 
 function drawPoseEmoteGlyph(ctx, spec, pose) {
   if (pose === 'working') {
-    // Compact crisp dark-inked `>_` terminal badge with luminous inner rim
     ctx.save();
     ctx.translate(242, 74);
     roundRectPath(ctx, -23, -18, 46, 36, 9);
@@ -849,7 +1095,6 @@ function drawPoseEmoteGlyph(ctx, spec, pose) {
     ctx.fillText('>_', 0, 1);
     ctx.restore();
   } else if (pose === 'thinking') {
-    // Crisp dark-outlined `?` glyph with luminous inner rim
     ctx.save();
     ctx.translate(242, 74);
     roundRectPath(ctx, -20, -24, 40, 48, 12);
@@ -898,8 +1143,7 @@ function drawPoseEmoteGlyph(ctx, spec, pose) {
 }
 
 export function renderProceduralPoseCanvas(specInput, pose = 'idle') {
-  const baseArch = AVATAR_ARCHETYPES.find((a) => a.id === specInput?.archetype) || AVATAR_ARCHETYPES[0];
-  const spec = { ...baseArch, ...(specInput || {}) };
+  const spec = normalizeModularSpec(specInput);
 
   const c = document.createElement('canvas');
   c.width = SIZE;
@@ -907,7 +1151,6 @@ export function renderProceduralPoseCanvas(specInput, pose = 'idle') {
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.clearRect(0, 0, SIZE, SIZE);
 
-  // Per-pose whole-body transform around foot anchor (160, 298)
   let bodyDy = 0;
   let bodyTilt = 0;
   if (pose === 'walk1') { bodyDy = -6; bodyTilt = 4.2; }
@@ -933,7 +1176,6 @@ export function renderProceduralPoseCanvas(specInput, pose = 'idle') {
 
   drawPoseEmoteGlyph(ctx, spec, pose);
 
-  // Measure exact top-of-head crown socket from rendered alpha
   const px = ctx.getImageData(0, 0, SIZE, SIZE).data;
   let topY = 48;
   for (let y = 0; y < SIZE; y++) {
@@ -948,7 +1190,60 @@ export function renderProceduralPoseCanvas(specInput, pose = 'idle') {
   return { canvas: c, socket };
 }
 
+// Fast in-memory LRU thumbnail cache for visual part cards (zero text-only guessing!)
+const _partThumbCache = new Map();
+
+export function renderAvatarThumbDataUrl(specInput, cropMode = 'full', outPx = 84) {
+  const baseSpec = normalizeModularSpec(specInput);
+  // For 'body' outfit thumbnails, strip weapons/tails so garments read cleanly from neck to boots!
+  const spec = cropMode === 'body'
+    ? { ...baseSpec, gearProp: 'none', archetype: 'cyber-hoodie', headStyle: 'spiky' }
+    : baseSpec;
+  const key = `${cropMode}|${outPx}|${spec.outfitStyle}|${spec.headStyle}|${spec.eyeStyle}|${spec.mouthStyle}|${spec.gearProp}|${spec.suitColor}|${spec.hairColor}|${spec.eyeColor}|${spec.skinTone}`;
+  if (_partThumbCache.has(key)) return _partThumbCache.get(key);
+
+  const { canvas } = renderProceduralPoseCanvas(spec, 'idle');
+  const out = document.createElement('canvas');
+  out.width = outPx;
+  out.height = outPx;
+  const ctx = out.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  // Smart crop rectangles inside 320x320 space so each category highlights the exact part cleanly!
+  let sx = 14;
+  let sy = 14;
+  let sw = 292;
+  let sh = 292;
+  if (cropMode === 'head') {
+    sx = 54; sy = 22; sw = 212; sh = 212;
+  } else if (cropMode === 'face') {
+    sx = 76; sy = 76; sw = 168; sh = 168;
+  } else if (cropMode === 'body') {
+    // Clean collar-down mannequin bust (zero severed eyes, zero blocking weapons!)
+    sx = 82; sy = 180; sw = 156; sh = 134;
+  } else if (cropMode === 'prop') {
+    sx = 62; sy = 122; sw = 230; sh = 192;
+  }
+  ctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, outPx, outPx);
+
+  let url = '';
+  try {
+    const w = out.toDataURL('image/webp', 0.88);
+    if (w && w.startsWith('data:image/webp')) url = w;
+  } catch {}
+  if (!url) url = out.toDataURL('image/png');
+
+  if (_partThumbCache.size > 180) {
+    const firstKey = _partThumbCache.keys().next().value;
+    _partThumbCache.delete(firstKey);
+  }
+  _partThumbCache.set(key, url);
+  return url;
+}
+
 export function buildProceduralChibiBundle({ id, name, catchphrase, spec }) {
+  const cleanSpec = normalizeModularSpec(spec);
   const frames = {};
   const sockets = {};
   const strip = document.createElement('canvas');
@@ -961,7 +1256,7 @@ export function buildProceduralChibiBundle({ id, name, catchphrase, spec }) {
   let idleCanvas = null;
   for (let i = 0; i < PET_STATES.length; i++) {
     const pose = PET_STATES[i];
-    const { canvas, socket } = renderProceduralPoseCanvas(spec, pose);
+    const { canvas, socket } = renderProceduralPoseCanvas(cleanSpec, pose);
     if (pose === 'idle') idleCanvas = canvas;
     frames[pose] = canvas.toDataURL('image/png');
     sockets[pose] = socket;
@@ -984,16 +1279,28 @@ export function buildProceduralChibiBundle({ id, name, catchphrase, spec }) {
     return cv.toDataURL('image/png');
   };
 
-  const arch = AVATAR_ARCHETYPES.find((a) => a.id === spec?.archetype) || AVATAR_ARCHETYPES[0];
+  const preset = AVATAR_PRESETS.find((p) => p.headStyle === cleanSpec.headStyle && p.outfitStyle === cleanSpec.outfitStyle) || AVATAR_PRESETS[0];
   return {
     id: id || undefined,
-    name: String(name || '').trim() || arch.nameVi,
-    subtitle: `${arch.nameVi} · Studio Modular`,
-    accent: /^#[0-9a-fA-F]{6}$/.test(spec?.eyeColor || '') ? spec.eyeColor.toUpperCase() : '#38BDF8',
+    name: String(name || '').trim() || preset.nameVi,
+    subtitle: `${preset.nameVi} · Tự thiết kế`,
+    accent: /^#[0-9a-fA-F]{6}$/.test(cleanSpec.eyeColor || '') ? cleanSpec.eyeColor.toUpperCase() : '#38BDF8',
     catchphrase: String(catchphrase || '').trim().slice(0, 80),
     thumbDataUrl: toFastUrl(thumb),
     sheetDataUrl: toFastUrl(strip),
     frames,
-    sockets
+    sockets,
+    modularSpec: {
+      archetype: cleanSpec.archetype || 'cyber-hoodie',
+      outfitStyle: cleanSpec.outfitStyle,
+      headStyle: cleanSpec.headStyle,
+      eyeStyle: cleanSpec.eyeStyle,
+      mouthStyle: cleanSpec.mouthStyle,
+      gearProp: cleanSpec.gearProp,
+      suitColor: cleanSpec.suitColor,
+      hairColor: cleanSpec.hairColor,
+      eyeColor: cleanSpec.eyeColor,
+      skinTone: cleanSpec.skinTone
+    }
   };
 }

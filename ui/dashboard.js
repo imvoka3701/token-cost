@@ -18,15 +18,23 @@ import {
   processUploadedPoseFile,
   sliceHorizontalStripFile,
   buildCompositeChibiBundle,
-  normalizeSourceCanvasToFrame
+  normalizeSourceCanvasToFrame,
+  reprocessRawCanvas
 } from './chibi-studio.js';
 import {
-  AVATAR_ARCHETYPES,
+  AVATAR_PRESETS,
   AVATAR_HEAD_STYLES,
+  AVATAR_OUTFITS,
   AVATAR_EYE_STYLES,
+  AVATAR_MOUTH_STYLES,
   AVATAR_GEAR_PROPS,
+  SKIN_SWATCHES,
+  HAIR_SWATCHES,
+  SUIT_SWATCHES,
+  EYE_SWATCHES,
   AVATAR_COLOR_PRESETS,
   renderProceduralPoseCanvas,
+  renderAvatarThumbDataUrl,
   buildProceduralChibiBundle
 } from './chibi-avatar-maker.js';
 
@@ -533,6 +541,7 @@ export function mountDashboard(root, bridge) {
     atelierBusy: false,
     creator: {
       mode: 'modular', // 'modular' | 'upload'
+      partTab: 'preset', // 'preset' | 'head' | 'face' | 'outfit' | 'prop' | 'identity'
       editId: null,
       name: '',
       accent: '#38BDF8',
@@ -540,11 +549,15 @@ export function mountDashboard(root, bridge) {
       autoCutout: true,
       cutoutTolerance: 42,
       pro12Mode: false,
+      advOpen: false,
       slots: {},
+      history: [],
       modular: {
         archetype: 'cyber-hoodie',
+        outfitStyle: 'hoodie',
         headStyle: 'spiky',
         eyeStyle: 'anime',
+        mouthStyle: 'smile',
         gearProp: 'keyboard',
         suitColor: '#2563EB',
         hairColor: '#1E293B',
@@ -3106,9 +3119,9 @@ export function mountDashboard(root, bridge) {
     let pvCatchphrase = '';
 
     if (useModularLive) {
-      const arch = AVATAR_ARCHETYPES.find((a) => a.id === state.creator.modular?.archetype) || AVATAR_ARCHETYPES[0];
+      const presetMatch = AVATAR_PRESETS.find((a) => a.headStyle === state.creator.modular?.headStyle && a.outfitStyle === state.creator.modular?.outfitStyle) || AVATAR_PRESETS[0];
       pvSocket = [0.5, 0.14];
-      pvCharName = state.creator.name.trim() || (isVi ? arch.nameVi : arch.nameEn);
+      pvCharName = state.creator.name.trim() || (isVi ? presetMatch.nameVi : presetMatch.nameEn);
       pvAccent = state.creator.modular?.eyeColor || '#38BDF8';
       pvCatchphrase = state.creator.catchphrase.trim();
     } else if (draftSlot?.frameDataUrl) {
@@ -3147,14 +3160,15 @@ export function mountDashboard(root, bridge) {
     const userOffY = Number(pet.accOffsetY) || 0;
     const userAccScale = Math.max(0.6, Math.min(1.5, Number(pet.accScale) || 1));
     let pvAccHtml = '';
-    let pvBubGapPx = 14;
+    let pvBubGapPx = 18;
     if (accSpec && accId !== 'none' && accUrl) {
-      const accPx = Math.max(24, Math.round(figPx * accSpec.sizeRatio * userAccScale));
-      const cxPx = Math.round((pvSocket[0] + (accSpec.offsetXRatio || 0) + userOffX) * figPx - accPx * 0.5);
-      const cyPx = Math.round((pvSocket[1] + (accSpec.seatRatio || 0) + userOffY) * figPx - accPx * 0.55);
+      const accFrac = Math.max(0.16, accSpec.sizeRatio * userAccScale);
+      const cxFrac = (pvSocket[0] + (accSpec.offsetXRatio || 0) + userOffX) - accFrac * 0.5;
+      const cyFrac = (pvSocket[1] + (accSpec.seatRatio || 0) + userOffY) - accFrac * 0.55;
       const tilt = POSE_TILT_DEG[pvPose] || 0;
-      if (cyPx < 6) pvBubGapPx = Math.max(16, Math.round(14 - cyPx));
-      pvAccHtml = `<img class="atelier-preview-acc ${(accSpec.floatAmp || 0) > 0 ? 'floating' : ''} ${accSpec.behind ? 'behind' : ''}" id="stage-preview-acc" src="${accUrl}" alt="" style="width:${accPx}px;height:${accPx}px;left:${cxPx}px;top:${cyPx}px;--acc-tilt:${tilt}deg;"/>`;
+      const cyApproxPx = Math.round(cyFrac * figPx);
+      if (cyApproxPx < 6) pvBubGapPx = Math.max(18, Math.round(16 - cyApproxPx));
+      pvAccHtml = `<img class="atelier-preview-acc ${(accSpec.floatAmp || 0) > 0 ? 'floating' : ''} ${accSpec.behind ? 'behind' : ''}" id="stage-preview-acc" src="${accUrl}" alt="" style="width:${(accFrac * 100).toFixed(2)}%;height:${(accFrac * 100).toFixed(2)}%;left:${(cxFrac * 100).toFixed(2)}%;top:${(cyFrac * 100).toFixed(2)}%;--acc-tilt:${tilt}deg;"/>`;
     }
 
     const bTheme = PET_BUBBLE_THEME_MAP[pet.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
@@ -3202,8 +3216,27 @@ export function mountDashboard(root, bridge) {
         ];
 
     const equippedAccObj = PET_ACCESSORY_MAP[accId] || PET_ACCESSORIES[0];
-    const mod = state.creator.modular || AVATAR_ARCHETYPES[0];
+    const mod = state.creator.modular || AVATAR_PRESETS[0];
+    const partTab = ['preset', 'head', 'face', 'outfit', 'prop', 'identity'].includes(state.creator.partTab)
+      ? state.creator.partTab
+      : 'preset';
     const stageBg = ['dark', 'light', 'grid'].includes(state.atelierStageBg) ? state.atelierStageBg : 'dark';
+    const renderSwatchBar = (label, field, colors, activeHex, customId) => `
+      <div class="swatch-row-wrap">
+        <span class="atelier-field-lbl" style="margin:0;">${esc(label)}</span>
+        <div class="swatch-dots">
+          ${colors.map((hex) => `
+            <button type="button" class="swatch-dot ${(activeHex || '').toUpperCase() === hex.toUpperCase() ? 'active' : ''}"
+              data-mod-swatch-field="${esc(field)}" data-mod-swatch-hex="${esc(hex)}"
+              style="background:${esc(hex)};" title="${esc(hex)}" aria-label="${esc(hex)}"></button>
+          `).join('')}
+          <label class="swatch-custom-btn" title="${isVi ? 'Chọn màu tuỳ ý' : 'Custom color'}">
+            <input type="color" class="color-dot-input" id="${esc(customId)}" value="${esc(activeHex || '#38BDF8')}"/>
+            <span>+</span>
+          </label>
+        </div>
+      </div>
+    `;
 
     return `
       <div class="panel" id="pet-studio-panel">
@@ -3463,79 +3496,61 @@ export function mountDashboard(root, bridge) {
 
               ${subTab === 'creator' ? `
                 <div>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
                     <div class="seg">
                       <button type="button" class="seg-btn ${creatorMode === 'modular' ? 'active' : ''}" data-creator-mode="modular">
-                        ${ICONS.sparkles} ${isVi ? 'Thiết kế Modular (12 tư thế)' : 'Modular Builder (12 poses)'}
+                        ${ICONS.sparkles} ${isVi ? 'Tự lắp ghép' : 'Visual Builder'}
                       </button>
                       <button type="button" class="seg-btn ${creatorMode === 'upload' ? 'active' : ''}" data-creator-mode="upload">
-                        ${ICONS.image} ${isVi ? 'Nhập Ảnh / Sprite Sheet' : 'Upload PNG / Sprite Strip'}
+                        ${ICONS.image} ${isVi ? 'Tải ảnh có sẵn' : 'Import Image'}
                       </button>
                     </div>
-                    <div style="display:flex;gap:6px;">
+                    <div style="display:flex;gap:6px;align-items:center;">
                       ${creatorMode === 'modular' ? `
-                        <button type="button" class="btn" id="btn-modular-random">${ICONS.refresh} ${isVi ? 'Phối ngẫu nhiên' : 'Randomize'}</button>
+                        <button type="button" class="btn" id="btn-modular-undo" ${(state.creator.history || []).length === 0 ? 'disabled' : ''}>
+                          ${isVi ? 'Hoàn tác' : 'Undo'}
+                        </button>
+                        <button type="button" class="btn" id="btn-modular-random">
+                          ${ICONS.refresh} ${isVi ? 'Ngẫu nhiên' : 'Surprise me'}
+                        </button>
                       ` : ''}
                       ${state.creator.editId ? `
-                        <button type="button" class="btn" id="btn-cancel-creator-edit">${ICONS.x} ${isVi ? 'Huỷ sửa' : 'Cancel edit'}</button>
+                        <button type="button" class="btn" id="btn-cancel-creator-edit">${ICONS.x} ${isVi ? 'Huỷ sửa' : 'Cancel'}</button>
                       ` : ''}
                     </div>
                   </div>
 
                   ${creatorMode === 'modular' ? `
-                    <div class="atelier-style-stack">
-                      <div>
-                        <span class="atelier-field-lbl">${isVi ? '1. Chọn khung nhân vật gốc (Archetype)' : '1. Base Character Archetype'}</span>
-                        <div class="avatar-arch-grid">
-                          ${AVATAR_ARCHETYPES.map((ar) => `
-                            <button type="button" class="avatar-arch-btn ${mod.archetype === ar.id ? 'active' : ''}" data-mod-arch="${esc(ar.id)}">
-                              <div class="avatar-arch-title">
-                                <span style="width:9px;height:9px;border-radius:999px;background:${esc(ar.suitColor)};display:inline-block;"></span>
-                                <span>${esc(isVi ? ar.nameVi : ar.nameEn)}</span>
-                              </div>
-                              <div class="avatar-arch-sub">${esc(ar.id)}</div>
-                            </button>
-                          `).join('')}
-                        </div>
+                    <div class="atelier-style-stack" style="gap:11px;">
+                      <div class="creator-part-tabs">
+                        ${[
+                          ['preset', isVi ? 'Mẫu đẹp' : 'Presets'],
+                          ['head', isVi ? 'Tóc & Mũ' : 'Hair & Ears'],
+                          ['face', isVi ? 'Mặt & Mắt' : 'Face & Eyes'],
+                          ['outfit', isVi ? 'Trang phục' : 'Outfit'],
+                          ['prop', isVi ? 'Đạo cụ' : 'Gear'],
+                          ['identity', isVi ? 'Lời thoại' : 'Speech']
+                        ].map(([tk, tLbl]) => `
+                          <button type="button" class="creator-part-tab ${partTab === tk ? 'active' : ''}" data-creator-part-tab="${tk}">${tLbl}</button>
+                        `).join('')}
                       </div>
 
-                      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
-                        <div class="atelier-style-block">
-                          <span class="atelier-field-lbl">${isVi ? 'Kiểu tóc / Giáp đầu' : 'Hair / Headgear'}</span>
-                          <div class="atelier-chip-row">
-                            ${AVATAR_HEAD_STYLES.map((hs) => `
-                              <button type="button" class="atelier-swatch-pill ${mod.headStyle === hs.id ? 'active' : ''}" data-mod-head="${esc(hs.id)}">
-                                <span>${esc(isVi ? hs.nameVi : hs.nameEn)}</span>
+                      ${partTab === 'preset' ? `
+                        <div class="part-visual-grid">
+                          ${AVATAR_PRESETS.map((pr) => {
+                            const isAct = mod.headStyle === pr.headStyle && mod.outfitStyle === pr.outfitStyle && (mod.suitColor || '').toUpperCase() === pr.suitColor.toUpperCase();
+                            const thumb = renderAvatarThumbDataUrl(pr, 'full', 92);
+                            return `
+                              <button type="button" class="part-visual-card ${isAct ? 'active' : ''}" data-mod-preset="${esc(pr.id)}">
+                                <span class="part-visual-badge">${esc(isVi ? pr.tagVi : pr.tagEn)}</span>
+                                <div class="part-visual-thumb"><img src="${thumb}" alt="${esc(pr.nameVi)}"/></div>
+                                <span class="part-visual-lbl">${esc(isVi ? pr.nameVi : pr.nameEn)}</span>
                               </button>
-                            `).join('')}
-                          </div>
+                            `;
+                          }).join('')}
                         </div>
-                        <div class="atelier-style-block">
-                          <span class="atelier-field-lbl">${isVi ? 'Ánh mắt / Kính Cyber' : 'Eyes / Cyber Visor'}</span>
-                          <div class="atelier-chip-row">
-                            ${AVATAR_EYE_STYLES.map((es) => `
-                              <button type="button" class="atelier-swatch-pill ${mod.eyeStyle === es.id ? 'active' : ''}" data-mod-eye="${esc(es.id)}">
-                                <span>${esc(isVi ? es.nameVi : es.nameEn)}</span>
-                              </button>
-                            `).join('')}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div class="atelier-style-block">
-                        <span class="atelier-field-lbl">${isVi ? 'Trang bị đặc trưng' : 'Signature Dev Gear'}</span>
-                        <div class="atelier-chip-row">
-                          ${AVATAR_GEAR_PROPS.map((gp) => `
-                            <button type="button" class="atelier-swatch-pill ${mod.gearProp === gp.id ? 'active' : ''}" data-mod-prop="${esc(gp.id)}">
-                              <span>${esc(isVi ? gp.nameVi : gp.nameEn)}</span>
-                            </button>
-                          `).join('')}
-                        </div>
-                      </div>
-
-                      <div class="atelier-style-block">
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                          <span class="atelier-field-lbl" style="margin:0;">${isVi ? 'Bảng phối màu Studio & Tuỳ chỉnh từng lớp' : 'Designer Palettes & Layer Colors'}</span>
+                        <div class="swatch-row-wrap">
+                          <span class="atelier-field-lbl" style="margin:0;">${isVi ? 'Phối màu nhanh:' : 'Quick palettes:'}</span>
                           <div class="atelier-chip-row">
                             ${AVATAR_COLOR_PRESETS.map((cp, idx) => `
                               <button type="button" class="mini-act-btn" data-mod-palette="${idx}">
@@ -3546,115 +3561,202 @@ export function mountDashboard(root, bridge) {
                             `).join('')}
                           </div>
                         </div>
-                        <div class="avatar-color-grid">
-                          <label class="accent-custom-chip" style="justify-content:flex-start;">
-                            <input type="color" class="color-dot-input" id="mod-col-suit" value="${esc(mod.suitColor)}"/>
-                            <span style="font-size:11px;">${isVi ? 'Trang phục' : 'Outfit'}</span>
-                          </label>
-                          <label class="accent-custom-chip" style="justify-content:flex-start;">
-                            <input type="color" class="color-dot-input" id="mod-col-hair" value="${esc(mod.hairColor)}"/>
-                            <span style="font-size:11px;">${isVi ? 'Tóc / Mũ giáp' : 'Hair / Helm'}</span>
-                          </label>
-                          <label class="accent-custom-chip" style="justify-content:flex-start;">
-                            <input type="color" class="color-dot-input" id="mod-col-eye" value="${esc(mod.eyeColor)}"/>
-                            <span style="font-size:11px;">${isVi ? 'Mắt / Lõi LED' : 'Visor / Core'}</span>
-                          </label>
-                          <label class="accent-custom-chip" style="justify-content:flex-start;">
-                            <input type="color" class="color-dot-input" id="mod-col-skin" value="${esc(mod.skinTone)}"/>
-                            <span style="font-size:11px;">${isVi ? 'Tông da' : 'Skin Tone'}</span>
-                          </label>
-                        </div>
-                      </div>
+                      ` : ''}
 
-                      <div class="atelier-id-grid">
-                        <div>
-                          <label class="atelier-field-lbl" for="creator-name">${isVi ? 'Tên nhân vật' : 'Character Name'}</label>
-                          <input type="text" class="atelier-input" id="creator-name" maxlength="24" value="${esc(state.creator.name)}" placeholder="${isVi ? 'VD: Zero-Day, Aegis-04...' : 'e.g. Zero-Day, Aegis-04...'}"/>
+                      ${partTab === 'head' ? `
+                        <div class="part-visual-grid">
+                          ${AVATAR_HEAD_STYLES.map((hs) => {
+                            const thumb = renderAvatarThumbDataUrl({ ...mod, headStyle: hs.id }, 'head', 92);
+                            return `
+                              <button type="button" class="part-visual-card ${mod.headStyle === hs.id ? 'active' : ''}" data-mod-head="${esc(hs.id)}">
+                                <div class="part-visual-thumb"><img src="${thumb}" alt="${esc(hs.nameVi)}"/></div>
+                                <span class="part-visual-lbl">${esc(isVi ? hs.nameVi : hs.nameEn)}</span>
+                              </button>
+                            `;
+                          }).join('')}
                         </div>
+                        ${renderSwatchBar(isVi ? 'Màu tóc / mũ giáp' : 'Hair / helm color', 'hairColor', HAIR_SWATCHES, mod.hairColor, 'mod-col-hair')}
+                      ` : ''}
+
+                      ${partTab === 'face' ? `
                         <div>
-                          <label class="atelier-field-lbl" for="creator-cp">${isVi ? 'Thông điệp đặc trưng' : 'Signature Status Line'}</label>
-                          <input type="text" class="atelier-input" id="creator-cp" maxlength="80" value="${esc(state.creator.catchphrase)}" placeholder="${isVi ? 'VD: Sẵn sàng tối ưu ngữ cảnh!' : 'e.g. Context locked & clean!'}"/>
+                          <span class="atelier-field-lbl">${isVi ? 'Ánh mắt & Kính' : 'Eyes & Visor'}</span>
+                          <div class="part-visual-grid">
+                            ${AVATAR_EYE_STYLES.map((es) => {
+                              const thumb = renderAvatarThumbDataUrl({ ...mod, eyeStyle: es.id }, 'face', 88);
+                              return `
+                                <button type="button" class="part-visual-card ${mod.eyeStyle === es.id ? 'active' : ''}" data-mod-eye="${esc(es.id)}">
+                                  <div class="part-visual-thumb"><img src="${thumb}" alt="${esc(es.nameVi)}"/></div>
+                                  <span class="part-visual-lbl">${esc(isVi ? es.nameVi : es.nameEn)}</span>
+                                </button>
+                              `;
+                            }).join('')}
+                          </div>
                         </div>
+                        ${renderSwatchBar(isVi ? 'Màu mắt / LED' : 'Eye / LED glow', 'eyeColor', EYE_SWATCHES, mod.eyeColor, 'mod-col-eye')}
+                        <div>
+                          <span class="atelier-field-lbl">${isVi ? 'Biểu cảm miệng' : 'Mouth Expression'}</span>
+                          <div class="part-visual-grid">
+                            ${AVATAR_MOUTH_STYLES.map((ms) => {
+                              const thumb = renderAvatarThumbDataUrl({ ...mod, mouthStyle: ms.id }, 'face', 88);
+                              return `
+                                <button type="button" class="part-visual-card ${(mod.mouthStyle || 'smile') === ms.id ? 'active' : ''}" data-mod-mouth="${esc(ms.id)}">
+                                  <div class="part-visual-thumb"><img src="${thumb}" alt="${esc(ms.nameVi)}"/></div>
+                                  <span class="part-visual-lbl">${esc(isVi ? ms.nameVi : ms.nameEn)}</span>
+                                </button>
+                              `;
+                            }).join('')}
+                          </div>
+                        </div>
+                        ${renderSwatchBar(isVi ? 'Tông da' : 'Skin tone', 'skinTone', SKIN_SWATCHES, mod.skinTone, 'mod-col-skin')}
+                      ` : ''}
+
+                      ${partTab === 'outfit' ? `
+                        <div class="part-visual-grid">
+                          ${AVATAR_OUTFITS.map((of) => {
+                            const thumb = renderAvatarThumbDataUrl({ ...mod, outfitStyle: of.id }, 'body', 92);
+                            return `
+                              <button type="button" class="part-visual-card ${(mod.outfitStyle || 'hoodie') === of.id ? 'active' : ''}" data-mod-outfit="${esc(of.id)}">
+                                <div class="part-visual-thumb"><img src="${thumb}" alt="${esc(of.nameVi)}"/></div>
+                                <span class="part-visual-lbl">${esc(isVi ? of.nameVi : of.nameEn)}</span>
+                              </button>
+                            `;
+                          }).join('')}
+                        </div>
+                        ${renderSwatchBar(isVi ? 'Màu trang phục' : 'Outfit color', 'suitColor', SUIT_SWATCHES, mod.suitColor, 'mod-col-suit')}
+                      ` : ''}
+
+                      ${partTab === 'prop' ? `
+                        <div class="part-visual-grid">
+                          ${AVATAR_GEAR_PROPS.map((gp) => {
+                            const thumb = renderAvatarThumbDataUrl({ ...mod, gearProp: gp.id }, 'prop', 92);
+                            return `
+                              <button type="button" class="part-visual-card ${mod.gearProp === gp.id ? 'active' : ''}" data-mod-prop="${esc(gp.id)}">
+                                <div class="part-visual-thumb"><img src="${thumb}" alt="${esc(gp.nameVi)}"/></div>
+                                <span class="part-visual-lbl">${esc(isVi ? gp.nameVi : gp.nameEn)}</span>
+                              </button>
+                            `;
+                          }).join('')}
+                        </div>
+                      ` : ''}
+
+                      ${partTab === 'identity' ? `
+                        <div class="atelier-style-block">
+                          <label class="atelier-field-lbl" for="creator-cp">${isVi ? 'Câu cửa miệng hiển thị trong bóng thoại truyện tranh' : 'Signature comic speech line'}</label>
+                          <input type="text" class="atelier-input" id="creator-cp" maxlength="80" value="${esc(state.creator.catchphrase)}" placeholder="${isVi ? 'VD: Khoá chặt quota, code mượt cả ngày!' : 'e.g. Context locked & clean!'}"/>
+                          <div class="subtle" style="font-size:11px;margin-top:6px;">
+                            ${isVi ? 'Gõ thử để xem bóng thoại trên sân khấu cập nhật trực tiếp.' : 'Type to preview live in the comic speech bubble.'}
+                          </div>
+                        </div>
+                      ` : ''}
+
+                      <div class="creator-deploy-bar">
+                        <input type="text" class="atelier-input" id="creator-name" maxlength="24" value="${esc(state.creator.name)}" placeholder="${isVi ? 'Đặt tên cho Chibi (VD: Kuro, Aegis...)' : 'Name your Chibi...'}"/>
                         <button type="button" class="btn primary" id="btn-modular-deploy" ${state.atelierBusy ? 'disabled' : ''}>
                           ${ICONS.check} ${state.atelierBusy
-                            ? (isVi ? 'Đang kết xuất 12 tư thế...' : 'Rendering 12 poses...')
-                            : (isVi ? 'Triển khai lên Antigravity' : 'Deploy 12-Pose Chibi')}
+                            ? (isVi ? 'Đang tạo 12 tư thế...' : 'Building...')
+                            : (state.creator.editId ? (isVi ? 'Cập nhật ngay' : 'Update Chibi') : (isVi ? 'Lưu & Dùng ngay' : 'Save & Equip'))}
                         </button>
                       </div>
                     </div>
                   ` : `
-                    <div>
-                      <div class="creator-meta-grid">
-                        <div>
-                          <label class="atelier-field-lbl" for="creator-name">${isVi ? 'Tên nhân vật *' : 'Character name *'}</label>
-                          <input type="text" class="atelier-input" id="creator-name" maxlength="24" value="${esc(state.creator.name)}" placeholder="${isVi ? 'VD: Pixel Knight, Bocchi...' : 'e.g. Pixel Knight...'}"/>
-                        </div>
-                        <div>
-                          <span class="atelier-field-lbl">${isVi ? 'Màu nhấn' : 'Accent'}</span>
-                          <label class="accent-custom-chip" style="height:33px;">
-                            <input type="color" class="color-dot-input" id="creator-accent" value="${esc(state.creator.accent || '#38BDF8')}"/>
-                            <span class="mono" id="creator-accent-lbl">${esc((state.creator.accent || '#38BDF8').toUpperCase())}</span>
-                          </label>
-                        </div>
-                        <div>
-                          <label class="atelier-field-lbl" for="creator-cp">${isVi ? 'Thông điệp đặc trưng' : 'Signature line'}</label>
-                          <input type="text" class="atelier-input" id="creator-cp" maxlength="80" value="${esc(state.creator.catchphrase)}" placeholder="${isVi ? 'VD: Canh sát từng đồng token!' : 'e.g. Guarding every token!'}"/>
-                        </div>
-                      </div>
-
-                      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 11px;border-radius:11px;background:var(--glass-bg-low);border:1px solid var(--rim-outer);">
-                        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-                          <label class="check-inline" style="font-size:11.5px;">
-                            <input class="ios-switch" type="checkbox" id="creator-auto-cutout" ${state.creator.autoCutout !== false ? 'checked' : ''}/>
-                            ${isVi ? 'Tự tách nền & khử viền trắng' : 'Auto cutout & de-halo'}
-                          </label>
-                          <div style="display:inline-flex;align-items:center;gap:6px;">
-                            <span class="subtle" style="font-size:11px;">${isVi ? 'Độ nhạy:' : 'Tolerance:'}</span>
-                            <input type="range" class="ios-range" id="rng-cutout-tol" min="15" max="85" value="${state.creator.cutoutTolerance || 42}" style="width:74px;"/>
-                            <strong class="tabular" id="val-cutout-tol" style="font-size:11px;min-width:22px;">${state.creator.cutoutTolerance || 42}</strong>
-                          </div>
-                          <label class="check-inline" style="font-size:11.5px;">
-                            <input class="ios-switch" type="checkbox" id="creator-pro12" ${state.creator.pro12Mode ? 'checked' : ''}/>
-                            ${isVi ? 'Mở đủ 12 ô' : '12-pose mode'}
-                          </label>
-                        </div>
-                        <div>
-                          <input type="file" id="creator-strip-input" accept="image/*" style="display:none;"/>
-                          <button type="button" class="btn" id="btn-creator-slice-strip" ${state.atelierBusy ? 'disabled' : ''}>
-                            ${ICONS.image} ${isVi ? 'Cắt từ dải Sprite ngang' : 'Slice Sprite Strip'}
-                          </button>
-                        </div>
-                      </div>
-
+                    <div class="atelier-style-stack" style="gap:11px;">
                       <input type="file" id="creator-slot-file-input" accept="image/*" style="display:none;"/>
-                      <div class="creator-slots-grid">
-                        ${creatorSlotDefs.map((sd) => {
-                          const slotData = state.creator.slots[sd.pose];
-                          return `
-                            <div class="creator-slot-card ${slotData ? 'filled' : ''} ${sd.required ? 'required' : ''}" data-creator-slot="${esc(sd.pose)}" role="button" tabindex="0">
-                              ${slotData ? `<button type="button" class="creator-slot-clear" data-clear-slot="${esc(sd.pose)}" title="${isVi ? 'Xoá ô này' : 'Clear slot'}">${ICONS.x}</button>` : ''}
-                              <div class="creator-slot-preview">
-                                ${slotData?.frameDataUrl
-                                  ? `<img src="${slotData.frameDataUrl}" alt="${esc(sd.title)}"/>`
-                                  : `<span style="color:var(--fg-3);">${ICONS.upload}</span>`}
-                              </div>
-                              <div>
-                                <div class="creator-slot-title">${esc(sd.title)}</div>
-                                <div class="creator-slot-hint">${esc(slotData ? '320x320 RGBA' : sd.hint)}</div>
+                      <input type="file" id="creator-strip-input" accept="image/*" style="display:none;"/>
+
+                      ${state.creator.slots.idle?.frameDataUrl ? `
+                        <div class="creator-hero-filled">
+                          <div class="creator-slot-preview" style="width:88px;height:88px;">
+                            <img src="${state.creator.slots.idle.frameDataUrl}" alt="Chibi" style="width:82px;height:82px;"/>
+                          </div>
+                          <div style="display:flex;flex-direction:column;gap:8px;min-width:0;width:100%;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                              <strong style="font-size:12.5px;">${isVi ? 'Đã sẵn sàng tạo đủ 12 cảm xúc tự động' : 'Ready for 12-pose auto-animation'}</strong>
+                              <div style="display:flex;gap:6px;">
+                                <button type="button" class="mini-act-btn" id="btn-hero-replace-img">${ICONS.upload} ${isVi ? 'Đổi ảnh' : 'Replace'}</button>
+                                <button type="button" class="mini-act-btn danger" id="btn-creator-clear-all">${ICONS.trash} ${isVi ? 'Xoá' : 'Clear'}</button>
                               </div>
                             </div>
-                          `;
-                        }).join('')}
-                      </div>
+                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                              <label class="check-inline" style="font-size:11.5px;">
+                                <input class="ios-switch" type="checkbox" id="creator-auto-cutout" ${state.creator.autoCutout !== false ? 'checked' : ''}/>
+                                ${isVi ? 'Tự tách nền' : 'Auto cutout'}
+                              </label>
+                              <div style="display:inline-flex;align-items:center;gap:6px;flex:1;min-width:150px;">
+                                <span class="subtle" style="font-size:11px;white-space:nowrap;">${isVi ? 'Độ sạch viền:' : 'Edge clean:'}</span>
+                                <input type="range" class="ios-range" id="rng-cutout-tol" min="15" max="85" value="${state.creator.cutoutTolerance || 42}"/>
+                                <strong class="tabular" id="val-cutout-tol" style="font-size:11px;min-width:22px;">${state.creator.cutoutTolerance || 42}</strong>
+                              </div>
+                            </div>
+                            <div class="subtle" style="font-size:10.5px;">
+                              ${isVi ? 'Mẹo: Kéo thanh "Độ sạch viền" và bật nền Tối/Sáng ở sân khấu để soi viền theo thời gian thực.' : 'Tip: Drag Edge Clean while toggling Dark/Light stage to inspect edges live.'}
+                            </div>
+                          </div>
+                        </div>
+                      ` : `
+                        <div class="creator-hero-drop" id="creator-hero-dropzone" role="button" tabindex="0">
+                          <span style="color:var(--accent-text);">${ICONS.upload}</span>
+                          <strong style="font-size:13px;">${isVi ? 'Thả 1 ảnh nhân vật bất kỳ vào đây, bấm chọn, hoặc nhấn Ctrl+V' : 'Drop 1 character image, click to browse, or press Ctrl+V'}</strong>
+                          <span class="subtle" style="font-size:11.5px;max-width:390px;line-height:1.45;">
+                            ${isVi ? 'Hỗ trợ mọi ảnh PNG / JPG / WebP (kể cả ảnh có nền trắng hoặc nền xanh). Tự động tách nền sạch viền và tạo đủ 12 chuyển động.' : 'Supports any PNG / JPG / WebP. Automatically removes solid/green backgrounds and animates all 12 poses.'}
+                          </span>
+                          <label class="check-inline" style="font-size:11.5px;margin-top:4px;" id="creator-drop-cutout-wrap">
+                            <input class="ios-switch" type="checkbox" id="creator-auto-cutout" ${state.creator.autoCutout !== false ? 'checked' : ''}/>
+                            ${isVi ? 'Tự động tách nền khi tải lên' : 'Auto remove background on upload'}
+                          </label>
+                        </div>
+                      `}
 
-                      <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px;">
-                        <button type="button" class="btn" id="btn-creator-clear-all" ${state.atelierBusy ? 'disabled' : ''}>${isVi ? 'Làm mới' : 'Reset'}</button>
-                        <button type="button" class="btn primary" id="btn-creator-save" ${state.atelierBusy ? 'disabled' : ''}>
+                      <div class="atelier-id-grid" style="grid-template-columns:minmax(130px,1fr) minmax(150px,1.2fr) auto;">
+                        <div>
+                          <label class="atelier-field-lbl" for="creator-name">${isVi ? 'Tên nhân vật' : 'Name'}</label>
+                          <input type="text" class="atelier-input" id="creator-name" maxlength="24" value="${esc(state.creator.name)}" placeholder="${isVi ? 'VD: Mèo Đen, Bocchi...' : 'e.g. Pixel Knight...'}"/>
+                        </div>
+                        <div>
+                          <label class="atelier-field-lbl" for="creator-cp">${isVi ? 'Câu cửa miệng (tuỳ chọn)' : 'Catchphrase'}</label>
+                          <input type="text" class="atelier-input" id="creator-cp" maxlength="80" value="${esc(state.creator.catchphrase)}" placeholder="${isVi ? 'VD: Canh sát từng đồng token!' : 'e.g. Guarding every token!'}"/>
+                        </div>
+                        <button type="button" class="btn primary" id="btn-creator-save" ${state.atelierBusy || !state.creator.slots.idle ? 'disabled' : ''}>
                           ${ICONS.check} ${state.atelierBusy
-                            ? (isVi ? 'Đang đóng gói...' : 'Saving...')
-                            : (isVi ? (state.creator.editId ? 'Cập nhật & Trang bị' : 'Lưu & Trang bị Chibi') : 'Save & Equip')}
+                            ? (isVi ? 'Đang lưu...' : 'Saving...')
+                            : (isVi ? (state.creator.editId ? 'Cập nhật ngay' : 'Lưu & Dùng ngay') : 'Save & Equip')}
                         </button>
                       </div>
+
+                      <details class="creator-adv-drawer" id="creator-adv-drawer" ${state.creator.advOpen ? 'open' : ''}>
+                        <summary>
+                          <span>${isVi ? 'Nâng cao: Tải riêng 4–12 dáng hoặc cắt từ dải Sprite Sheet' : 'Advanced: Upload 4–12 individual poses or slice a Sprite Strip'}</span>
+                          <span class="subtle" style="font-size:10.5px;">${Object.keys(state.creator.slots || {}).length}/12</span>
+                        </summary>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                          <label class="check-inline" style="font-size:11.5px;">
+                            <input class="ios-switch" type="checkbox" id="creator-pro12" ${state.creator.pro12Mode ? 'checked' : ''}/>
+                            ${isVi ? 'Mở đủ 12 ô tư thế' : 'Show all 12 pose slots'}
+                          </label>
+                          <button type="button" class="btn" id="btn-creator-slice-strip" ${state.atelierBusy ? 'disabled' : ''}>
+                            ${ICONS.image} ${isVi ? 'Cắt tự động từ dải Sprite ngang' : 'Slice Sprite Strip'}
+                          </button>
+                        </div>
+                        <div class="creator-slots-grid">
+                          ${creatorSlotDefs.map((sd) => {
+                            const slotData = state.creator.slots[sd.pose];
+                            return `
+                              <div class="creator-slot-card ${slotData ? 'filled' : ''} ${sd.required ? 'required' : ''}" data-creator-slot="${esc(sd.pose)}" role="button" tabindex="0">
+                                ${slotData ? `<button type="button" class="creator-slot-clear" data-clear-slot="${esc(sd.pose)}" title="${isVi ? 'Xoá ô này' : 'Clear slot'}">${ICONS.x}</button>` : ''}
+                                <div class="creator-slot-preview">
+                                  ${slotData?.frameDataUrl
+                                    ? `<img src="${slotData.frameDataUrl}" alt="${esc(sd.title)}"/>`
+                                    : `<span style="color:var(--fg-3);">${ICONS.upload}</span>`}
+                                </div>
+                                <div>
+                                  <div class="creator-slot-title">${esc(sd.title)}</div>
+                                  <div class="creator-slot-hint">${esc(slotData ? (isVi ? 'Đã nạp' : 'Loaded') : sd.hint)}</div>
+                                </div>
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+                      </details>
                     </div>
                   `}
                 </div>
@@ -4462,9 +4564,10 @@ export function mountDashboard(root, bridge) {
       });
     }
 
-    // Chibi Atelier events (Wardrobe, Orbital Sidekick Modules, HUD Themes, Modular 12-Pose Lab & .chibipack)
+    // Chibi Atelier events (Wardrobe, Orbital Sidekick Modules, Manga Comic Bubbles, Visual Chibi Lab & .chibipack)
     const defaultCreatorState = (prevMod = null) => ({
       mode: 'modular',
+      partTab: 'preset',
       editId: null,
       name: '',
       accent: '#38BDF8',
@@ -4472,13 +4575,17 @@ export function mountDashboard(root, bridge) {
       autoCutout: true,
       cutoutTolerance: 42,
       pro12Mode: false,
+      advOpen: false,
       slots: {},
+      history: [],
       modular: prevMod
         ? { ...prevMod }
         : {
             archetype: 'cyber-hoodie',
+            outfitStyle: 'hoodie',
             headStyle: 'spiky',
             eyeStyle: 'anime',
+            mouthStyle: 'smile',
             gearProp: 'keyboard',
             suitColor: '#2563EB',
             hairColor: '#1E293B',
@@ -4486,6 +4593,12 @@ export function mountDashboard(root, bridge) {
             skinTone: '#FFE4D6'
           }
     });
+
+    const pushModularHistory = () => {
+      if (!Array.isArray(state.creator.history)) state.creator.history = [];
+      state.creator.history.push({ ...state.creator.modular });
+      if (state.creator.history.length > 20) state.creator.history.shift();
+    };
 
     let liveModularSocket = [0.5, 0.14];
     const syncStageAccessoryLayout = () => {
@@ -4512,16 +4625,17 @@ export function mountDashboard(root, bridge) {
       const ox = Number(state.pet?.accOffsetX) || 0;
       const oy = Number(state.pet?.accOffsetY) || 0;
       const sc = Math.max(0.6, Math.min(1.5, Number(state.pet?.accScale) || 1));
-      const accPx = Math.max(24, Math.round(figPx * accSpec.sizeRatio * sc));
-      const cxPx = Math.round((sock[0] + (accSpec.offsetXRatio || 0) + ox) * figPx - accPx * 0.5);
-      const cyPx = Math.round((sock[1] + (accSpec.seatRatio || 0) + oy) * figPx - accPx * 0.55);
-      accEl.style.width = `${accPx}px`;
-      accEl.style.height = `${accPx}px`;
-      accEl.style.left = `${cxPx}px`;
-      accEl.style.top = `${cyPx}px`;
+      const accFrac = Math.max(0.16, accSpec.sizeRatio * sc);
+      const cxFrac = (sock[0] + (accSpec.offsetXRatio || 0) + ox) - accFrac * 0.5;
+      const cyFrac = (sock[1] + (accSpec.seatRatio || 0) + oy) - accFrac * 0.55;
+      accEl.style.width = `${(accFrac * 100).toFixed(2)}%`;
+      accEl.style.height = `${(accFrac * 100).toFixed(2)}%`;
+      accEl.style.left = `${(cxFrac * 100).toFixed(2)}%`;
+      accEl.style.top = `${(cyFrac * 100).toFixed(2)}%`;
       accEl.classList.toggle('behind', Boolean(accSpec.behind));
+      const cyApproxPx = Math.round(cyFrac * figPx);
       const bubEl = root.querySelector('#stage-preview-bubble');
-      if (bubEl) bubEl.style.setProperty('--bub-gap', `${cyPx < 6 ? Math.max(16, Math.round(14 - cyPx)) : 14}px`);
+      if (bubEl) bubEl.style.setProperty('--bub-gap', `${cyApproxPx < 6 ? Math.max(18, Math.round(16 - cyApproxPx)) : 18}px`);
     };
 
     const paintLiveModularPreview = () => {
@@ -4786,36 +4900,50 @@ export function mountDashboard(root, bridge) {
         try {
           const full = await bridge.callTool('get_custom_chibi', { id: cid });
           if (!full?.id || !full?.sheetDataUrl) throw new Error('Không tải được dữ liệu Chibi.');
-          const img = await new Promise((resolve, reject) => {
-            const im = new Image();
-            im.onload = () => resolve(im);
-            im.onerror = reject;
-            im.src = full.sheetDataUrl;
-          });
-          const cellW = Math.round((img.naturalWidth || img.width) / PET_STATES.length);
-          const cellH = img.naturalHeight || img.height;
-          const hydratedSlots = {};
-          for (let i = 0; i < PET_STATES.length; i++) {
-            const c = document.createElement('canvas');
-            c.width = cellW;
-            c.height = cellH;
-            c.getContext('2d').drawImage(img, i * cellW, 0, cellW, cellH, 0, 0, cellW, cellH);
-            try {
-              hydratedSlots[PET_STATES[i]] = normalizeSourceCanvasToFrame(c, { autoCutout: false });
-            } catch {}
+          if (full.modularSpec && typeof full.modularSpec === 'object') {
+            // Non-destructive re-edit: reopen directly inside the Visual Modular Builder!
+            state.creator = {
+              ...defaultCreatorState(full.modularSpec),
+              mode: 'modular',
+              partTab: 'head',
+              editId: full.id,
+              name: full.name || '',
+              accent: full.accent || full.modularSpec.eyeColor || '#38BDF8',
+              catchphrase: full.catchphrase || ''
+            };
+          } else {
+            const img = await new Promise((resolve, reject) => {
+              const im = new Image();
+              im.onload = () => resolve(im);
+              im.onerror = reject;
+              im.src = full.sheetDataUrl;
+            });
+            const cellW = Math.round((img.naturalWidth || img.width) / PET_STATES.length);
+            const cellH = img.naturalHeight || img.height;
+            const hydratedSlots = {};
+            for (let i = 0; i < PET_STATES.length; i++) {
+              const c = document.createElement('canvas');
+              c.width = cellW;
+              c.height = cellH;
+              c.getContext('2d').drawImage(img, i * cellW, 0, cellW, cellH, 0, 0, cellW, cellH);
+              try {
+                hydratedSlots[PET_STATES[i]] = normalizeSourceCanvasToFrame(c, { autoCutout: false });
+              } catch {}
+            }
+            state.creator = {
+              ...defaultCreatorState(state.creator.modular),
+              mode: 'upload',
+              editId: full.id,
+              name: full.name || '',
+              accent: full.accent || '#38BDF8',
+              catchphrase: full.catchphrase || '',
+              autoCutout: false,
+              cutoutTolerance: 42,
+              pro12Mode: true,
+              advOpen: true,
+              slots: hydratedSlots
+            };
           }
-          state.creator = {
-            ...defaultCreatorState(state.creator.modular),
-            mode: 'upload',
-            editId: full.id,
-            name: full.name || '',
-            accent: full.accent || '#38BDF8',
-            catchphrase: full.catchphrase || '',
-            autoCutout: false,
-            cutoutTolerance: 42,
-            pro12Mode: true,
-            slots: hydratedSlots
-          };
           state.atelierTab = 'creator';
         } catch (err) {
           showToast('Error: ' + (err?.message || err));
@@ -4894,7 +5022,7 @@ export function mountDashboard(root, bridge) {
       }
     });
 
-    // Creator tab: Modular 12-Pose Avatar Lab + PNG / Sprite Strip Importer
+    // Creator tab: Visual Guided Builder + 1-Drop / Ctrl+V Live Cutout Importer
     root.querySelectorAll('[data-creator-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const m = btn.getAttribute('data-creator-mode');
@@ -4905,42 +5033,90 @@ export function mountDashboard(root, bridge) {
       });
     });
 
-    root.querySelectorAll('[data-mod-arch]').forEach((btn) => {
+    root.querySelectorAll('[data-creator-part-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const aid = btn.getAttribute('data-mod-arch');
-        const arch = AVATAR_ARCHETYPES.find((a) => a.id === aid);
-        if (!arch) return;
+        const tk = btn.getAttribute('data-creator-part-tab');
+        if (['preset', 'head', 'face', 'outfit', 'prop', 'identity'].includes(tk)) {
+          state.creator.partTab = tk;
+          render();
+        }
+      });
+    });
+
+    root.querySelector('#btn-modular-undo')?.addEventListener('click', () => {
+      if (!Array.isArray(state.creator.history) || state.creator.history.length === 0) return;
+      state.creator.modular = state.creator.history.pop();
+      state.creator.accent = state.creator.modular.eyeColor || '#38BDF8';
+      render();
+    });
+
+    root.querySelectorAll('[data-mod-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.getAttribute('data-mod-preset');
+        const pr = AVATAR_PRESETS.find((p) => p.id === pid);
+        if (!pr) return;
+        pushModularHistory();
         state.creator.modular = {
-          ...state.creator.modular,
-          archetype: arch.id,
-          headStyle: arch.headStyle,
-          eyeStyle: arch.eyeStyle,
-          gearProp: arch.gearProp,
-          suitColor: arch.suitColor,
-          hairColor: arch.hairColor,
-          eyeColor: arch.eyeColor,
-          skinTone: arch.skinTone
+          archetype: pr.archetype,
+          outfitStyle: pr.outfitStyle,
+          headStyle: pr.headStyle,
+          eyeStyle: pr.eyeStyle,
+          mouthStyle: pr.mouthStyle,
+          gearProp: pr.gearProp,
+          suitColor: pr.suitColor,
+          hairColor: pr.hairColor,
+          eyeColor: pr.eyeColor,
+          skinTone: pr.skinTone
         };
-        state.creator.accent = arch.eyeColor;
+        if (!state.creator.name.trim()) state.creator.name = state.lang === 'vi' ? pr.nameVi : pr.nameEn;
+        state.creator.accent = pr.eyeColor;
         render();
       });
     });
 
     root.querySelectorAll('[data-mod-head]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        pushModularHistory();
         state.creator.modular.headStyle = btn.getAttribute('data-mod-head');
+        render();
+      });
+    });
+    root.querySelectorAll('[data-mod-outfit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pushModularHistory();
+        state.creator.modular.outfitStyle = btn.getAttribute('data-mod-outfit');
         render();
       });
     });
     root.querySelectorAll('[data-mod-eye]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        pushModularHistory();
         state.creator.modular.eyeStyle = btn.getAttribute('data-mod-eye');
+        render();
+      });
+    });
+    root.querySelectorAll('[data-mod-mouth]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pushModularHistory();
+        state.creator.modular.mouthStyle = btn.getAttribute('data-mod-mouth');
         render();
       });
     });
     root.querySelectorAll('[data-mod-prop]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        pushModularHistory();
         state.creator.modular.gearProp = btn.getAttribute('data-mod-prop');
+        render();
+      });
+    });
+    root.querySelectorAll('[data-mod-swatch-field]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const field = btn.getAttribute('data-mod-swatch-field');
+        const hex = btn.getAttribute('data-mod-swatch-hex');
+        if (!field || !hex) return;
+        pushModularHistory();
+        state.creator.modular[field] = hex.toUpperCase();
+        if (field === 'eyeColor') state.creator.accent = hex.toUpperCase();
         render();
       });
     });
@@ -4949,6 +5125,7 @@ export function mountDashboard(root, bridge) {
         const idx = Number(btn.getAttribute('data-mod-palette'));
         const pal = AVATAR_COLOR_PRESETS[idx];
         if (!pal) return;
+        pushModularHistory();
         state.creator.modular = {
           ...state.creator.modular,
           suitColor: pal.suitColor,
@@ -4963,12 +5140,14 @@ export function mountDashboard(root, bridge) {
 
     root.querySelector('#btn-modular-random')?.addEventListener('click', () => {
       const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-      const arch = pick(AVATAR_ARCHETYPES);
+      pushModularHistory();
       const pal = pick(AVATAR_COLOR_PRESETS);
       state.creator.modular = {
-        archetype: arch.id,
+        archetype: pick(AVATAR_PRESETS).archetype,
+        outfitStyle: pick(AVATAR_OUTFITS).id,
         headStyle: pick(AVATAR_HEAD_STYLES).id,
         eyeStyle: pick(AVATAR_EYE_STYLES).id,
+        mouthStyle: pick(AVATAR_MOUTH_STYLES).id,
         gearProp: pick(AVATAR_GEAR_PROPS).id,
         suitColor: pal.suitColor,
         hairColor: pal.hairColor,
@@ -4985,16 +5164,7 @@ export function mountDashboard(root, bridge) {
       el.addEventListener('input', () => {
         state.creator.modular[field] = el.value.toUpperCase();
         if (field === 'eyeColor') state.creator.accent = state.creator.modular.eyeColor;
-        const syncStageMangaBubbleSvg = () => {
-      const bubEl = root.querySelector('#stage-preview-bubble');
-      const bgEl = root.querySelector('#stage-preview-bubble-bg');
-      if (!bubEl || !bgEl) return;
-      const st = bubEl.getAttribute('data-bubble-style') || 'oval';
-      const th = PET_BUBBLE_THEME_MAP[state.pet?.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
-      bgEl.innerHTML = buildMangaBubbleSvg(st, bubEl.offsetWidth || 218, bubEl.offsetHeight || 60, th);
-    };
-    syncStageMangaBubbleSvg();
-    paintLiveModularPreview();
+        paintLiveModularPreview();
       });
     };
     wireModColor('#mod-col-suit', 'suitColor');
@@ -5024,7 +5194,7 @@ export function mountDashboard(root, bridge) {
         }
         state.creator = defaultCreatorState(state.creator.modular);
         state.atelierTab = 'roster';
-        showToast((state.lang === 'vi' ? 'Đã kết xuất 12 tư thế & trang bị: ' : 'Deployed 12-pose companion: ') + saved.item.name);
+        showToast((state.lang === 'vi' ? 'Đã tạo & trang bị lên Antigravity: ' : 'Deployed 12-pose companion: ') + saved.item.name);
       } catch (err) {
         showToast('Error: ' + (err?.message || err));
       } finally {
@@ -5040,15 +5210,58 @@ export function mountDashboard(root, bridge) {
     const creatorCpEl = root.querySelector('#creator-cp');
     creatorCpEl?.addEventListener('input', () => {
       state.creator.catchphrase = creatorCpEl.value;
+      const msgEl = root.querySelector('#stage-preview-bubble .atelier-preview-msg');
+      if (msgEl) {
+        const rem5 = state.quota?.window5h?.remainingPct != null ? Math.round(state.quota.window5h.remainingPct) : 88;
+        const cp = creatorCpEl.value.trim();
+        msgEl.textContent = cp
+          ? `${cp} · ${state.lang === 'vi' ? `Quota 5h còn ${rem5}%` : `5h quota ${rem5}% left`}`
+          : (state.lang === 'vi' ? `Quota 5h còn ${rem5}% nha!` : `5h quota ${rem5}% left!`);
+        syncStageMangaBubbleSvg();
+      }
     });
-    const creatorAccEl = root.querySelector('#creator-accent');
-    creatorAccEl?.addEventListener('input', () => {
-      state.creator.accent = creatorAccEl.value.toUpperCase();
-      const lb = root.querySelector('#creator-accent-lbl');
-      if (lb) lb.textContent = state.creator.accent;
-    });
+
+    // Live 60fps non-destructive re-cutout when toggling Auto Cutout or dragging Edge Clean slider!
+    let recutTimer = null;
+    const liveRecutUploadedSlots = (immediate = false) => {
+      const runRecut = () => {
+        let changed = false;
+        for (const [poseKey, slot] of Object.entries(state.creator.slots || {})) {
+          if (slot && slot.rawCanvas) {
+            try {
+              state.creator.slots[poseKey] = reprocessRawCanvas(slot.rawCanvas, {
+                autoCutout: state.creator.autoCutout !== false,
+                tolerance: state.creator.cutoutTolerance || 42
+              });
+              changed = true;
+            } catch {
+              // Keep previous valid cutout if tolerance is too aggressive
+            }
+          }
+        }
+        if (changed) {
+          const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
+          const activeSlot = state.creator.slots[pvPose] || state.creator.slots.idle;
+          const sprEl = root.querySelector('.atelier-preview-sprite');
+          if (sprEl && activeSlot?.frameDataUrl) {
+            sprEl.style.backgroundImage = `url('${activeSlot.frameDataUrl}')`;
+          }
+          const heroImg = root.querySelector('.creator-hero-filled .creator-slot-preview img');
+          if (heroImg && state.creator.slots.idle?.frameDataUrl) {
+            heroImg.src = state.creator.slots.idle.frameDataUrl;
+          }
+          syncStageAccessoryLayout();
+        }
+      };
+      clearTimeout(recutTimer);
+      if (immediate) runRecut();
+      else recutTimer = setTimeout(runRecut, 45);
+    };
+
+    root.querySelector('#creator-drop-cutout-wrap')?.addEventListener('click', (e) => e.stopPropagation());
     root.querySelector('#creator-auto-cutout')?.addEventListener('change', (e) => {
       state.creator.autoCutout = Boolean(e.target.checked);
+      liveRecutUploadedSlots(true);
     });
     const rngCutTol = root.querySelector('#rng-cutout-tol');
     if (rngCutTol) {
@@ -5057,10 +5270,15 @@ export function mountDashboard(root, bridge) {
         state.creator.cutoutTolerance = tol;
         const lb = root.querySelector('#val-cutout-tol');
         if (lb) lb.textContent = String(tol);
+        liveRecutUploadedSlots(false);
       });
     }
+    root.querySelector('#creator-adv-drawer')?.addEventListener('toggle', (e) => {
+      state.creator.advOpen = Boolean(e.target.open);
+    });
     root.querySelector('#creator-pro12')?.addEventListener('change', (e) => {
       state.creator.pro12Mode = Boolean(e.target.checked);
+      state.creator.advOpen = true;
       render();
     });
 
@@ -5075,6 +5293,10 @@ export function mountDashboard(root, bridge) {
         });
         state.creator.slots[poseKey] = processed;
         state.atelierPreviewPose = poseKey;
+        if (!state.creator.name.trim() && file.name) {
+          const baseNm = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 20);
+          if (baseNm && !/^image$/i.test(baseNm)) state.creator.name = baseNm;
+        }
         render();
       } catch (err) {
         showToast('Error: ' + (err?.message || err));
@@ -5084,6 +5306,27 @@ export function mountDashboard(root, bridge) {
       const f = slotFileInput.files?.[0];
       slotFileInput.value = '';
       if (f) handleSlotUpload(activeSlotTarget, f);
+    });
+
+    const heroDrop = root.querySelector('#creator-hero-dropzone');
+    if (heroDrop) {
+      heroDrop.addEventListener('click', (e) => {
+        if (e.target.closest('#creator-drop-cutout-wrap')) return;
+        activeSlotTarget = 'idle';
+        slotFileInput?.click();
+      });
+      heroDrop.addEventListener('dragover', (e) => { e.preventDefault(); heroDrop.classList.add('dragover'); });
+      heroDrop.addEventListener('dragleave', () => heroDrop.classList.remove('dragover'));
+      heroDrop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        heroDrop.classList.remove('dragover');
+        const f = e.dataTransfer?.files?.[0];
+        if (f) handleSlotUpload('idle', f);
+      });
+    }
+    root.querySelector('#btn-hero-replace-img')?.addEventListener('click', () => {
+      activeSlotTarget = 'idle';
+      slotFileInput?.click();
     });
 
     root.querySelectorAll('[data-creator-slot]').forEach((card) => {
@@ -5362,6 +5605,36 @@ export function mountDashboard(root, bridge) {
     });
   };
   document.addEventListener('input', handleUiTyping);
+
+  // Instant Ctrl+V clipboard image paste inside Chibi Studio Upload tab!
+  const handleCreatorPaste = async (e) => {
+    if (state.tab !== 'chibi' || state.atelierTab !== 'creator') return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    let imgFile = null;
+    for (const it of items) {
+      if (it.type && it.type.startsWith('image/')) {
+        imgFile = it.getAsFile();
+        break;
+      }
+    }
+    if (!imgFile) return;
+    e.preventDefault();
+    try {
+      state.creator.mode = 'upload';
+      const processed = await processUploadedPoseFile(imgFile, {
+        autoCutout: state.creator.autoCutout !== false,
+        tolerance: state.creator.cutoutTolerance || 42
+      });
+      state.creator.slots.idle = processed;
+      state.atelierPreviewPose = 'idle';
+      render();
+      showToast(state.lang === 'vi' ? 'Đã dán ảnh từ clipboard & tách nền xong!' : 'Pasted image & removed background!');
+    } catch (err) {
+      showToast('Error: ' + (err?.message || err));
+    }
+  };
+  document.addEventListener('paste', handleCreatorPaste);
 
   applyAppearanceToDom();
   render();

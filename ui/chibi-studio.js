@@ -189,12 +189,17 @@ function measureCrownSocket(ctx, size = FRAME_SIZE) {
 export function normalizeSourceCanvasToFrame(srcCanvas, { autoCutout = true, tolerance = 42 } = {}) {
   const sw = srcCanvas.width;
   const sh = srcCanvas.height;
-  const sctx = srcCanvas.getContext('2d', { willReadFrequently: true });
-  const imgData = sctx.getImageData(0, 0, sw, sh);
+  // Clone source pixels non-destructively so users can adjust cutout tolerance live without re-uploading!
+  const work = document.createElement('canvas');
+  work.width = sw;
+  work.height = sh;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  wctx.drawImage(srcCanvas, 0, 0);
+  const imgData = wctx.getImageData(0, 0, sw, sh);
 
   if (autoCutout) {
     removeUniformBackgroundBfs(imgData, tolerance);
-    sctx.putImageData(imgData, 0, 0);
+    wctx.putImageData(imgData, 0, 0);
   }
 
   // Tight non-transparent bounding box
@@ -215,7 +220,7 @@ export function normalizeSourceCanvasToFrame(srcCanvas, { autoCutout = true, tol
   }
 
   if (maxX < minX || maxY < minY) {
-    throw new Error('Ảnh trống hoặc đã bị tách hết nền. Hãy thử tắt "Tự tách nền đơn sắc".');
+    throw new Error('Ảnh trống hoặc đã bị tách hết nền. Hãy kéo thanh "Độ sạch viền" thấp hơn hoặc tắt "Tự tách nền".');
   }
 
   const bw = maxX - minX + 1;
@@ -234,14 +239,20 @@ export function normalizeSourceCanvasToFrame(srcCanvas, { autoCutout = true, tol
   const octx = out.getContext('2d', { willReadFrequently: true });
   octx.imageSmoothingEnabled = true;
   octx.imageSmoothingQuality = 'high';
-  octx.drawImage(srcCanvas, minX, minY, bw, bh, dx, dy, dw, dh);
+  octx.drawImage(work, minX, minY, bw, bh, dx, dy, dw, dh);
 
   const socket = measureCrownSocket(octx, FRAME_SIZE);
   return {
+    rawCanvas: srcCanvas,
     canvas: out,
     frameDataUrl: out.toDataURL('image/png'),
     socket
   };
+}
+
+export function reprocessRawCanvas(rawCanvas, { autoCutout = true, tolerance = 42 } = {}) {
+  if (!rawCanvas) return null;
+  return normalizeSourceCanvasToFrame(rawCanvas, { autoCutout, tolerance });
 }
 
 export async function processUploadedPoseFile(file, { autoCutout = true, tolerance = 42 } = {}) {

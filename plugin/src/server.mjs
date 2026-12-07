@@ -734,6 +734,7 @@ export function createTokenCostServer() {
         accent: z.string().optional(),
         catchphrase: z.string().max(90).optional(),
         sockets: z.record(z.array(z.number())).optional(),
+        modularSpec: z.record(z.string()).nullable().optional(),
         thumbDataUrl: z.string().optional(),
         sheetDataUrl: z.string(),
         posePngs: z.record(z.string()).optional(),

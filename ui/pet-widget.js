@@ -134,7 +134,7 @@ export function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
       `Q -5 ${(h * 0.26).toFixed(1)} ${x0 + 12} ${y0} Z`
     ].join(' ');
     return `
-      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;width:${vbW}px;height:${vbH}px;" aria-hidden="true">
         <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.4, 3.2)"/>
         <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
         <circle cx="${cx + 3}" cy="${h + 7.5}" r="4.8" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.1"/>
@@ -173,7 +173,7 @@ export function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
     ];
     const d = pts.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`).join(' ') + ' Z';
     return `
-      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;width:${vbW}px;height:${vbH}px;" aria-hidden="true">
         <path d="${d}" fill="rgba(190,18,60,0.24)" transform="translate(2.4, 3.2)"/>
         <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
       </svg>
@@ -199,7 +199,7 @@ export function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
       `Q ${x0 - 5} ${y0} ${x0 + 10} ${y0} Z`
     ].join(' ');
     return `
-      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+      <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;width:${vbW}px;height:${vbH}px;" aria-hidden="true">
         <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.4, 3.2)"/>
         <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
       </svg>
@@ -223,7 +223,7 @@ export function buildMangaBubbleSvg(style, wRaw, hRaw, themeObj) {
     `Q 2 2 ${r + 2} 2 Z`
   ].join(' ');
   return `
-    <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;" aria-hidden="true">
+    <svg class="pet-bubble-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="left:${-pad}px;top:${-pad}px;width:${vbW}px;height:${vbH}px;" aria-hidden="true">
       <path d="${d}" fill="rgba(17,24,39,0.22)" transform="translate(2.4, 3.2)"/>
       <path d="${d}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"/>
     </svg>

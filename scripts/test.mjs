@@ -825,9 +825,12 @@ async function testChibiAtelier() {
   assert.strictEqual(accMod.PET_BUBBLE_THEMES.length, 5, 'Expected 5 HUD bubble themes');
   assert.strictEqual(accMod.PET_FX_STYLES.length, 5, 'Expected 5 vector FX trails');
   assert.strictEqual(accMod.PET_AURA_STYLES.length, 4, 'Expected 4 ground aura styles');
+  assert.strictEqual(makerMod.AVATAR_PRESETS.length, 6, 'Expected 6 curated modular presets');
   assert.strictEqual(makerMod.AVATAR_ARCHETYPES.length, 4, 'Expected 4 modular avatar archetypes');
-  assert.strictEqual(makerMod.AVATAR_HEAD_STYLES.length, 5, 'Expected 5 modular head styles');
+  assert.strictEqual(makerMod.AVATAR_HEAD_STYLES.length, 6, 'Expected 6 modular head styles');
+  assert.strictEqual(makerMod.AVATAR_OUTFITS.length, 5, 'Expected 5 modular outfit silhouettes');
   assert.strictEqual(makerMod.AVATAR_EYE_STYLES.length, 5, 'Expected 5 modular eye/visor styles');
+  assert.strictEqual(makerMod.AVATAR_MOUTH_STYLES.length, 5, 'Expected 5 modular mouth styles');
   assert.strictEqual(makerMod.AVATAR_GEAR_PROPS.length, 5, 'Expected 5 modular signature props');
   assert.strictEqual(makerMod.AVATAR_COLOR_PRESETS.length, 6, 'Expected 6 designer color palettes');
   for (const botId of ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama']) {

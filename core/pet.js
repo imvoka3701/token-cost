@@ -780,6 +780,7 @@ function listCustomChibis({ includeActiveSheetFor = null, geminiHome = null } = 
       chipBg: sanitizeHexColor(meta.chipBg, softChipBgFromHex(meta.accent || '#F472B6')),
       catchphrase: String(meta.catchphrase || '').slice(0, 80),
       sockets: meta.sockets && typeof meta.sockets === 'object' ? meta.sockets : null,
+      modularSpec: meta.modularSpec && typeof meta.modularSpec === 'object' ? meta.modularSpec : null,
       thumbDataUrl: typeof meta.thumbDataUrl === 'string' ? meta.thumbDataUrl : null,
       sheetDataUrl: includeFull && typeof meta.sheetDataUrl === 'string' ? meta.sheetDataUrl : null,
       updatedAt: meta.updatedAt || null
@@ -887,6 +888,17 @@ function saveCustomChibi(payload = {}, opts = {}) {
   const accent = sanitizeHexColor(payload.accent, '#F472B6');
   const nowIso = new Date().toISOString();
   const prevMeta = readJsonSafe(path.join(botDir, 'meta.json'), { retries: 1 }).data;
+  let cleanModularSpec = null;
+  if (payload.modularSpec && typeof payload.modularSpec === 'object') {
+    const allowedKeys = ['archetype', 'outfitStyle', 'headStyle', 'eyeStyle', 'mouthStyle', 'gearProp', 'suitColor', 'hairColor', 'eyeColor', 'skinTone'];
+    const tmpSpec = {};
+    for (const k of allowedKeys) {
+      if (typeof payload.modularSpec[k] === 'string' && payload.modularSpec[k].trim()) {
+        tmpSpec[k] = payload.modularSpec[k].trim().slice(0, 24);
+      }
+    }
+    if (Object.keys(tmpSpec).length >= 3) cleanModularSpec = tmpSpec;
+  }
   const meta = {
     id,
     name: String(payload.name || 'Chibi Riêng').replace(/[\r\n\t<>]+/g, ' ').trim().slice(0, 24) || 'Chibi Riêng',
@@ -895,6 +907,7 @@ function saveCustomChibi(payload = {}, opts = {}) {
     chipBg: softChipBgFromHex(accent),
     catchphrase: String(payload.catchphrase || '').replace(/[\r\n\t<>]+/g, ' ').trim().slice(0, 80),
     sockets: cleanSockets,
+    modularSpec: cleanModularSpec,
     uploadedPoses: Object.keys(decodedPoses),
     thumbDataUrl,
     sheetDataUrl,
@@ -965,6 +978,7 @@ function exportCustomChibiPack(id, opts = {}) {
     accent: meta.accent,
     catchphrase: meta.catchphrase,
     sockets: meta.sockets || {},
+    modularSpec: meta.modularSpec || null,
     thumbDataUrl: meta.thumbDataUrl,
     sheetDataUrl: meta.sheetDataUrl,
     frames: posePngs,
