@@ -15,11 +15,15 @@ import {
   PET_AURA_STYLES
 } from './pet-accessories.js';
 import {
+  processImageDataUrl,
   processUploadedPoseFile,
+  sliceSpriteGridFile,
   sliceHorizontalStripFile,
   buildCompositeChibiBundle,
   normalizeSourceCanvasToFrame,
-  reprocessRawCanvas
+  reprocessRawCanvas,
+  renderSynthesizedVariant,
+  buildAi12PosePrompt
 } from './chibi-studio.js';
 import {
   AVATAR_PRESETS,
@@ -33,7 +37,10 @@ import {
   SUIT_SWATCHES,
   EYE_SWATCHES,
   AVATAR_COLOR_PRESETS,
-  renderProceduralPoseCanvas,
+  GENZ_VIBE_CHIPS,
+  parseGenZVibeToSpec,
+  renderModularChibiSvgDataUrl,
+  exportModularChibiSvg,
   renderAvatarThumbDataUrl,
   buildProceduralChibiBundle
 } from './chibi-avatar-maker.js';
@@ -544,8 +551,11 @@ export function mountDashboard(root, bridge) {
       partTab: 'preset', // 'preset' | 'head' | 'face' | 'outfit' | 'prop' | 'identity'
       editId: null,
       name: '',
-      accent: '#38BDF8',
+      accent: '#06B6D4',
       catchphrase: '',
+      vibePrompt: '',
+      urlDraft: '',
+      urlLoading: false,
       autoCutout: true,
       cutoutTolerance: 42,
       pro12Mode: false,
@@ -553,16 +563,17 @@ export function mountDashboard(root, bridge) {
       slots: {},
       history: [],
       modular: {
-        archetype: 'cyber-hoodie',
-        outfitStyle: 'hoodie',
-        headStyle: 'spiky',
-        eyeStyle: 'anime',
-        mouthStyle: 'smile',
-        gearProp: 'keyboard',
-        suitColor: '#2563EB',
-        hairColor: '#1E293B',
-        eyeColor: '#38BDF8',
-        skinTone: '#FFE4D6'
+        archetype: 'yuki',
+        outfitStyle: 'sailor',
+        headStyle: 'twintail',
+        eyeStyle: 'idol',
+        mouthStyle: 'cat',
+        gearProp: 'holo-kb',
+        suitColor: '#1E293B',
+        hairColor: '#22D3EE',
+        hairTipColor: '#EC4899',
+        eyeColor: '#06B6D4',
+        skinTone: '#FFE9DC'
       }
     },
     petLive: {
@@ -3107,9 +3118,22 @@ export function mountDashboard(root, bridge) {
     const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
     const pvIdx = Math.max(0, PET_STATES.indexOf(pvPose));
     const useModularLive = subTab === 'creator' && creatorMode === 'modular';
-    const draftSlot = subTab === 'creator' && creatorMode === 'upload'
-      ? (state.creator.slots[pvPose] || state.creator.slots.idle || null)
-      : null;
+    let draftSlot = null;
+    if (subTab === 'creator' && creatorMode === 'upload') {
+      if (state.creator.slots[pvPose]) {
+        draftSlot = state.creator.slots[pvPose];
+      } else if (state.creator.slots.idle) {
+        if (pvPose !== 'idle' && state.creator.slots.idle.canvas) {
+          try {
+            draftSlot = renderSynthesizedVariant(state.creator.slots.idle.canvas, pvPose);
+          } catch {
+            draftSlot = state.creator.slots.idle;
+          }
+        } else {
+          draftSlot = state.creator.slots.idle;
+        }
+      }
+    }
 
     let pvSheetStyle = '';
     let pvSingleClass = '';
@@ -3308,7 +3332,7 @@ export function mountDashboard(root, bridge) {
                 <div class="atelier-preview-figure" id="stage-preview-figure" data-pose="${esc(pvPose)}" title="${isVi ? 'Bấm vào nhân vật để thử hiệu ứng tương tác' : 'Click character to test FX'}">
                   <div class="pet-aura" data-aura="${esc(pet.auraStyle || 'soft')}" style="--pet-accent:${esc(pvAccent)};"></div>
                   ${useModularLive
-                    ? `<canvas id="atelier-live-modular-canvas" class="atelier-preview-canvas" width="320" height="320"></canvas>`
+                    ? `<img id="atelier-live-modular-svg" class="atelier-preview-canvas" src="${renderModularChibiSvgDataUrl(state.creator.modular, pvPose)}" alt="Anime SVG Preview"/>`
                     : `<div class="atelier-preview-sprite ${pvSingleClass}" style="${pvSheetStyle}"></div>`}
                   ${pvAccHtml}
                   <div class="pet-fx" id="stage-preview-fx"></div>
@@ -3328,7 +3352,7 @@ export function mountDashboard(root, bridge) {
               <div class="atelier-subbar">
                 <div class="seg">
                   <button type="button" class="seg-btn ${subTab === 'roster' ? 'active' : ''}" data-atelier-tab="roster">
-                    ${isVi ? `Nhân vật (${4 + (state.customChibis?.length || 0)})` : `Characters (${4 + (state.customChibis?.length || 0)})`}
+                    ${isVi ? `Nhân vật (${PET_ROSTER.length + (state.customChibis?.length || 0)})` : `Characters (${PET_ROSTER.length + (state.customChibis?.length || 0)})`}
                   </button>
                   <button type="button" class="seg-btn ${subTab === 'accessories' ? 'active' : ''}" data-atelier-tab="accessories">
                     ${isVi ? 'Module hộ vệ (8)' : 'Sidekick Gear (8)'}
@@ -3356,6 +3380,7 @@ export function mountDashboard(root, bridge) {
                           <div class="pet-roster-meta">
                             <div class="pet-roster-name-row">
                               <strong>${esc(c.name)}</strong>
+                              ${c.isSvg ? `<span class="tag" style="font-size:9.5px;padding:1px 6px;">SVG</span>` : ''}
                               ${isSelected ? `<span class="tag accent">${isVi ? 'Đang dùng' : 'Active'}</span>` : ''}
                             </div>
                             <div class="pet-roster-theme">${esc(isVi ? c.titleVi : c.titleEn)}</div>
@@ -3499,19 +3524,22 @@ export function mountDashboard(root, bridge) {
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
                     <div class="seg">
                       <button type="button" class="seg-btn ${creatorMode === 'modular' ? 'active' : ''}" data-creator-mode="modular">
-                        ${ICONS.sparkles} ${isVi ? 'Tự lắp ghép' : 'Visual Builder'}
+                        ${ICONS.sparkles} ${isVi ? 'Lắp Anime SVG' : 'Anime SVG Lab'}
                       </button>
                       <button type="button" class="seg-btn ${creatorMode === 'upload' ? 'active' : ''}" data-creator-mode="upload">
-                        ${ICONS.image} ${isVi ? 'Tải ảnh có sẵn' : 'Import Image'}
+                        ${ICONS.image} ${isVi ? '1 Ảnh / Link / AI' : '1-Image / URL / AI'}
                       </button>
                     </div>
-                    <div style="display:flex;gap:6px;align-items:center;">
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                       ${creatorMode === 'modular' ? `
                         <button type="button" class="btn" id="btn-modular-undo" ${(state.creator.history || []).length === 0 ? 'disabled' : ''}>
                           ${isVi ? 'Hoàn tác' : 'Undo'}
                         </button>
                         <button type="button" class="btn" id="btn-modular-random">
-                          ${ICONS.refresh} ${isVi ? 'Ngẫu nhiên' : 'Surprise me'}
+                          ${ICONS.refresh} ${isVi ? 'Random Gu' : 'Random'}
+                        </button>
+                        <button type="button" class="btn" id="btn-modular-export-svg" title="${isVi ? 'Tải file vector .SVG sắc nét' : 'Download crisp .SVG vector'}">
+                          ${ICONS.download} .SVG
                         </button>
                       ` : ''}
                       ${state.creator.editId ? `
@@ -3521,7 +3549,21 @@ export function mountDashboard(root, bridge) {
                   </div>
 
                   ${creatorMode === 'modular' ? `
-                    <div class="atelier-style-stack" style="gap:11px;">
+                    <div class="atelier-style-stack" style="gap:10px;">
+                      <div class="genz-vibe-box">
+                        <div class="genz-vibe-row">
+                          <input type="text" class="atelier-input genz-vibe-input" id="genz-vibe-input" maxlength="90" value="${esc(state.creator.vibePrompt || '')}" placeholder="${isVi ? 'Gõ gu Gen Z tự lắp ngay (vd: hồ ly tóc trắng kiếm đỏ, mèo hồng trà sữa)...' : 'Type anime vibe (e.g. white-hair kitsune katana, pink neko boba)...'}"/>
+                          <button type="button" class="btn primary" id="btn-genz-vibe-apply" style="white-space:nowrap;">
+                            ${ICONS.zap} ${isVi ? 'Lắp nhanh' : 'Auto-Build'}
+                          </button>
+                        </div>
+                        <div class="genz-vibe-chips">
+                          ${GENZ_VIBE_CHIPS.map((vc) => `
+                            <button type="button" class="genz-vibe-chip" data-genz-vibe="${esc(vc.promptVi)}">${esc(isVi ? vc.labelVi : vc.labelEn)}</button>
+                          `).join('')}
+                        </div>
+                      </div>
+
                       <div class="creator-part-tabs">
                         ${[
                           ['preset', isVi ? 'Mẫu đẹp' : 'Presets'],
@@ -3689,16 +3731,16 @@ export function mountDashboard(root, bridge) {
                               </div>
                             </div>
                             <div class="subtle" style="font-size:10.5px;">
-                              ${isVi ? 'Mẹo: Kéo thanh "Độ sạch viền" và bật nền Tối/Sáng ở sân khấu để soi viền theo thời gian thực.' : 'Tip: Drag Edge Clean while toggling Dark/Light stage to inspect edges live.'}
+                              ${isVi ? 'Đang tự động diễn đủ 12 trạng thái Manga (bàn phím holo, ?, !, Zzz, sao) từ 1 ảnh — bấm các dáng trên sân khấu để xem!' : 'Auto-synthesizing all 12 manga acting poses (holo keyboard, ?, !, Zzz, sparkles) from 1 image — click stage poses to preview!'}
                             </div>
                           </div>
                         </div>
                       ` : `
                         <div class="creator-hero-drop" id="creator-hero-dropzone" role="button" tabindex="0">
                           <span style="color:var(--accent-text);">${ICONS.upload}</span>
-                          <strong style="font-size:13px;">${isVi ? 'Thả 1 ảnh nhân vật bất kỳ vào đây, bấm chọn, hoặc nhấn Ctrl+V' : 'Drop 1 character image, click to browse, or press Ctrl+V'}</strong>
-                          <span class="subtle" style="font-size:11.5px;max-width:390px;line-height:1.45;">
-                            ${isVi ? 'Hỗ trợ mọi ảnh PNG / JPG / WebP (kể cả ảnh có nền trắng hoặc nền xanh). Tự động tách nền sạch viền và tạo đủ 12 chuyển động.' : 'Supports any PNG / JPG / WebP. Automatically removes solid/green backgrounds and animates all 12 poses.'}
+                          <strong style="font-size:13px;">${isVi ? 'Chỉ cần 1 ảnh: Thả file (.PNG / .JPG / .WebP / .SVG) hoặc Ctrl+V ngay!' : 'Only 1 image needed: Drop PNG / JPG / WebP / SVG or press Ctrl+V!'}</strong>
+                          <span class="subtle" style="font-size:11.5px;max-width:410px;line-height:1.45;">
+                            ${isVi ? 'Copy ảnh từ Pinterest/web rồi Ctrl+V thẳng vào đây. Tool tự tách nền sạch viền và tự ghép hiệu ứng Manga cho đủ 12 trạng thái.' : 'Right-click Copy Image on Pinterest/web and press Ctrl+V. Auto removes background and synthesizes all 12 manga poses.'}
                           </span>
                           <label class="check-inline" style="font-size:11.5px;margin-top:4px;" id="creator-drop-cutout-wrap">
                             <input class="ios-switch" type="checkbox" id="creator-auto-cutout" ${state.creator.autoCutout !== false ? 'checked' : ''}/>
@@ -3707,10 +3749,17 @@ export function mountDashboard(root, bridge) {
                         </div>
                       `}
 
-                      <div class="atelier-id-grid" style="grid-template-columns:minmax(130px,1fr) minmax(150px,1.2fr) auto;">
+                      <div class="genz-url-row">
+                        <input type="url" class="atelier-input" id="creator-image-url" value="${esc(state.creator.urlDraft || '')}" placeholder="${isVi ? 'Hoặc dán link ảnh trực tiếp từ Pinterest / web (https://...)...' : 'Or paste direct image / Pinterest URL (https://...)...'}"/>
+                        <button type="button" class="btn" id="btn-creator-fetch-url" ${state.creator.urlLoading ? 'disabled' : ''} style="white-space:nowrap;">
+                          ${ICONS.download} ${state.creator.urlLoading ? (isVi ? 'Đang nạp...' : 'Loading...') : (isVi ? 'Nạp link ảnh' : 'Fetch URL')}
+                        </button>
+                      </div>
+
+                      <div class="atelier-id-grid">
                         <div>
                           <label class="atelier-field-lbl" for="creator-name">${isVi ? 'Tên nhân vật' : 'Name'}</label>
-                          <input type="text" class="atelier-input" id="creator-name" maxlength="24" value="${esc(state.creator.name)}" placeholder="${isVi ? 'VD: Mèo Đen, Bocchi...' : 'e.g. Pixel Knight...'}"/>
+                          <input type="text" class="atelier-input" id="creator-name" maxlength="24" value="${esc(state.creator.name)}" placeholder="${isVi ? 'VD: Yuki, Bocchi, Mèo Đen...' : 'e.g. Yuki, Bocchi...'}"/>
                         </div>
                         <div>
                           <label class="atelier-field-lbl" for="creator-cp">${isVi ? 'Câu cửa miệng (tuỳ chọn)' : 'Catchphrase'}</label>
@@ -3725,17 +3774,29 @@ export function mountDashboard(root, bridge) {
 
                       <details class="creator-adv-drawer" id="creator-adv-drawer" ${state.creator.advOpen ? 'open' : ''}>
                         <summary>
-                          <span>${isVi ? 'Nâng cao: Tải riêng 4–12 dáng hoặc cắt từ dải Sprite Sheet' : 'Advanced: Upload 4–12 individual poses or slice a Sprite Strip'}</span>
+                          <span>${isVi ? 'Tầng AI & Nâng cao: Sinh lưới 12 dáng đồng bộ hoặc cắt Sprite (2×2 / 4×3 / 12×1)' : 'AI 12-Pose Sheet & Advanced: Copy 4x3 AI Prompt or Slice Grid'}</span>
                           <span class="subtle" style="font-size:10.5px;">${Object.keys(state.creator.slots || {}).length}/12</span>
                         </summary>
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                        <div class="genz-ai-pipeline-box">
+                          <div style="font-size:11.5px;line-height:1.45;color:var(--fg-2);">
+                            ${isVi
+                              ? '<strong>Tự động hoá 1 ảnh → 12 tư thế cùng 1 nhân vật:</strong> Bấm chép Prompt chuẩn nền xanh <code>#00FF00</code>, dán kèm 1 ảnh gốc vào Gemini / Antigravity / ChatGPT, rồi thả ảnh lưới kết quả (2×2 hoặc 4×3) vào nút cắt tự động bên dưới.'
+                              : '<strong>1-Image → 12 Coherent Poses AI Pipeline:</strong> Copy the tuned #00FF00 green-screen 4x3 prompt, attach your 1 photo in Gemini / Antigravity, then drop the generated grid into Auto-Slice below.'}
+                          </div>
+                          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                            <button type="button" class="btn" id="btn-copy-ai-12pose-prompt">
+                              ${ICONS.copy} ${isVi ? 'Chép Prompt AI Lưới 4×3 (#00FF00)' : 'Copy 4x3 AI Sheet Prompt'}
+                            </button>
+                            <button type="button" class="btn primary" id="btn-creator-slice-strip" ${state.atelierBusy ? 'disabled' : ''}>
+                              ${ICONS.image} ${isVi ? 'Cắt tự động lưới 2×2 / 4×3 / Dải 12' : 'Auto-Slice 2x2 / 4x3 / Strip'}
+                            </button>
+                          </div>
+                        </div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:8px 0;">
                           <label class="check-inline" style="font-size:11.5px;">
                             <input class="ios-switch" type="checkbox" id="creator-pro12" ${state.creator.pro12Mode ? 'checked' : ''}/>
-                            ${isVi ? 'Mở đủ 12 ô tư thế' : 'Show all 12 pose slots'}
+                            ${isVi ? 'Mở đủ 12 ô tải tay từng dáng' : 'Show all 12 manual pose slots'}
                           </label>
-                          <button type="button" class="btn" id="btn-creator-slice-strip" ${state.atelierBusy ? 'disabled' : ''}>
-                            ${ICONS.image} ${isVi ? 'Cắt tự động từ dải Sprite ngang' : 'Slice Sprite Strip'}
-                          </button>
                         </div>
                         <div class="creator-slots-grid">
                           ${creatorSlotDefs.map((sd) => {
@@ -4570,8 +4631,11 @@ export function mountDashboard(root, bridge) {
       partTab: 'preset',
       editId: null,
       name: '',
-      accent: '#38BDF8',
+      accent: '#06B6D4',
       catchphrase: '',
+      vibePrompt: '',
+      urlDraft: '',
+      urlLoading: false,
       autoCutout: true,
       cutoutTolerance: 42,
       pro12Mode: false,
@@ -4581,16 +4645,17 @@ export function mountDashboard(root, bridge) {
       modular: prevMod
         ? { ...prevMod }
         : {
-            archetype: 'cyber-hoodie',
-            outfitStyle: 'hoodie',
-            headStyle: 'spiky',
-            eyeStyle: 'anime',
-            mouthStyle: 'smile',
-            gearProp: 'keyboard',
-            suitColor: '#2563EB',
-            hairColor: '#1E293B',
-            eyeColor: '#38BDF8',
-            skinTone: '#FFE4D6'
+            archetype: 'yuki',
+            outfitStyle: 'sailor',
+            headStyle: 'twintail',
+            eyeStyle: 'idol',
+            mouthStyle: 'cat',
+            gearProp: 'holo-kb',
+            suitColor: '#1E293B',
+            hairColor: '#22D3EE',
+            hairTipColor: '#EC4899',
+            eyeColor: '#06B6D4',
+            skinTone: '#FFE9DC'
           }
     });
 
@@ -4639,17 +4704,14 @@ export function mountDashboard(root, bridge) {
     };
 
     const paintLiveModularPreview = () => {
-      const modCv = root.querySelector('#atelier-live-modular-canvas');
-      if (!modCv) return;
+      const svgImg = root.querySelector('#atelier-live-modular-svg');
+      if (!svgImg) return;
       const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
-      const { canvas, socket } = renderProceduralPoseCanvas(state.creator.modular, pvPose);
-      liveModularSocket = socket;
-      const ctx = modCv.getContext('2d');
-      ctx.clearRect(0, 0, modCv.width, modCv.height);
-      ctx.drawImage(canvas, 0, 0, modCv.width, modCv.height);
+      svgImg.src = renderModularChibiSvgDataUrl(state.creator.modular, pvPose);
+      liveModularSocket = [0.5, 0.14];
       const vp = root.querySelector('.atelier-stage-viewport');
       const auraEl = root.querySelector('#stage-preview-figure .pet-aura');
-      const eyeHex = state.creator.modular?.eyeColor || '#38BDF8';
+      const eyeHex = state.creator.modular?.eyeColor || '#06B6D4';
       if (vp) vp.style.setProperty('--accent-rgb', hexRgbCsv(eyeHex));
       if (auraEl) auraEl.style.setProperty('--pet-accent', eyeHex);
       syncStageAccessoryLayout();
@@ -5065,6 +5127,7 @@ export function mountDashboard(root, bridge) {
           gearProp: pr.gearProp,
           suitColor: pr.suitColor,
           hairColor: pr.hairColor,
+          hairTipColor: pr.hairTipColor || pr.eyeColor,
           eyeColor: pr.eyeColor,
           skinTone: pr.skinTone
         };
@@ -5130,6 +5193,7 @@ export function mountDashboard(root, bridge) {
           ...state.creator.modular,
           suitColor: pal.suitColor,
           hairColor: pal.hairColor,
+          hairTipColor: pal.hairTipColor || pal.eyeColor,
           eyeColor: pal.eyeColor,
           skinTone: pal.skinTone
         };
@@ -5151,11 +5215,60 @@ export function mountDashboard(root, bridge) {
         gearProp: pick(AVATAR_GEAR_PROPS).id,
         suitColor: pal.suitColor,
         hairColor: pal.hairColor,
+        hairTipColor: pal.hairTipColor || pal.eyeColor,
         eyeColor: pal.eyeColor,
         skinTone: pal.skinTone
       };
       state.creator.accent = pal.accent || pal.eyeColor;
       render();
+    });
+
+    // Gen Z Instant Vibe Auto-Builder (<2ms, zero token)
+    const applyGenZVibe = (rawText) => {
+      const q = String(rawText || '').trim();
+      if (!q) return;
+      pushModularHistory();
+      const parsed = parseGenZVibeToSpec(q);
+      state.creator.vibePrompt = q;
+      state.creator.modular = { ...state.creator.modular, ...parsed.spec };
+      state.creator.name = parsed.name;
+      state.creator.catchphrase = parsed.catchphrase;
+      state.creator.accent = parsed.spec.eyeColor || '#06B6D4';
+      render();
+      showToast((state.lang === 'vi' ? 'Đã tự lắp Anime SVG theo gu: ' : 'Auto-built Anime SVG: ') + parsed.name);
+    };
+    const vibeInputEl = root.querySelector('#genz-vibe-input');
+    vibeInputEl?.addEventListener('input', () => { state.creator.vibePrompt = vibeInputEl.value; });
+    vibeInputEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyGenZVibe(vibeInputEl.value);
+      }
+    });
+    root.querySelector('#btn-genz-vibe-apply')?.addEventListener('click', () => applyGenZVibe(vibeInputEl?.value || state.creator.vibePrompt));
+    root.querySelectorAll('[data-genz-vibe]').forEach((chip) => {
+      chip.addEventListener('click', () => applyGenZVibe(chip.getAttribute('data-genz-vibe')));
+    });
+
+    // Download crisp standalone .SVG vector file
+    root.querySelector('#btn-modular-export-svg')?.addEventListener('click', () => {
+      try {
+        const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
+        const svgStr = exportModularChibiSvg(state.creator.modular, pvPose);
+        const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const slug = (state.creator.name.trim() || 'anime-chibi').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+        a.href = url;
+        a.download = `${slug}-${pvPose}.svg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(state.lang === 'vi' ? `Đã xuất file Vector ${slug}-${pvPose}.svg` : `Exported ${slug}-${pvPose}.svg`);
+      } catch (err) {
+        showToast('Error: ' + (err?.message || err));
+      }
     });
 
     const wireModColor = (sel, field) => {
@@ -5176,7 +5289,7 @@ export function mountDashboard(root, bridge) {
       state.atelierBusy = true;
       render();
       try {
-        const bundle = buildProceduralChibiBundle({
+        const bundle = await buildProceduralChibiBundle({
           id: state.creator.editId || undefined,
           name: state.creator.name.trim(),
           catchphrase: state.creator.catchphrase,
@@ -5358,6 +5471,65 @@ export function mountDashboard(root, bridge) {
       });
     });
 
+    const urlInputEl = root.querySelector('#creator-image-url');
+    urlInputEl?.addEventListener('input', () => { state.creator.urlDraft = urlInputEl.value; });
+    const runFetchImageUrl = async () => {
+      const rawUrl = String(urlInputEl?.value || state.creator.urlDraft || '').trim();
+      if (!rawUrl) {
+        showToast(state.lang === 'vi' ? 'Hãy dán đường dẫn ảnh (https://...) trước.' : 'Paste an https:// image URL first.');
+        return;
+      }
+      state.creator.urlLoading = true;
+      render();
+      try {
+        const res = await bridge.callTool('fetch_chibi_image_url', { url: rawUrl });
+        if (!res?.ok || !res?.dataUrl) {
+          throw new Error(res?.error || (state.lang === 'vi' ? 'Không tải được ảnh từ link này.' : 'Failed to fetch image from URL.'));
+        }
+        const processed = await processImageDataUrl(res.dataUrl, {
+          autoCutout: state.creator.autoCutout !== false,
+          tolerance: state.creator.cutoutTolerance || 42
+        });
+        state.creator.slots.idle = processed;
+        state.atelierPreviewPose = 'idle';
+        state.creator.urlDraft = '';
+        showToast(state.lang === 'vi' ? 'Đã nạp ảnh từ link & tự tổng hợp đủ 12 trạng thái!' : 'Image imported from URL & 12 poses ready!');
+      } catch (err) {
+        showToast(err?.message || String(err));
+      } finally {
+        state.creator.urlLoading = false;
+        render();
+      }
+    };
+    urlInputEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runFetchImageUrl();
+      }
+    });
+    root.querySelector('#btn-creator-fetch-url')?.addEventListener('click', runFetchImageUrl);
+
+    root.querySelector('#btn-copy-ai-12pose-prompt')?.addEventListener('click', async () => {
+      const promptText = buildAi12PosePrompt(state.creator.name.trim(), state.lang);
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(promptText);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = promptText;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        showToast(state.lang === 'vi'
+          ? 'Đã chép Prompt AI Lưới 4×3! Dán kèm 1 ảnh gốc vào Gemini/Antigravity rồi thả lưới vào đây.'
+          : 'Copied 4x3 AI Sprite Sheet prompt! Paste with your photo in Gemini/Antigravity, then drop the grid here.');
+      } catch {
+        showToast(state.lang === 'vi' ? 'Không thể truy cập clipboard tự động.' : 'Clipboard copy unavailable.');
+      }
+    });
+
     const stripInput = root.querySelector('#creator-strip-input');
     root.querySelector('#btn-creator-slice-strip')?.addEventListener('click', () => stripInput?.click());
     stripInput?.addEventListener('change', async () => {
@@ -5367,15 +5539,15 @@ export function mountDashboard(root, bridge) {
       state.atelierBusy = true;
       render();
       try {
-        const res = await sliceHorizontalStripFile(f, {
+        const res = await sliceSpriteGridFile(f, {
           autoCutout: state.creator.autoCutout !== false,
           tolerance: state.creator.cutoutTolerance || 42
         });
         state.creator.slots = { ...state.creator.slots, ...res.slots };
         if (res.count > 4) state.creator.pro12Mode = true;
         showToast(state.lang === 'vi'
-          ? `Đã cắt tự động ${res.count} khung hình từ dải Sprite!`
-          : `Sliced ${res.count} frames from Sprite Strip!`);
+          ? `Đã cắt tự động lưới ${res.cols}×${res.rows} (${res.count} tư thế sạch nền)!`
+          : `Auto-sliced ${res.cols}x${res.rows} grid (${res.count} clean poses)!`);
       } catch (err) {
         showToast('Error: ' + (err?.message || err));
       } finally {

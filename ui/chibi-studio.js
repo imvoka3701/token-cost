@@ -255,14 +255,15 @@ export function reprocessRawCanvas(rawCanvas, { autoCutout = true, tolerance = 4
   return normalizeSourceCanvasToFrame(rawCanvas, { autoCutout, tolerance });
 }
 
-export async function processUploadedPoseFile(file, { autoCutout = true, tolerance = 42 } = {}) {
-  if (!file) throw new Error('Chưa chọn file ảnh.');
-  const rawUrl = await readFileAsDataUrl(file);
+export async function processImageDataUrl(rawUrl, { autoCutout = true, tolerance = 42 } = {}) {
+  if (!rawUrl || typeof rawUrl !== 'string') throw new Error('Dữ liệu ảnh không hợp lệ.');
   const img = await loadImageFromBlobOrUrl(rawUrl);
   const maxDim = 960;
-  const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
-  const w = Math.max(4, Math.round((img.naturalWidth || img.width) * ratio));
-  const h = Math.max(4, Math.round((img.naturalHeight || img.height) * ratio));
+  const natW = img.naturalWidth || img.width || 320;
+  const natH = img.naturalHeight || img.height || 320;
+  const ratio = Math.min(1, maxDim / Math.max(natW, natH, 1));
+  const w = Math.max(4, Math.round(natW * ratio));
+  const h = Math.max(4, Math.round(natH * ratio));
 
   const work = document.createElement('canvas');
   work.width = w;
@@ -272,40 +273,73 @@ export async function processUploadedPoseFile(file, { autoCutout = true, toleran
   return normalizeSourceCanvasToFrame(work, { autoCutout, tolerance });
 }
 
-export async function sliceHorizontalStripFile(file, { autoCutout = true, tolerance = 42 } = {}) {
-  if (!file) throw new Error('Chưa chọn ảnh Sprite Strip.');
+export async function processUploadedPoseFile(file, { autoCutout = true, tolerance = 42 } = {}) {
+  if (!file) throw new Error('Chưa chọn file ảnh.');
   const rawUrl = await readFileAsDataUrl(file);
+  return processImageDataUrl(rawUrl, { autoCutout, tolerance });
+}
+
+export async function sliceSpriteGridFile(fileOrDataUrl, { autoCutout = true, tolerance = 42, cols = 0, rows = 0 } = {}) {
+  if (!fileOrDataUrl) throw new Error('Chưa chọn ảnh Sprite Sheet.');
+  const rawUrl = typeof fileOrDataUrl === 'string' ? fileOrDataUrl : await readFileAsDataUrl(fileOrDataUrl);
   const img = await loadImageFromBlobOrUrl(rawUrl);
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
-  if (iw < ih * 1.6) {
-    throw new Error('Ảnh này không phải dải ngang (chiều rộng cần gấp ít nhất 2 lần chiều cao).');
+  if (iw < 64 || ih < 64) {
+    throw new Error('Ảnh quá nhỏ để cắt lưới Sprite Sheet.');
   }
-  let count = Math.round(iw / ih);
-  if (count >= 11 && count <= 13) count = 12;
-  count = Math.max(2, Math.min(12, count));
-  const cellW = iw / count;
 
+  let gridCols = Number(cols) || 0;
+  let gridRows = Number(rows) || 0;
+  if (!gridCols || !gridRows) {
+    const aspect = iw / ih;
+    if (aspect >= 10.5) {
+      gridCols = 12; gridRows = 1;
+    } else if (aspect >= 3.2) {
+      gridCols = Math.max(2, Math.min(12, Math.round(aspect))); gridRows = 1;
+    } else if (aspect >= 1.55) {
+      gridCols = 4; gridRows = 2;
+      if (Math.abs(aspect - 4 / 3) < 0.22) { gridCols = 4; gridRows = 3; }
+      else if (Math.abs(aspect - 2) < 0.25) { gridCols = 2; gridRows = 1; }
+    } else if (aspect >= 1.18) {
+      gridCols = 4; gridRows = 3;
+    } else if (aspect <= 0.85) {
+      gridCols = 3; gridRows = 4;
+    } else {
+      gridCols = 2; gridRows = 2;
+    }
+  }
+
+  const totalCells = gridCols * gridRows;
   const orderByCount =
-    count >= 12
+    totalCells >= 12
       ? PET_STATES
-      : count === 4
+      : totalCells === 4
         ? ['idle', 'walk1', 'happy', 'alert']
-        : PET_STATES.slice(0, count);
+        : totalCells === 8
+          ? ['idle', 'walk1', 'walk2', 'typing', 'thinking', 'working', 'happy', 'alert']
+          : PET_STATES.slice(0, totalCells);
 
+  const cellW = iw / gridCols;
+  const cellH = ih / gridRows;
   const results = {};
-  for (let i = 0; i < orderByCount.length; i++) {
-    const pose = orderByCount[i];
-    const cell = document.createElement('canvas');
-    const cw = Math.max(4, Math.round(cellW));
-    cell.width = cw;
-    cell.height = ih;
-    const cctx = cell.getContext('2d', { willReadFrequently: true });
-    cctx.drawImage(img, Math.round(i * cellW), 0, cw, ih, 0, 0, cw, ih);
-    try {
-      results[pose] = normalizeSourceCanvasToFrame(cell, { autoCutout, tolerance });
-    } catch {
-      // Skip empty frame cells
+  let idx = 0;
+  for (let r = 0; r < gridRows; r++) {
+    for (let c = 0; c < gridCols; c++) {
+      if (idx >= orderByCount.length) break;
+      const pose = orderByCount[idx++];
+      const cw = Math.max(4, Math.round(cellW));
+      const ch = Math.max(4, Math.round(cellH));
+      const cell = document.createElement('canvas');
+      cell.width = cw;
+      cell.height = ch;
+      const cctx = cell.getContext('2d', { willReadFrequently: true });
+      cctx.drawImage(img, Math.round(c * cellW), Math.round(r * cellH), cw, ch, 0, 0, cw, ch);
+      try {
+        results[pose] = normalizeSourceCanvasToFrame(cell, { autoCutout, tolerance });
+      } catch {
+        // Skip empty cells
+      }
     }
   }
   if (!results.idle) {
@@ -313,12 +347,168 @@ export async function sliceHorizontalStripFile(file, { autoCutout = true, tolera
     if (firstKey) results.idle = results[firstKey];
   }
   if (!results.idle) {
-    throw new Error('Không tách được khung hình hợp lệ từ dải Sprite này.');
+    throw new Error('Không tách được khung hình hợp lệ từ lưới Sprite Sheet này.');
   }
-  return { count, slots: results };
+  return { count: Object.keys(results).length, cols: gridCols, rows: gridRows, slots: results };
 }
 
-function renderSynthesizedVariant(baseCanvas, pose) {
+export async function sliceHorizontalStripFile(file, { autoCutout = true, tolerance = 42 } = {}) {
+  return sliceSpriteGridFile(file, { autoCutout, tolerance });
+}
+
+export function buildAi12PosePrompt(characterName = 'my character', lang = 'vi') {
+  const cleanName = String(characterName || '').trim() || (lang === 'vi' ? 'nhân vật trong ảnh mẫu' : 'the attached character');
+  return [
+    `Create a clean 4x3 (4 columns x 3 rows, 12 equal square cells) Japanese anime chibi sprite sheet of ${cleanName}, strictly matching the exact character design, hair, face, and outfit of the reference image.`,
+    'Solid flat pure chroma-key green background (#00FF00) with ZERO grid lines, ZERO text labels, ZERO drop shadows, and generous padding around each character.',
+    'Crisp cel-shaded anime ink outline (#211528), full-body SD chibi proportions, same scale and foot baseline in all 12 cells:',
+    'Row 1: (1) idle cheerful standing, (2) walk step left, (3) walk step right, (4) typing on tiny glowing holo keyboard.',
+    'Row 2: (5) curious peek leaning in, (6) thinking with hand on chin, (7) determined working aura, (8) happy jumping celebration.',
+    'Row 3: (9) shocked alert reaction, (10) cozy sleeping curled up, (11) playful victory wink, (12) shy blushing pose.'
+  ].join('\n');
+}
+
+function drawFourPointSparkle(ctx, x, y, r, fillCol, strokeCol) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, r);
+  ctx.quadraticCurveTo(0, 0, -r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, -r);
+  ctx.closePath();
+  ctx.fillStyle = fillCol;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = strokeCol;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawMangaActingOverlay(ctx, pose) {
+  const ink = '#1F1229';
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  if (pose === 'typing') {
+    // Floating translucent holographic mini-keyboard at hand height + typing sparks
+    ctx.save();
+    ctx.translate(160, 250);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(-52, -12, 104, 24, 8);
+    ctx.fill();
+    ctx.stroke();
+    const keyCols = ['#38BDF8', '#F472B6', '#38BDF8', '#A855F7', '#38BDF8'];
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = keyCols[i];
+      ctx.beginPath();
+      ctx.roundRect(-44 + i * 18, -6, 14, 5, 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.roundRect(-34, 3, 68, 4.5, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-36, -18); ctx.lineTo(-44, -26);
+    ctx.moveTo(36, -18); ctx.lineTo(44, -26);
+    ctx.moveTo(0, -20); ctx.lineTo(0, -29);
+    ctx.stroke();
+    ctx.restore();
+  } else if (pose === 'thinking') {
+    // Classic hand-inked manga question mark + floating dots
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(234, 96, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(244, 84, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(246, 54);
+    ctx.bezierCurveTo(246, 39, 268, 39, 268, 53);
+    ctx.bezierCurveTo(268, 62, 256, 63, 256, 70);
+    ctx.strokeStyle = ink; ctx.lineWidth = 8.5; ctx.stroke();
+    ctx.strokeStyle = '#FBBF24'; ctx.lineWidth = 4.6; ctx.stroke();
+    ctx.fillStyle = '#FBBF24'; ctx.strokeStyle = ink; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(256, 79, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (pose === 'alert') {
+    // Bold crimson anime exclamation + panic sweatdrop
+    ctx.save();
+    ctx.translate(254, 58);
+    ctx.rotate(0.16);
+    ctx.fillStyle = '#F43F5E';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(-6, -24, 12, 30, 6); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 16, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#38BDF8';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(226, 98);
+    ctx.bezierCurveTo(234, 110, 236, 120, 226, 124);
+    ctx.bezierCurveTo(216, 120, 218, 110, 226, 98);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  } else if (pose === 'happy') {
+    drawFourPointSparkle(ctx, 56, 70, 16, '#FDE047', ink);
+    drawFourPointSparkle(ctx, 262, 58, 13, '#F472B6', ink);
+    // Cute double anime music note
+    ctx.strokeStyle = ink; ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(248, 108); ctx.lineTo(248, 84); ctx.lineTo(266, 80); ctx.lineTo(266, 102);
+    ctx.stroke();
+    ctx.fillStyle = '#38BDF8'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(243, 109, 6, 4.5, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(261, 103, 6, 4.5, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (pose === 'sleep') {
+    ctx.font = '900 20px "Comic Sans MS", "Trebuchet MS", sans-serif';
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeText('z', 216, 94); ctx.fillText('z', 216, 94);
+    ctx.font = '900 25px "Comic Sans MS", "Trebuchet MS", sans-serif';
+    ctx.strokeText('Z', 234, 74); ctx.fillText('Z', 234, 74);
+    ctx.font = '900 31px "Comic Sans MS", "Trebuchet MS", sans-serif';
+    ctx.strokeText('Z', 254, 52); ctx.fillText('Z', 254, 52);
+  } else if (pose === 'working') {
+    ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.moveTo(52, 118); ctx.lineTo(74, 108); ctx.lineTo(64, 128); ctx.lineTo(84, 122); ctx.stroke();
+    ctx.strokeStyle = '#FBBF24';
+    ctx.beginPath(); ctx.moveTo(268, 110); ctx.lineTo(248, 100); ctx.lineTo(256, 120); ctx.lineTo(238, 114); ctx.stroke();
+  } else if (pose === 'peek') {
+    drawFourPointSparkle(ctx, 252, 74, 15, '#FDE047', ink);
+  } else if (pose === 'butt') {
+    drawFourPointSparkle(ctx, 64, 88, 13, '#F472B6', ink);
+    drawFourPointSparkle(ctx, 256, 86, 13, '#38BDF8', ink);
+  } else if (pose === 'shy') {
+    ctx.fillStyle = '#FB7185'; ctx.strokeStyle = ink; ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(250, 96);
+    ctx.bezierCurveTo(250, 86, 264, 86, 264, 96);
+    ctx.bezierCurveTo(264, 106, 250, 115, 250, 115);
+    ctx.bezierCurveTo(250, 115, 236, 106, 236, 96);
+    ctx.bezierCurveTo(236, 86, 250, 86, 250, 96);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  } else if (pose === 'walk1') {
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath(); ctx.arc(214, 298, 7, 0, Math.PI * 2); ctx.arc(227, 293, 4.5, 0, Math.PI * 2); ctx.fill();
+  } else if (pose === 'walk2') {
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath(); ctx.arc(106, 298, 7, 0, Math.PI * 2); ctx.arc(93, 293, 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function renderSynthesizedVariant(baseCanvas, pose) {
   const c = document.createElement('canvas');
   c.width = FRAME_SIZE;
   c.height = FRAME_SIZE;
@@ -330,20 +520,29 @@ function renderSynthesizedVariant(baseCanvas, pose) {
   let dy = 0;
   let sx = 1;
   let sy = 1;
-  if (pose === 'walk1') { deg = -3.4; dy = -5; sy = 1.02; }
-  else if (pose === 'walk2') { deg = 3.4; dy = -2; sx = 1.015; sy = 0.99; }
-  else if (pose === 'happy') { deg = -2.5; dy = -7; sx = 1.02; sy = 1.02; }
-  else if (pose === 'peek') { deg = 4.5; dy = -1; }
-  else if (pose === 'butt') { deg = 3.2; sx = 1.02; sy = 0.98; }
-  else if (pose === 'shy') { deg = -2.8; sy = 0.99; }
-  else if (pose === 'sleep') { sy = 0.96; sx = 1.02; }
+  if (pose === 'walk1') { deg = -4.2; dy = -7; sy = 1.02; }
+  else if (pose === 'walk2') { deg = 4.2; dy = -4; sx = 1.015; sy = 0.99; }
+  else if (pose === 'typing') { deg = 2.4; dy = 2; sx = 1.01; sy = 0.985; }
+  else if (pose === 'peek') { deg = 5.5; dy = -2; }
+  else if (pose === 'thinking') { deg = -4.8; dy = 0; }
+  else if (pose === 'working') { deg = -3.2; dy = -5; sx = 1.02; sy = 1.01; }
+  else if (pose === 'happy') { deg = -3.2; dy = -14; sx = 1.03; sy = 1.03; }
+  else if (pose === 'alert') { deg = 1.8; dy = -9; sx = 0.97; sy = 1.04; }
+  else if (pose === 'sleep') { deg = -5.5; dy = 6; sy = 0.94; sx = 1.04; }
+  else if (pose === 'butt') { deg = 5.2; dy = -6; sx = 1.03; sy = 0.98; }
+  else if (pose === 'shy') { deg = -4.2; dy = 2; sx = 0.98; sy = 0.98; }
 
   ctx.save();
   ctx.translate(FRAME_SIZE * 0.5, BASELINE_Y + dy);
   if (deg !== 0) ctx.rotate((deg * Math.PI) / 180);
   ctx.scale(sx, sy);
+  if (pose === 'sleep') {
+    ctx.filter = 'brightness(0.88) saturate(0.84)';
+  }
   ctx.drawImage(baseCanvas, -FRAME_SIZE * 0.5, -BASELINE_Y);
   ctx.restore();
+
+  drawMangaActingOverlay(ctx, pose);
 
   return {
     canvas: c,

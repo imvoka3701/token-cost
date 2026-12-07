@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
+  <defs>
+    <linearGradient id="animeren_11-skin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF0E6"/>
+      <stop offset="100%" stop-color="#edded4"/>
+    </linearGradient>
+    <linearGradient id="animeren_11-hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="68%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#f2b3c1"/>
+    </linearGradient>
+    <linearGradient id="animeren_11-tail" x1="1" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#e3e7eb"/>
+      <stop offset="70%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#F43F5E"/>
+    </linearGradient>
+    <linearGradient id="animeren_11-suit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d13434"/>
+      <stop offset="100%" stop-color="#9d0000"/>
+    </linearGradient>
+    <linearGradient id="animeren_11-eye" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#be6700"/>
+      <stop offset="55%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#f9c060"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="160" cy="306" rx="54.1" ry="10.4" fill="#0F172A" opacity="0.22"/>
+  <g transform="translate(160, 309) rotate(-2) translate(-160, -306)">
+    
+      <g transform="translate(134.95, 248) rotate(-2.55)">
+        <path d="M -8 8 C -56 4 -92 -24 -86 -66 C -80 -92 -52 -96 -42 -70 C -37 -56 -40 -42 -26 -30 C -12 -18 0 -8 -2 10 Z"
+              fill="url(#animeren_11-tail)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M -46 -76 C -60 -92 -82 -86 -86 -66 C -88 -50 -80 -36 -66 -26 C -62 -40 -52 -48 -44 -60 Z"
+              fill="#F43F5E" opacity="0.94"/>
+        <path d="M -32 -18 C -50 -30 -64 -48 -68 -66" fill="none" stroke="#211528" stroke-width="1.8" stroke-linecap="round" opacity="0.34"/>
+      </g>
+    
+      <path d="M 94 126 C 84 156 88 190 104 206 C 132 214 188 214 216 206 C 232 190 236 156 226 126 Z"
+            fill="#c7cbcf" stroke="#211528" stroke-width="3" stroke-linejoin="round"/>
+    
+    
+    
+    <g transform="translate(141, 266) rotate(6)">
+      <rect x="-11" y="0" width="22" height="24" rx="9" fill="#FFFFFF" stroke="#211528" stroke-width="2.9"/>
+      <path d="M -13 20 C -14 34 14 34 13 20 Z" fill="#7F1D1D" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
+      <path d="M -7 23 L 7 23" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(179, 266) rotate(-6)">
+      <rect x="-11" y="0" width="22" height="24" rx="9" fill="#FFFFFF" stroke="#211528" stroke-width="2.9"/>
+      <path d="M -13 20 C -14 34 14 34 13 20 Z" fill="#7F1D1D" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
+      <path d="M -7 23 L 7 23" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+  
+      <path d="M 122 242 L 198 242 L 208 278 C 180 284 140 284 112 278 Z"
+            fill="#1E1B2E" stroke="#211528" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 126 196 C 142 190 178 190 194 196 L 204 268 L 116 268 Z"
+            fill="#FFFDF9" stroke="#211528" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 136 195 L 166 232 M 184 195 L 154 232" stroke="#F43F5E" stroke-width="4.4" stroke-linecap="round"/>
+      <path d="M 124 196 L 149 202 L 147 272 L 114 266 Z" fill="url(#animeren_11-suit)" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
+      <path d="M 196 196 L 171 202 L 173 272 L 206 266 Z" fill="url(#animeren_11-suit)" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
+      <rect x="122" y="236" width="76" height="14" rx="4" fill="#F59E0B" stroke="#211528" stroke-width="2.5"/>
+      <path d="M 124 243 L 196 243" stroke="#FEF3C7" stroke-width="2" stroke-dasharray="6 4"/>
+      <circle cx="160" cy="243" r="5.5" fill="#F43F5E" stroke="#211528" stroke-width="2.2"/>
+      <path d="M 157 248 L 153 266 M 163 248 L 167 266" stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round"/>
+    
+    <rect x="151" y="180" width="18" height="18" rx="7" fill="#FFF0E6" stroke="#211528" stroke-width="2.6"/>
+    <path d="M 152 186 Q 160 193 168 186" fill="#e9dad0" opacity="0.65"/>
+  
+    
+    <g transform="translate(160, 146) rotate(-6) translate(-160, -146)">
+      <ellipse cx="94" cy="148" rx="8" ry="11" fill="#FFF0E6" stroke="#211528" stroke-width="2.6"/>
+      <ellipse cx="226" cy="148" rx="8" ry="11" fill="#FFF0E6" stroke="#211528" stroke-width="2.6"/>
+      <path d="M 96 132 C 94 84 122 64 160 64 C 198 64 226 84 224 132
+               C 224 164 202 183 160 185 C 118 183 96 164 96 132 Z"
+            fill="url(#animeren_11-skin)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
+      <g opacity="1.00">
+        <ellipse cx="114" cy="162" rx="13" ry="6.2" fill="#FB7185" opacity="0.58"/>
+        <ellipse cx="206" cy="162" rx="13" ry="6.2" fill="#FB7185" opacity="0.58"/>
+        <path d="M 108 165 L 112 159 M 114 165 L 118 159 M 202 165 L 206 159 M 208 165 L 212 159"
+              stroke="#E11D48" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+      </g>
+      <circle cx="160" cy="160" r="1.4" fill="#211528" opacity="0.42"/>
+      
+      <g>
+        <defs><clipPath id="animeren_11-eclip-l"><path d="M 143.5 143 Q 129 132 113.5 141 Q 112.5 159 129 164 Q 144.5 159 143.5 143 Z"/></clipPath></defs>
+        <path d="M 143.5 143 Q 129 132 113.5 141 Q 112.5 159 129 164 Q 144.5 159 143.5 143 Z" fill="#FFFFFF"/>
+        <g clip-path="url(#animeren_11-eclip-l)">
+          <rect x="111" y="131" width="36" height="12" fill="#CBD5E1" opacity="0.45"/>
+          <ellipse cx="129" cy="150" rx="11.4" ry="13.11" fill="url(#animeren_11-eye)" stroke="#b15a00" stroke-width="1.5"/>
+          <path d="M 117.6 149 A 11.4 11.4 0 0 1 140.4 149 Q 129 144 117.6 149 Z" fill="#b15a00" opacity="0.80"/>
+          <ellipse cx="129" cy="150.5" rx="4.8" ry="5.8" fill="#180D24"/>
+          <path d="M 122.5 156.5 Q 129 161.5 135.5 156.5" fill="none" stroke="#fbd494" stroke-width="3" stroke-linecap="round"/>
+          <ellipse cx="133.4" cy="143.5" rx="4.2" ry="3.4" fill="#FFFFFF"/>
+          <path d="M 125.8 153 l 1.4 -3.8 l 1.4 3.8 l 3.8 1.4 l -3.8 1.4 l -1.4 3.8 l -1.4 -3.8 l -3.8 -1.4 Z" fill="#FFFFFF" opacity="0.94"/>
+        </g>
+        <!-- Crisp thick upper anime eyelash + wing -->
+        <path d="M 145 143 Q 129 131 111 140" fill="none" stroke="#1F1229" stroke-width="4.8" stroke-linecap="round"/>
+        <path d="M 113.5 141 L 108 136.5" stroke="#1F1229" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M 121 164.5 Q 129 166.5 137 164.5" fill="none" stroke="#1F1229" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>
+      </g>
+    
+      <g>
+        <defs><clipPath id="animeren_11-eclip-r"><path d="M 176.5 143 Q 191 132 206.5 141 Q 207.5 159 191 164 Q 175.5 159 176.5 143 Z"/></clipPath></defs>
+        <path d="M 176.5 143 Q 191 132 206.5 141 Q 207.5 159 191 164 Q 175.5 159 176.5 143 Z" fill="#FFFFFF"/>
+        <g clip-path="url(#animeren_11-eclip-r)">
+          <rect x="173" y="131" width="36" height="12" fill="#CBD5E1" opacity="0.45"/>
+          <ellipse cx="191" cy="150" rx="11.4" ry="13.11" fill="url(#animeren_11-eye)" stroke="#b15a00" stroke-width="1.5"/>
+          <path d="M 179.6 149 A 11.4 11.4 0 0 1 202.4 149 Q 191 144 179.6 149 Z" fill="#b15a00" opacity="0.80"/>
+          <ellipse cx="191" cy="150.5" rx="4.8" ry="5.8" fill="#180D24"/>
+          <path d="M 184.5 156.5 Q 191 161.5 197.5 156.5" fill="none" stroke="#fbd494" stroke-width="3" stroke-linecap="round"/>
+          <ellipse cx="186.6" cy="143.5" rx="4.2" ry="3.4" fill="#FFFFFF"/>
+          <path d="M 194.2 153 l 1.4 -3.8 l 1.4 3.8 l 3.8 1.4 l -3.8 1.4 l -1.4 3.8 l -1.4 -3.8 l -3.8 -1.4 Z" fill="#FFFFFF" opacity="0.94"/>
+        </g>
+        <!-- Crisp thick upper anime eyelash + wing -->
+        <path d="M 175 143 Q 191 131 209 140" fill="none" stroke="#1F1229" stroke-width="4.8" stroke-linecap="round"/>
+        <path d="M 206.5 141 L 212 136.5" stroke="#1F1229" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M 183 164.5 Q 191 166.5 199 164.5" fill="none" stroke="#1F1229" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>
+      </g>
+    
+      <path d="M 116 128 Q 129 121 141 122" fill="none" stroke="#1F1229" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 204 128 Q 191 121 179 122" fill="none" stroke="#1F1229" stroke-width="2.2" stroke-linecap="round"/>
+    
+      <path d="M 152 170 Q 156 166 160 170 Q 164 174 168 169" fill="none" stroke="#2A1628" stroke-width="2.4" stroke-linecap="round"/>
+      
+    <!-- Soft cel-shaded bang shadow cast onto forehead -->
+    <path d="M 102 126 Q 130 138 160 135 Q 190 138 218 126 L 216 116 L 104 116 Z" fill="#9D7A8C" opacity="0.22"/>
+    <path d="M 88 144
+             C 84 82 116 54 160 54 C 204 54 236 82 232 144
+             C 226 126 218 118 210 116
+             C 208 126 202 132 195 130
+             C 192 120 186 114 180 112
+             C 178 126 172 134 164 136
+             C 162 122 158 114 154 112
+             C 150 126 144 134 136 132
+             C 134 120 130 114 124 114
+             C 120 126 112 130 104 124
+             C 98 124 92 132 88 144 Z"
+          fill="url(#animeren_11-hair)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
+    <!-- Delicate face-framing curved side locks -->
+    <path d="M 88 126 C 83 152 86 176 96 190 C 102 174 102 152 101 128 Z"
+          fill="url(#animeren_11-hair)" stroke="#211528" stroke-width="2.8" stroke-linejoin="round"/>
+    <path d="M 232 126 C 237 152 234 176 224 190 C 218 174 218 152 219 128 Z"
+          fill="url(#animeren_11-hair)" stroke="#211528" stroke-width="2.8" stroke-linejoin="round"/>
+    <!-- Anime Angel-Ring Specular Highlight -->
+    <path d="M 110 92 Q 134 79 160 88 Q 186 79 210 92" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.62"/>
+    <path d="M 124 96 Q 140 89 152 94 M 168 94 Q 182 89 196 96" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" opacity="0.82"/>
+    <path d="M 160 55 C 155 36 174 28 184 40 C 173 38 168 45 166 55" fill="#F1F5F9" stroke="#211528" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  
+      <g transform="translate(106, 76) rotate(-14.384)">
+        <path d="M -22 14 C -24 -12 -14 -36 -4 -48 C 10 -34 22 -10 18 14 Z" fill="url(#animeren_11-hair)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M -12 6 C -13 -10 -7 -26 -2 -34 C 6 -22 11 -6 8 8 Z" fill="#FDA4AF"/>
+        <path d="M -13 -26 L -4 -48 L 6 -26 Q -4 -22 -13 -26 Z" fill="#F43F5E"/>
+        <!-- Inner fluffy fur tufts -->
+        <path d="M -9 4 L -3 0 L -7 -4" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+      <g transform="translate(214, 76) rotate(13.616)">
+        <path d="M 22 14 C 24 -12 14 -36 4 -48 C -10 -34 -22 -10 -18 14 Z" fill="url(#animeren_11-hair)" stroke="#211528" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M 12 6 C 13 -10 7 -26 2 -34 C -6 -22 -11 -6 -8 8 Z" fill="#FDA4AF"/>
+        <path d="M 13 -26 L 4 -48 L -6 -26 Q 4 -22 13 -26 Z" fill="#F43F5E"/>
+        <path d="M 9 4 L 3 0 L 7 -4" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+      <!-- Kitsune Shrine Festival Mask shifted clear of right ear with crimson cord + tassel -->
+      <g transform="translate(212, 92) rotate(24)">
+        <path d="M 12 12 C 18 22 16 32 10 38" fill="none" stroke="#E11D48" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="10" cy="39" r="3.4" fill="#F59E0B" stroke="#211528" stroke-width="1.6"/>
+        <path d="M -17 -6 L -14 -22 L -4 -12 L 4 -12 L 14 -22 L 17 -6 C 19 8 8 18 0 20 C -8 18 -19 8 -17 -6 Z"
+              fill="#FFFDF9" stroke="#211528" stroke-width="2.8" stroke-linejoin="round"/>
+        <path d="M -13 -19 L -11 -12 M 13 -19 L 11 -12" stroke="#E11D48" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M -11 -1 Q -6 -5 -3 -1 M 3 -1 Q 6 -5 11 -1" fill="none" stroke="#E11D48" stroke-width="2.3" stroke-linecap="round"/>
+        <path d="M -4 8 L 0 11.5 L 4 8" fill="none" stroke="#E11D48" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="0" cy="-6" r="2.2" fill="#E11D48"/>
+      </g>
+    
+    </g>
+  
+    
+    <g transform="translate(120, 210) rotate(-28)">
+      <path d="M -9 -4 C -16 10 -16 30 -7 39 C 2 43 11 37 11 22 C 11 9 8 -4 2 -8 Z"
+            fill="#B91C1C" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
+      <path d="M -10 25 Q 0 30 9 25" fill="none" stroke="#F8FAFC" stroke-width="3.8" stroke-linecap="round"/>
+      <circle cx="0" cy="38" r="8" fill="#FFF0E6" stroke="#211528" stroke-width="2.6"/>
+    </g>
+    <g transform="translate(200, 210) rotate(28)">
+      <path d="M 9 -4 C 16 10 16 30 7 39 C -2 43 -11 37 -11 22 C -11 9 -8 -4 -2 -8 Z"
+            fill="#B91C1C" stroke="#211528" stroke-width="2.9" stroke-linejoin="round"/>
+      <path d="M -9 25 Q 0 30 10 25" fill="none" stroke="#F8FAFC" stroke-width="3.8" stroke-linecap="round"/>
+      <circle cx="0" cy="38" r="8" fill="#FFF0E6" stroke="#211528" stroke-width="2.6"/>
+    </g>
+  
+    
+  </g>
+  
+        <path d="M 242 84 C 242 76 254 76 254 84 C 254 76 266 76 266 84 C 266 94 254 102 254 102 C 254 102 242 94 242 84 Z"
+              fill="#FB7185" stroke="#1F1229" stroke-width="2.4" stroke-linejoin="round"/>
+      
+</svg>

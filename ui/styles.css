@@ -2874,7 +2874,15 @@ textarea {
   .atelier-pose-mini-grid::-webkit-scrollbar { display: none; }
   .atelier-pose-chip {
     flex: 0 0 auto;
-    padding: 4.5px 10px;
+    padding: 4.5px 9px;
+  }
+  .atelier-deck-card .seg-btn {
+    padding: 5px 8px;
+    font-size: 10.8px;
+  }
+  .atelier-deck-card .btn {
+    padding: 5px 8px;
+    font-size: 10.8px;
   }
 }
 
@@ -3266,6 +3274,72 @@ textarea {
   margin-bottom: 10px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--rim-outer);
+}
+
+.genz-vibe-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(var(--accent-rgb), 0.36);
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(255, 255, 255, 0.02));
+}
+.genz-vibe-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.genz-vibe-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.genz-vibe-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 22px 1px 0;
+  -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
+}
+.genz-vibe-chips::-webkit-scrollbar { display: none; }
+.genz-vibe-chip {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--rim-outer);
+  background: var(--glass-pill-bg);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.genz-vibe-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(var(--accent-rgb), 0.58);
+  color: var(--fg);
+  background: rgba(var(--accent-rgb), 0.15);
+}
+.genz-url-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.genz-url-row .atelier-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.genz-ai-pipeline-box {
+  padding: 9px 10px;
+  margin-top: 8px;
+  border-radius: 11px;
+  border: 1px dashed rgba(var(--accent-rgb), 0.44);
+  background: rgba(var(--accent-rgb), 0.07);
 }
 
 .atelier-style-stack {

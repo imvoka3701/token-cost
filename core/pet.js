@@ -2,6 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const dns = require('dns');
+const net = require('net');
 const { spawn, execFileSync } = require('child_process');
 const {
   getPluginDataDir,
@@ -22,7 +24,7 @@ const { listTranscriptFiles } = require('./scanner');
 const { getQuotaStatus, getLiveUsageCachePath, readCachedAntigravityUsage } = require('./quota');
 const { analyzeAndOptimizePrompt } = require('./optimizer');
 
-const ROSTER_CHARACTERS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama'];
+const ROSTER_CHARACTERS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren'];
 const DEFAULT_PET_ID = 'shin-croc';
 
 const JAGGED_FINDING_IDS = new Set([
@@ -748,11 +750,31 @@ function softChipBgFromHex(hex) {
 
 function decodeDataUrlBuffer(dataUrl, maxBytes = 650 * 1024) {
   if (typeof dataUrl !== 'string') return null;
-  const m = dataUrl.trim().match(/^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=]+)$/);
-  if (!m) return null;
-  const buf = Buffer.from(m[2], 'base64');
-  if (buf.length === 0 || buf.length > maxBytes) return null;
-  return { mime: `image/${m[1]}`, ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf };
+  const trimmed = dataUrl.trim();
+  const m = trimmed.match(/^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  if (m) {
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length === 0 || buf.length > maxBytes) return null;
+    return { mime: `image/${m[1]}`, ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf };
+  }
+  const svgB64 = trimmed.match(/^data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)$/);
+  const svgUtf = trimmed.match(/^data:image\/svg\+xml(?:;charset=utf-8)?,(.+)$/i);
+  if (svgB64 || svgUtf) {
+    let rawSvg = '';
+    try {
+      rawSvg = svgB64 ? Buffer.from(svgB64[1], 'base64').toString('utf8') : decodeURIComponent(svgUtf[1]);
+    } catch {
+      return null;
+    }
+    const buf = Buffer.from(rawSvg, 'utf8');
+    if (buf.length === 0 || buf.length > maxBytes) return null;
+    // Strict SVG XSS guard: allow pure vector markup only
+    if (!/<svg[\s>]/i.test(rawSvg) || /<script|on[a-z]+\s*=|javascript:|<foreignObject|<iframe/i.test(rawSvg)) {
+      return null;
+    }
+    return { mime: 'image/svg+xml', ext: 'svg', buf };
+  }
+  return null;
 }
 
 function listCustomChibis({ includeActiveSheetFor = null, geminiHome = null } = {}) {
@@ -991,6 +1013,164 @@ function exportCustomChibiPack(id, opts = {}) {
   };
 }
 
+function isPrivateIpAddress(ip) {
+  const s = String(ip || '').trim().toLowerCase();
+  if (!s) return true;
+  if (net.isIPv4(s)) {
+    const parts = s.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(s)) {
+    if (s === '::1' || s === '::' || s.startsWith('fe80:') || s.startsWith('fc') || s.startsWith('fd')) return true;
+    if (s.startsWith('::ffff:')) return isPrivateIpAddress(s.slice(7));
+    return false;
+  }
+  return true;
+}
+
+async function assertSafePublicHttpsUrl(rawUrl) {
+  let u;
+  try {
+    u = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw new Error('Link không hợp lệ. Hãy dán đường dẫn bắt đầu bằng https://');
+  }
+  if (u.protocol !== 'https:') {
+    throw new Error('Chỉ hỗ trợ link ảnh an toàn (https://).');
+  }
+  const host = (u.hostname || '').toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('Không hỗ trợ địa chỉ nội bộ.');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateIpAddress(host)) throw new Error('Không hỗ trợ địa chỉ IP nội bộ.');
+    return u.toString();
+  }
+  const addrs = await dns.promises.lookup(host, { all: true }).catch(() => []);
+  if (!addrs.length) throw new Error('Không thể phân giải tên miền từ link này.');
+  for (const rec of addrs) {
+    if (isPrivateIpAddress(rec.address)) {
+      throw new Error('Link trỏ về địa chỉ mạng nội bộ không được phép.');
+    }
+  }
+  return u.toString();
+}
+
+function extractOgImageUrl(html, baseUrl) {
+  const snippet = String(html || '').slice(0, 140000);
+  const patterns = [
+    /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::secure_url)?["']/i,
+    /<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image(?::src)?["']/i
+  ];
+  for (const re of patterns) {
+    const m = snippet.match(re);
+    if (m && m[1]) {
+      try {
+        const clean = m[1].replace(/&amp;/g, '&').trim();
+        return new URL(clean, baseUrl).toString();
+      } catch {}
+    }
+  }
+  return null;
+}
+
+async function fetchRemoteChibiImage(rawUrl, depth = 0) {
+  if (depth > 1) {
+    return {
+      ok: false,
+      error: 'Không tìm thấy ảnh gốc từ link này. Hãy chuột phải ảnh -> "Sao chép hình ảnh" (Copy image) rồi nhấn Ctrl+V.'
+    };
+  }
+  let safeUrl;
+  try {
+    safeUrl = await assertSafePublicHttpsUrl(rawUrl);
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Link ảnh không hợp lệ.' };
+  }
+
+  let res;
+  try {
+    res = await fetch(safeUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'User-Agent': 'AntigravityTokenCost/2.5 (ChibiImporter)',
+        Accept: 'image/webp,image/png,image/jpeg,image/svg+xml,image/*;q=0.9,text/html;q=0.5'
+      }
+    });
+  } catch {
+    return {
+      ok: false,
+      error: 'Hết thời gian tải link này. Hãy chuột phải ảnh -> "Sao chép hình ảnh" (Copy image) rồi nhấn Ctrl+V.'
+    };
+  }
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: `Trang đích trả mã ${res.status} (chặn tải trực tiếp). Hãy chuột phải ảnh -> "Sao chép hình ảnh" rồi nhấn Ctrl+V!`
+    };
+  }
+
+  // Re-verify final redirected origin against SSRF
+  if (res.url && res.url !== safeUrl) {
+    try {
+      await assertSafePublicHttpsUrl(res.url);
+    } catch {
+      return { ok: false, error: 'Đường dẫn chuyển hướng không hợp lệ.' };
+    }
+  }
+
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  const maxBytes = 5 * 1024 * 1024;
+  const arrBuf = await res.arrayBuffer();
+  if (arrBuf.byteLength === 0 || arrBuf.byteLength > maxBytes) {
+    return { ok: false, error: 'Ảnh rỗng hoặc vượt quá giới hạn 5 MB.' };
+  }
+  const buf = Buffer.from(arrBuf);
+
+  if (ct.startsWith('image/')) {
+    const mime = ct.split(';')[0].trim();
+    if (mime === 'image/svg+xml') {
+      const svgText = buf.toString('utf8');
+      if (!/<svg[\s>]/i.test(svgText) || /<script|on[a-z]+\s*=|javascript:|<foreignObject|<iframe/i.test(svgText)) {
+        return { ok: false, error: 'File SVG chứa thẻ không an toàn.' };
+      }
+    }
+    return {
+      ok: true,
+      mime,
+      bytes: buf.length,
+      sourceUrl: res.url || safeUrl,
+      dataUrl: `data:${mime};base64,${buf.toString('base64')}`
+    };
+  }
+
+  if (ct.includes('text/html') && depth === 0) {
+    const html = buf.toString('utf8');
+    const ogUrl = extractOgImageUrl(html, res.url || safeUrl);
+    if (ogUrl) {
+      return fetchRemoteChibiImage(ogUrl, depth + 1);
+    }
+  }
+
+  return {
+    ok: false,
+    error: 'Link không trỏ thẳng tới file ảnh (hoặc bị trang chặn). Mẹo nhanh: chuột phải vào ảnh -> "Sao chép hình ảnh" rồi bấm Ctrl+V ngay tại đây!'
+  };
+}
+
 module.exports = {
   ROSTER_CHARACTERS,
   DEFAULT_PET_ID,
@@ -1009,5 +1189,6 @@ module.exports = {
   getCustomChibi,
   saveCustomChibi,
   deleteCustomChibi,
-  exportCustomChibiPack
+  exportCustomChibiPack,
+  fetchRemoteChibiImage
 };

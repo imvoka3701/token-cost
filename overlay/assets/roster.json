@@ -52,6 +52,26 @@
       "themeVi": "Shin Pijama Siêu Nhân",
       "accentColor": "#F59E0B",
       "chipBg": "#FEF3C7"
+    },
+    {
+      "id": "anime-yuki",
+      "name": "Yuki Cyber",
+      "titleVi": "Idol Twintail · Anime SVG",
+      "titleEn": "Cyber Twintail · Anime SVG",
+      "themeVi": "Yuki Idol Cyber SVG",
+      "accentColor": "#06B6D4",
+      "chipBg": "#CFFAFE",
+      "format": "svg+png"
+    },
+    {
+      "id": "anime-ren",
+      "name": "Ren Kitsune",
+      "titleVi": "Hồ Ly Đền Thờ · Anime SVG",
+      "titleEn": "Shrine Kitsune · Anime SVG",
+      "themeVi": "Ren Hồ Ly Samurai SVG",
+      "accentColor": "#F43F5E",
+      "chipBg": "#FFE4E6",
+      "format": "svg+png"
     }
   ]
 }

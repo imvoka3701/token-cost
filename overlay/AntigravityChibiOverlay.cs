@@ -166,7 +166,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 252;
+        private const int OVERLAY_REV = 253;
         private const double STAGE_WIDTH = 256.0;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -216,7 +216,7 @@ namespace AntigravityChibiOverlay
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
 
-        private static readonly string[] BOT_IDS = { "shin-croc", "shin-dino", "shin-shiro", "shin-pajama" };
+        private static readonly string[] BOT_IDS = { "shin-croc", "shin-dino", "shin-shiro", "shin-pajama", "anime-yuki", "anime-ren" };
         private static readonly string[] STATES = {
             "idle", "walk1", "walk2", "typing", "peek",
             "thinking", "working", "happy", "alert", "sleep",
@@ -1177,6 +1177,8 @@ namespace AntigravityChibiOverlay
             _bots["shin-dino"] = new BotProfile { Id = "shin-dino", Name = "Shin Khủng Long", SubtitleVi = "Khủng Long Xanh Rêu", Accent = Color.FromRgb(84, 122, 101) };
             _bots["shin-shiro"] = new BotProfile { Id = "shin-shiro", Name = "Shin & Bạch Tuyết", SubtitleVi = "Áo Đỏ + Bạch Tuyết", Accent = Color.FromRgb(239, 68, 68) };
             _bots["shin-pajama"] = new BotProfile { Id = "shin-pajama", Name = "Shin Siêu Nhân", SubtitleVi = "Pijama + Mũ Siêu Nhân", Accent = Color.FromRgb(245, 158, 11) };
+            _bots["anime-yuki"] = new BotProfile { Id = "anime-yuki", Name = "Yuki Cyber", SubtitleVi = "Idol Twintail · Anime SVG", Accent = Color.FromRgb(6, 182, 212) };
+            _bots["anime-ren"] = new BotProfile { Id = "anime-ren", Name = "Ren Kitsune", SubtitleVi = "Hồ Ly Đền Thờ · Anime SVG", Accent = Color.FromRgb(244, 63, 94) };
 
             AddAccessorySpec("none", "Không gắn module", 0.0, 0.0, 0.0, 0.0);
             AddAccessorySpec("bit-drone", "Drone Hộ Vệ MK-II", 0.34, 0.14, -0.31, 4.5);

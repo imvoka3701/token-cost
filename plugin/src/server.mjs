@@ -23,6 +23,7 @@ const {
   saveCustomChibi,
   deleteCustomChibi,
   exportCustomChibiPack,
+  fetchRemoteChibiImage,
   calculateStepCost,
   compareModels,
   estimateTokensFromText,
@@ -797,6 +798,25 @@ export function createTokenCostServer() {
       return {
         content: [{ type: 'text', text: 'exported' }],
         structuredContent: pack
+      };
+    }
+  );
+
+  server.registerTool(
+    'fetch_chibi_image_url',
+    {
+      title: 'Fetch Remote Image URL for Custom Chibi Studio',
+      description: 'Safely download a public HTTPS image (or public og:image preview) so users can paste image links into Chibi Studio without CORS blocks.',
+      inputSchema: {
+        url: z.string().min(8).max(2048)
+      },
+      _meta: { ui: { visibility: ['app'] } }
+    },
+    async (args = {}) => {
+      const res = await fetchRemoteChibiImage(args.url);
+      return {
+        content: [{ type: 'text', text: res.ok ? `fetched:${res.mime}` : (res.error || 'failed') }],
+        structuredContent: res
       };
     }
   );

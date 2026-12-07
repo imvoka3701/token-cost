@@ -55,6 +55,34 @@ export const PET_ROSTER = [
     accent: '#F59E0B',
     outlineColor: '#2B1D19',
     chipBg: '#FEF3C7'
+  },
+  {
+    id: 'anime-yuki',
+    name: 'Yuki Cyber',
+    titleVi: 'Idol Twintail · Anime SVG',
+    titleEn: 'Cyber Twintail · Anime SVG',
+    themeVi: 'Yuki Idol Cyber SVG',
+    themeEn: 'Yuki Cyber Idol Vector SVG',
+    taglineVi: 'Idol Anime tóc hai bím cyan đội tai nghe mèo (Vector SVG thuần), canh chuẩn cache hit và token.',
+    taglineEn: 'Pure Vector SVG neon twintail cyber idol guarding cache hit rate and session spend.',
+    accent: '#06B6D4',
+    outlineColor: '#211528',
+    chipBg: '#CFFAFE',
+    isSvg: true
+  },
+  {
+    id: 'anime-ren',
+    name: 'Ren Kitsune',
+    titleVi: 'Hồ Ly Đền Thờ · Anime SVG',
+    titleEn: 'Shrine Kitsune · Anime SVG',
+    themeVi: 'Ren Hồ Ly Samurai SVG',
+    themeEn: 'Ren Shrine Kitsune Vector SVG',
+    taglineVi: 'Hồ ly tóc bạc mặt nạ đền thờ mặc Haori đỏ đen (Vector SVG thuần), vung kiếm cắt sạch prompt thừa.',
+    taglineEn: 'Pure Vector SVG silver-haired shrine kitsune samurai slicing bloated prompts and guarding quota.',
+    accent: '#F43F5E',
+    outlineColor: '#211528',
+    chipBg: '#FFE4E6',
+    isSvg: true
   }
 ];
 

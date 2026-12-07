@@ -20,6 +20,7 @@ const {
   saveCustomChibi,
   deleteCustomChibi,
   exportCustomChibiPack,
+  fetchRemoteChibiImage,
   compareModels,
   estimateTokensFromText,
   getPricingConfigPath,
@@ -363,6 +364,8 @@ async function handleWebviewToolCall(name, args = {}) {
     }
     case 'export_custom_chibi':
       return exportCustomChibiPack(args.id);
+    case 'fetch_chibi_image_url':
+      return fetchRemoteChibiImage(args.url);
     case 'control_ag_overlay': {
       const action = args.action === 'stop' ? 'stop' : (args.action === 'preview' ? 'preview' : 'start');
       let res;

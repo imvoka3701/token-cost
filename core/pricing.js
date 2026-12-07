@@ -241,7 +241,7 @@ const DEFAULT_APPEARANCE = {
   hasCustomImage: false
 };
 
-const VALID_PET_SKINS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama'];
+const VALID_PET_SKINS = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren'];
 const VALID_PET_ACCESSORIES = [
   'none',
   'bit-drone',

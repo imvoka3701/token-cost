@@ -536,16 +536,18 @@ function testQuotaAndOptimizer() {
 
 async function testRosterAndAssets() {
   const expectedStates = ['idle', 'walk1', 'walk2', 'typing', 'peek', 'thinking', 'working', 'happy', 'alert', 'sleep', 'butt', 'shy'];
-  const expectedBots = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama'];
+  const expectedBots = ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren'];
 
   const spritesMod = await import('../ui/pet-sprites.js');
   assert.deepStrictEqual(spritesMod.PET_STATES, expectedStates, 'PET_STATES must match canonical 12 poses');
   assert.strictEqual(spritesMod.PET_FRAME_SIZE, 224, 'PET_FRAME_SIZE must be 224');
   assert.deepStrictEqual(Object.keys(spritesMod.PET_SHEETS).sort(), [...expectedBots].sort());
+  assert.ok(spritesMod.PET_SHEETS['anime-yuki'].startsWith('data:image/svg+xml'), 'anime-yuki must use pure Vector SVG strip');
+  assert.ok(spritesMod.PET_SHEETS['anime-ren'].startsWith('data:image/svg+xml'), 'anime-ren must use pure Vector SVG strip');
 
   const rosterMod = await import('../ui/pet-roster.js');
   assert.strictEqual(rosterMod.DEFAULT_PET_ID, 'shin-croc');
-  assert.strictEqual(rosterMod.PET_ROSTER.length, 4);
+  assert.strictEqual(rosterMod.PET_ROSTER.length, 6);
 
   for (const botId of expectedBots) {
     const ovalRes = rosterMod.getPetDialogue({
@@ -833,7 +835,17 @@ async function testChibiAtelier() {
   assert.strictEqual(makerMod.AVATAR_MOUTH_STYLES.length, 5, 'Expected 5 modular mouth styles');
   assert.strictEqual(makerMod.AVATAR_GEAR_PROPS.length, 5, 'Expected 5 modular signature props');
   assert.strictEqual(makerMod.AVATAR_COLOR_PRESETS.length, 6, 'Expected 6 designer color palettes');
-  for (const botId of ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama']) {
+  assert.strictEqual(makerMod.GENZ_VIBE_CHIPS.length, 6, 'Expected 6 Gen Z Vibe chips');
+  const kitsuneVibe = makerMod.parseGenZVibeToSpec('hồ ly tóc trắng áo đỏ cầm kiếm katana');
+  assert.strictEqual(kitsuneVibe.spec.headStyle, 'kitsune');
+  assert.strictEqual(kitsuneVibe.spec.gearProp, 'katana');
+  const yukiSvg = makerMod.renderAnimeChibiSvg(makerMod.ANIME_BUILTIN_SPECS['anime-yuki'], 'happy');
+  assert.ok(yukiSvg.startsWith('<svg ') && yukiSvg.endsWith('</svg>'), 'Anime SVG engine must return valid SVG markup');
+  const ssrfBlocked = await core.fetchRemoteChibiImage('https://127.0.0.1/secret.png');
+  assert.strictEqual(ssrfBlocked.ok, false, 'SSRF loopback IP must be rejected');
+  const httpBlocked = await core.fetchRemoteChibiImage('http://example.com/a.png');
+  assert.strictEqual(httpBlocked.ok, false, 'Non-HTTPS URLs must be rejected');
+  for (const botId of ['shin-croc', 'shin-dino', 'shin-shiro', 'shin-pajama', 'anime-yuki', 'anime-ren']) {
     assert.ok(accMod.BOT_CROWN_SOCKETS[botId]?.idle?.length === 2, `Missing measured socket for ${botId}`);
   }
 
