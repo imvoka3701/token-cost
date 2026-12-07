@@ -815,7 +815,8 @@ export function mountDashboard(root, bridge) {
         });
         const cosmeticChanged = [
           'skin', 'accessory', 'accOffsetX', 'accOffsetY', 'accScale',
-          'bubbleTheme', 'fxStyle', 'auraStyle', 'customName', 'customCatchphrase', 'squad', 'ramLimitMb'
+          'bubbleTheme', 'fxStyle', 'auraStyle', 'customName', 'customCatchphrase',
+          'squad', 'ramLimitMb', 'projectScope'
         ].some(
           (k) => patch && patch[k] !== undefined
         );
@@ -833,6 +834,50 @@ export function mountDashboard(root, bridge) {
     if (immediate) return doSave();
     petSaveTimer = setTimeout(doSave, 260);
     return Promise.resolve();
+  }
+
+  async function applySelectedProject(projId, { switchToOverview = false, notify = false } = {}) {
+    const nextProj = projId && projId !== 'all' ? String(projId) : 'all';
+    state.project = nextProj;
+    state.selectedSession = null;
+    if (switchToOverview) {
+      captureTabRect();
+      state.tab = 'overview';
+    }
+    const matched = nextProj !== 'all'
+      ? (state.summary?.byProject || []).find((p) => p.id === nextProj)
+      : null;
+    const scopeName = matched?.name || (nextProj !== 'all' ? nextProj : '');
+    const scopePath = matched?.folderPath || '';
+
+    // Synchronize Chibi (in-panel + Windows Overlay) strictly to the chosen project window!
+    persistPet({
+      projectScope: nextProj,
+      projectScopeName: scopeName,
+      projectScopePath: scopePath
+    }, true).then(async () => {
+      try {
+        const stamp = await bridge.callTool('get_live_stamp', { project: nextProj });
+        if (stamp?.petState) {
+          state.petLive = { ...state.petLive, ...stamp.petState };
+          syncPetWidget();
+          patchLiveSquadRamBadge();
+        }
+      } catch {}
+    });
+
+    if (notify) {
+      showToast(
+        nextProj !== 'all'
+          ? (state.lang === 'vi'
+              ? `Chibi đã khoá riêng theo cửa sổ dự án "${scopeName}"`
+              : `Chibi locked strictly to "${scopeName}" window`)
+          : (state.lang === 'vi'
+              ? 'Chibi đã chuyển về chế độ tự động theo cửa sổ Antigravity'
+              : 'Chibi switched back to automatic per-window mode')
+      );
+    }
+    await refreshSummary();
   }
 
   async function setPetMode(nextMode) {
@@ -1689,7 +1734,7 @@ export function mountDashboard(root, bridge) {
     try {
       liveTickCount++;
       const forceFallback = liveTickCount % 24 === 0; // fallback scan every ~30s for CLI
-      const stamp = await bridge.callTool('get_live_stamp', {});
+      const stamp = await bridge.callTool('get_live_stamp', { project: state.project !== 'all' ? state.project : (state.pet?.projectScope || 'all') });
       const settingsChangedUi = applyStampSettings(stamp);
       if (stamp?.petState) {
         state.petLive = { ...state.petLive, ...stamp.petState };
@@ -1802,7 +1847,7 @@ export function mountDashboard(root, bridge) {
     setInterval(async () => {
       if (document.visibilityState === 'hidden') return;
       try {
-        const stamp = await bridge.callTool('get_live_stamp', {});
+        const stamp = await bridge.callTool('get_live_stamp', { project: state.project !== 'all' ? state.project : (state.pet?.projectScope || 'all') });
         const uiNeedsRender = applyStampSettings(stamp);
         if (stamp?.petState) {
           state.petLive = { ...state.petLive, ...stamp.petState };
@@ -3399,6 +3444,26 @@ export function mountDashboard(root, bridge) {
           </div>
         </div>
         <div class="panel-body">
+          ${(() => {
+            const scId = pet.projectScope && pet.projectScope !== 'all' ? pet.projectScope : '';
+            const scName = pet.projectScopeName || (state.summary?.byProject || []).find((p) => p.id === scId)?.name || scId;
+            const detProj = (state.summary?.byProject || []).find((p) => p.id === state.detectedProjectId);
+            return `
+              <div class="scope-bar" style="margin-bottom:10px;padding:7px 11px;">
+                <div class="scope-bar-left" style="font-size:11.5px;">
+                  ${ICONS.folder}
+                  ${scId
+                    ? `<span>${isVi ? 'Chibi đang khoá riêng dự án:' : 'Chibi locked strictly to:'} <strong>${esc(scName)}</strong> <span class="subtle">(${isVi ? 'chỉ lấy model, ngữ cảnh & chi phí của cửa sổ này' : 'isolated model, context & spend'})</span></span>`
+                    : `<span>${isVi ? 'Phạm vi Chibi:' : 'Chibi scope:'} <strong>${isVi ? 'Tự động theo cửa sổ Antigravity' : 'Auto per Antigravity window'}</strong> <span class="subtle">(${isVi ? 'chọn dự án ở góc trên để khoá riêng 1 cửa sổ' : 'pick a project in the top bar to lock'})</span></span>`}
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${scId
+                    ? `<button type="button" class="mini-act-btn" id="btn-chibi-scope-clear">${ICONS.x} ${isVi ? 'Mở khoá tự động' : 'Unlock auto'}</button>`
+                    : (detProj ? `<button type="button" class="mini-act-btn" id="btn-chibi-scope-lock" data-lock-proj="${esc(detProj.id)}">${ICONS.shield} ${isVi ? `Khoá riêng ${detProj.name}` : `Lock to ${detProj.name}`}</button>` : '')}
+                </div>
+              </div>
+            `;
+          })()}
           <div class="atelier-topbar">
             <div class="atelier-topbar-left">
               <label class="check-inline">
@@ -4489,9 +4554,7 @@ export function mountDashboard(root, bridge) {
     // Wire ALL custom Liquid Glass dropdowns
     const gselectHandlers = {
       'proj-select': (val) => {
-        state.project = val;
-        state.selectedSession = null;
-        refreshSummary();
+        applySelectedProject(val, { notify: true });
       },
       'opt-model': (val) => {
         state.optModel = val;
@@ -4563,19 +4626,27 @@ export function mountDashboard(root, bridge) {
     const btnClearProj = root.querySelector('#btn-clear-project');
     if (btnClearProj) {
       btnClearProj.addEventListener('click', () => {
-        state.project = 'all';
-        state.selectedSession = null;
-        refreshSummary();
+        applySelectedProject('all', { notify: true });
+      });
+    }
+
+    const btnChibiScopeClear = root.querySelector('#btn-chibi-scope-clear');
+    if (btnChibiScopeClear) {
+      btnChibiScopeClear.addEventListener('click', () => {
+        applySelectedProject('all', { notify: true });
+      });
+    }
+    const btnChibiScopeLock = root.querySelector('#btn-chibi-scope-lock');
+    if (btnChibiScopeLock) {
+      btnChibiScopeLock.addEventListener('click', () => {
+        const pid = btnChibiScopeLock.getAttribute('data-lock-proj');
+        if (pid) applySelectedProject(pid, { notify: true });
       });
     }
 
     root.querySelectorAll('[data-pick-proj]').forEach((el) => {
       el.addEventListener('click', () => {
-        captureTabRect();
-        state.project = el.getAttribute('data-pick-proj');
-        state.selectedSession = null;
-        state.tab = 'overview';
-        refreshSummary();
+        applySelectedProject(el.getAttribute('data-pick-proj'), { switchToOverview: true, notify: true });
       });
     });
 

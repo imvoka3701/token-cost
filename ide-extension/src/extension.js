@@ -10,6 +10,7 @@ const {
   loadWallpaper,
   saveWallpaper,
   getLivePetState,
+  syncPetProjectScope,
   getPlatformCapabilities,
   launchAntigravityOverlay,
   stopAntigravityOverlay,
@@ -287,6 +288,14 @@ async function handleWebviewToolCall(name, args = {}) {
     case 'update_pricing': {
       if (args.refreshFx) await refreshLiveFxRate({ force: true });
       const cfg = args.settings || args.resetDefaults ? savePricingConfig(args) : loadPricingConfig();
+      if (args?.settings?.pet && typeof args.settings.pet.projectScope === 'string') {
+        try {
+          syncPetProjectScope(cfg.settings.pet.projectScope, {
+            projectName: cfg.settings.pet.projectScopeName || '',
+            projectPath: cfg.settings.pet.projectScopePath || ''
+          });
+        } catch {}
+      }
       updateStatusBar();
       return {
         models: Object.values(cfg.models),
@@ -323,7 +332,7 @@ async function handleWebviewToolCall(name, args = {}) {
     }
     case 'get_live_stamp': {
       const catalog = loadPricingConfig();
-      const pet = getLivePetState({ includeQuota: false });
+      const pet = getLivePetState({ includeQuota: false, project: args.project || null });
       return {
         liveMtime: pet.liveMtime,
         phaseSeq: pet.phaseSeq,

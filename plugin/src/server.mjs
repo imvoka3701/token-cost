@@ -13,6 +13,7 @@ const {
   loadWallpaper,
   saveWallpaper,
   getLivePetState,
+  syncPetProjectScope,
   getPlatformCapabilities,
   launchAntigravityOverlay,
   stopAntigravityOverlay,
@@ -192,7 +193,15 @@ export function createTokenCostServer() {
         includeSteps: false
       });
       const quota = getQuotaStatus({ summary30d: days === 30 && surface === 'all' ? summary : null });
-      const petState = getLivePetState({ includeQuota: false });
+      const catalog = loadPricingConfig();
+      const petProjectScope = project !== 'all' ? project : (catalog.settings?.pet?.projectScope || 'all');
+      if (petProjectScope && petProjectScope !== 'all') {
+        try { syncPetProjectScope(petProjectScope); } catch {}
+      }
+      const petState = getLivePetState({
+        includeQuota: false,
+        project: petProjectScope !== 'all' ? petProjectScope : null
+      });
       petState.quotaSource = quota.quotaSource;
       petState.reset5hMinutes = quota.window5h?.nextReleaseInMinutes ?? null;
       petState.quota5hPct = quota.window5h.enabled && quota.window5h.pct != null ? Number(quota.window5h.pct.toFixed(1)) : null;
@@ -205,7 +214,6 @@ export function createTokenCostServer() {
       if (petState.promptPeek && (petState.state === 'alert' || petState.quotaLow30)) {
         petState.promptPeek.bubbleKind = 'jagged';
       }
-      const catalog = loadPricingConfig();
       const activeSkin = catalog.settings?.pet?.skin || 'shin-shiro';
       const customChibis = listCustomChibis({ includeActiveSheetFor: activeSkin });
       if (
@@ -486,6 +494,9 @@ export function createTokenCostServer() {
                 roamEnabled: z.boolean().optional(),
                 squad: z.array(z.string()).max(4).optional(),
                 ramLimitMb: z.number().min(60).max(180).optional(),
+                projectScope: z.string().max(128).optional(),
+                projectScopeName: z.string().max(64).optional(),
+                projectScopePath: z.string().max(260).optional(),
                 affinity: z.number().min(0).max(99999).optional(),
                 patCount: z.number().min(0).max(999999).optional()
               })
@@ -500,6 +511,14 @@ export function createTokenCostServer() {
     async (args = {}) => {
       if (args.refreshFx) await refreshLiveFxRate({ force: true });
       const cfg = args.settings || args.resetDefaults ? savePricingConfig(args) : loadPricingConfig();
+      if (args?.settings?.pet && typeof args.settings.pet.projectScope === 'string') {
+        try {
+          syncPetProjectScope(cfg.settings.pet.projectScope, {
+            projectName: cfg.settings.pet.projectScopeName || '',
+            projectPath: cfg.settings.pet.projectScopePath || ''
+          });
+        } catch {}
+      }
       return {
         content: [
           {
@@ -632,12 +651,17 @@ export function createTokenCostServer() {
     {
       title: 'Check Live Usage Stamp & Pet State',
       description: 'Return lightweight timestamp of latest hook write, transcript activity, and live chibi companion state.',
-      inputSchema: {},
+      inputSchema: {
+        project: z.string().optional().describe('"all" or a projectId to scope live Chibi telemetry.')
+      },
       _meta: { ui: { visibility: ['app'] } }
     },
-    async () => {
+    async (args = {}) => {
       const catalog = loadPricingConfig();
-      const pet = getLivePetState({ includeQuota: false });
+      const pet = getLivePetState({
+        includeQuota: false,
+        project: args.project || null
+      });
       return {
         content: [{ type: 'text', text: `${pet.liveMtime}:${pet.phaseSeq}:${pet.agUsageMtime}:${pet.todaySteps}:${pet.state}` }],
         structuredContent: {

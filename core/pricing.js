@@ -308,6 +308,9 @@ const DEFAULT_PET = {
   roamEnabled: true,
   squad: [], // Up to 4 additional companions on Antigravity window (total max 5 including primary `skin`)
   ramLimitMb: 85, // Soft RAM ceiling enforced by ChibiZeroBloat Memory Governor (60..180 MB)
+  projectScope: 'all', // 'all' (auto per-window) | specific projectId (strictly isolate Chibi to that workspace/window)
+  projectScopeName: '',
+  projectScopePath: '',
   affinity: 0,
   patCount: 0
 };
@@ -486,6 +489,20 @@ function sanitizePet(raw, prev) {
   }
   if (raw.ramLimitMb != null) {
     base.ramLimitMb = Math.max(60, Math.min(180, Math.round(Number(raw.ramLimitMb) || 85)));
+  }
+  if (typeof raw.projectScope === 'string') {
+    const ps = raw.projectScope.trim().slice(0, 128);
+    base.projectScope = ps || 'all';
+    if (base.projectScope === 'all') {
+      base.projectScopeName = '';
+      base.projectScopePath = '';
+    }
+  }
+  if (typeof raw.projectScopeName === 'string' && base.projectScope !== 'all') {
+    base.projectScopeName = sanitizeCleanText(raw.projectScopeName, 64);
+  }
+  if (typeof raw.projectScopePath === 'string' && base.projectScope !== 'all') {
+    base.projectScopePath = raw.projectScopePath.trim().slice(0, 260);
   }
   if (raw.affinity != null) base.affinity = Math.max(0, Math.min(99999, Math.round(Number(raw.affinity) || 0)));
   if (raw.patCount != null) base.patCount = Math.max(0, Math.min(999999, Math.round(Number(raw.patCount) || 0)));

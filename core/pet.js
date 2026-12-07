@@ -20,7 +20,13 @@ const {
   resolveModel,
   CUSTOM_BOT_ID_RE
 } = require('./pricing');
-const { listTranscriptFiles } = require('./scanner');
+const {
+  listTranscriptFiles,
+  loadWorkspaceMap,
+  loadRegisteredProjects,
+  getUsageSummary,
+  getConversationCost
+} = require('./scanner');
 const { getQuotaStatus, getLiveUsageCachePath, readCachedAntigravityUsage } = require('./quota');
 const { analyzeAndOptimizePrompt } = require('./optimizer');
 
@@ -130,6 +136,219 @@ function buildFastTranscriptMeta(rawPath) {
   }
 }
 
+function normalizeScopeKey(val) {
+  return String(val || '').trim().toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+function findProjectBucket(projectsMap, wantId, wantName = '', wantPath = '') {
+  if (!projectsMap || typeof projectsMap !== 'object') return null;
+  if (wantId && projectsMap[wantId] && typeof projectsMap[wantId] === 'object') {
+    return projectsMap[wantId];
+  }
+  const lowId = normalizeScopeKey(wantId);
+  const lowName = normalizeScopeKey(wantName);
+  const lowPath = normalizeScopeKey(wantPath);
+  for (const [k, v] of Object.entries(projectsMap)) {
+    if (!v || typeof v !== 'object') continue;
+    const ck = normalizeScopeKey(k);
+    const cid = normalizeScopeKey(v.id || v.projectId);
+    const cname = normalizeScopeKey(v.name || v.projectName);
+    const cpath = normalizeScopeKey(v.folderPath);
+    if (lowId && (ck === lowId || cid === lowId || cname === lowId || cpath === lowId)) return v;
+    if (lowName && cname && cname === lowName) return v;
+    if (lowPath && cpath && cpath === lowPath) return v;
+  }
+  return null;
+}
+
+function resolveProjectInfoByScope(scopeVal, { geminiHome = null, fallbackName = '', fallbackPath = '' } = {}) {
+  const clean = String(scopeVal || '').trim();
+  if (!clean || clean === 'all') return null;
+  const low = normalizeScopeKey(clean);
+  try {
+    const reg = loadRegisteredProjects(geminiHome) || [];
+    const hit = reg.find((p) => {
+      return (
+        normalizeScopeKey(p.id) === low ||
+        normalizeScopeKey(p.name) === low ||
+        normalizeScopeKey(p.folderPath) === low
+      );
+    });
+    if (hit) return { id: hit.id, name: hit.name, folderPath: hit.folderPath || '' };
+  } catch {}
+  try {
+    const wsMap = loadWorkspaceMap(geminiHome) || {};
+    for (const entry of Object.values(wsMap)) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (
+        normalizeScopeKey(entry.id) === low ||
+        normalizeScopeKey(entry.name) === low ||
+        normalizeScopeKey(entry.folderPath) === low
+      ) {
+        return { id: entry.id, name: entry.name || entry.id, folderPath: entry.folderPath || '' };
+      }
+    }
+  } catch {}
+  return { id: clean, name: fallbackName || clean, folderPath: fallbackPath || '' };
+}
+
+function findNewestProjectTranscript(projectInfo, { geminiHome = null } = {}) {
+  if (!projectInfo || !projectInfo.id) return null;
+  const wantId = normalizeScopeKey(projectInfo.id);
+  const wantName = normalizeScopeKey(projectInfo.name);
+  const wantPath = normalizeScopeKey(projectInfo.folderPath);
+  try {
+    const wsMap = loadWorkspaceMap(geminiHome) || {};
+    const files = listTranscriptFiles({ surface: 'all', geminiHome });
+    for (const f of files) {
+      const m = wsMap[f.conversationId];
+      if (!m) continue;
+      if (
+        normalizeScopeKey(m.id) === wantId ||
+        (wantName && normalizeScopeKey(m.name) === wantName) ||
+        (wantPath && normalizeScopeKey(m.folderPath) === wantPath)
+      ) {
+        return f;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Immediately hydrate `live.json.projects[projectId]` & `phase.json.projects[projectId]` when the user
+ * picks a project in the Token Cost dropdown so the Windows Overlay switches in <25ms with zero cross-project bleed.
+ */
+function syncPetProjectScope(projectScope, { projectName = '', projectPath = '', geminiHome = null } = {}) {
+  const clean = String(projectScope || '').trim();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const pp = geminiHome
+    ? (process.env.TOKEN_COST_PHASE_PATH || path.join(getPluginDataDir(geminiHome), 'phase.json'))
+    : getPhaseStatePath();
+  const lp = geminiHome
+    ? path.join(getPluginDataDir(geminiHome), 'live.json')
+    : getLiveStatePath();
+
+  if (!clean || clean === 'all') {
+    try {
+      const curPhase = readJsonSafe(pp, { retries: 2 }).data || {};
+      writeJsonAtomic(pp, {
+        ...(typeof curPhase === 'object' ? curPhase : {}),
+        pricingUpdatedAtMs: nowMs
+      }, { keepBackup: false });
+    } catch {}
+    return { scope: 'all', project: null };
+  }
+
+  const projInfo = resolveProjectInfoByScope(clean, { geminiHome, fallbackName: projectName, fallbackPath: projectPath });
+  if (!projInfo || !projInfo.id) return { scope: 'all', project: null };
+
+  const cfg = loadPricingConfig();
+  const vndRate = Number(cfg.settings?.vndPerUsd) || 26075;
+  const newestFile = findNewestProjectTranscript(projInfo, { geminiHome });
+
+  let projSession = null;
+  let projToday = null;
+  try {
+    projToday = getUsageSummary({ days: 1, surface: 'all', project: projInfo.id, geminiHome, limitSessions: 5 });
+  } catch {}
+  try {
+    const convId = newestFile?.conversationId || projToday?.sessions?.[0]?.conversationId || null;
+    if (convId) {
+      projSession = getConversationCost({
+        conversationId: convId,
+        transcriptPath: newestFile?.transcriptPath || null,
+        geminiHome,
+        includeSteps: false
+      });
+    }
+  } catch {}
+
+  const resolvedTp = newestFile?.transcriptPath || null;
+  const resolvedConvId = projSession?.conversationId || newestFile?.conversationId || null;
+  const resolvedModel = projSession?.models?.[0]?.id || null;
+
+  try {
+    const curLive = readJsonSafe(lp, { retries: 2 }).data || {};
+    const liveProjects = { ...(curLive && typeof curLive === 'object' && curLive.projects && typeof curLive.projects === 'object' ? curLive.projects : {}) };
+    const prevProjLive = liveProjects[projInfo.id] && typeof liveProjects[projInfo.id] === 'object' ? liveProjects[projInfo.id] : {};
+    const t = projToday?.totals || null;
+    liveProjects[projInfo.id] = {
+      ...prevProjLive,
+      id: projInfo.id,
+      name: projInfo.name,
+      folderPath: projInfo.folderPath || prevProjLive.folderPath || '',
+      updatedAt: nowIso,
+      updatedAtMs: Math.max(nowMs, Number(prevProjLive.updatedAtMs) || 0),
+      conversationId: resolvedConvId || prevProjLive.conversationId || null,
+      transcriptPath: resolvedTp || prevProjLive.transcriptPath || null,
+      modelName: resolvedModel || prevProjLive.modelName || null,
+      session: projSession
+        ? {
+            conversationId: projSession.conversationId,
+            surface: projSession.surface,
+            title: projSession.title,
+            stepCount: projSession.stepCount,
+            peakContextTokens: projSession.peakContextTokens || 0,
+            inputTokens: projSession.inputTokens,
+            cacheReadTokens: projSession.cacheReadTokens,
+            outputTokens: projSession.outputTokens,
+            totalTokens: projSession.totalTokens,
+            cacheHitRate: projSession.cacheHitRate,
+            totalCostUsd: projSession.totalCostUsd,
+            totalCostVnd: projSession.totalCostVnd,
+            cacheSavingsUsd: projSession.cacheSavingsUsd,
+            cacheSavingsVnd: Math.round((projSession.cacheSavingsUsd || 0) * vndRate),
+            models: projSession.models.slice(0, 5)
+          }
+        : (prevProjLive.session || null),
+      today: t
+        ? {
+            sessions: t.sessions,
+            steps: t.steps,
+            inputTokens: t.inputTokens,
+            cacheReadTokens: t.cacheReadTokens,
+            outputTokens: t.outputTokens,
+            totalTokens: t.totalTokens,
+            cacheHitRate: t.cacheHitRate,
+            totalCostUsd: t.totalCostUsd,
+            totalCostVnd: t.totalCostVnd,
+            cacheSavingsUsd: t.cacheSavingsUsd,
+            cacheSavingsVnd: Math.round((t.cacheSavingsUsd || 0) * vndRate)
+          }
+        : (prevProjLive.today || null)
+    };
+    writeJsonAtomic(lp, {
+      ...(typeof curLive === 'object' ? curLive : {}),
+      projects: liveProjects
+    }, { keepBackup: false });
+  } catch {}
+
+  try {
+    const curPhase = readJsonSafe(pp, { retries: 2 }).data || {};
+    const phaseProjects = { ...(curPhase && typeof curPhase === 'object' && curPhase.projects && typeof curPhase.projects === 'object' ? curPhase.projects : {}) };
+    const prevProjPhase = phaseProjects[projInfo.id] && typeof phaseProjects[projInfo.id] === 'object' ? phaseProjects[projInfo.id] : {};
+    phaseProjects[projInfo.id] = {
+      ...prevProjPhase,
+      projectId: projInfo.id,
+      projectName: projInfo.name,
+      folderPath: projInfo.folderPath || prevProjPhase.folderPath || '',
+      conversationId: prevProjPhase.conversationId || resolvedConvId || null,
+      transcriptPath: prevProjPhase.transcriptPath || resolvedTp || null,
+      modelName: prevProjPhase.modelName || resolvedModel || null,
+      updatedAtMs: Number(prevProjPhase.updatedAtMs) || (newestFile ? Math.round(newestFile.mtimeMs) : nowMs)
+    };
+    writeJsonAtomic(pp, {
+      ...(typeof curPhase === 'object' ? curPhase : {}),
+      projects: phaseProjects,
+      pricingUpdatedAtMs: nowMs
+    }, { keepBackup: false });
+  } catch {}
+
+  return { scope: projInfo.id, project: projInfo };
+}
+
 /**
  * Deterministic Chibi Companion State Machine + Live Token Cost Telemetry.
  *
@@ -141,10 +360,25 @@ function buildFastTranscriptMeta(rawPath) {
  *  - 'sleep'    : >= 5 minutes (300s) of complete inactivity
  *  - 'idle'     : calm resting state
  */
-function getLivePetState({ geminiHome = null, plan = null, includeQuota = true } = {}) {
+function getLivePetState({ geminiHome = null, plan = null, includeQuota = true, project = null } = {}) {
   const nowMs = Date.now();
   const cfg = loadPricingConfig();
   const vndRate = Number(cfg.settings?.vndPerUsd) || 26075;
+
+  const explicitProj = (typeof project === 'string' && project.trim() && project.trim() !== 'all')
+    ? project.trim()
+    : null;
+  const savedScope = (typeof cfg.settings?.pet?.projectScope === 'string' && cfg.settings.pet.projectScope.trim() && cfg.settings.pet.projectScope.trim() !== 'all')
+    ? cfg.settings.pet.projectScope.trim()
+    : null;
+  const scopedProjectId = explicitProj || (project === 'all' ? null : savedScope);
+  const scopedProjectInfo = scopedProjectId
+    ? resolveProjectInfoByScope(scopedProjectId, {
+        geminiHome,
+        fallbackName: cfg.settings?.pet?.projectScopeName || '',
+        fallbackPath: cfg.settings?.pet?.projectScopePath || ''
+      })
+    : null;
 
   let liveMtime = 0;
   let liveAt = '';
@@ -164,22 +398,22 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
     if (fs.existsSync(agPath)) agUsageMtime = Math.round(fs.statSync(agPath).mtimeMs);
   } catch {}
 
+  let rawPhaseDoc = null;
+  let phaseFileMtime = 0;
   try {
     const pp = geminiHome
       ? (process.env.TOKEN_COST_PHASE_PATH || path.join(getPluginDataDir(geminiHome), 'phase.json'))
       : getPhaseStatePath();
     if (fs.existsSync(pp)) {
+      phaseFileMtime = Math.round(fs.statSync(pp).mtimeMs);
       const parsedPhase = readJsonSafe(pp, { retries: 2 }).data;
       if (parsedPhase && typeof parsedPhase === 'object') {
-        phaseDoc = parsedPhase;
-        phaseSeq = Number(parsedPhase.seq) || 0;
-        const ts = Number(parsedPhase.updatedAtMs) || Date.parse(parsedPhase.updatedAt || '');
-        if (Number.isFinite(ts) && ts > 0) phaseUpdatedMs = ts;
-        else phaseUpdatedMs = Math.round(fs.statSync(pp).mtimeMs);
+        rawPhaseDoc = parsedPhase;
       }
     }
   } catch {}
 
+  let rawLiveDoc = null;
   try {
     const lp = geminiHome
       ? path.join(getPluginDataDir(geminiHome), 'live.json')
@@ -189,19 +423,94 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
       liveMtime = Math.round(st.mtimeMs);
       const parsedLive = readJsonSafe(lp, { retries: 2 }).data;
       if (parsedLive && typeof parsedLive === 'object') {
-        liveDoc = parsedLive;
+        rawLiveDoc = parsedLive;
         liveAt = parsedLive.updatedAt || '';
       }
     }
   } catch {}
 
-  let latestFile = null;
-  if (phaseDoc?.transcriptPath && (nowMs - phaseUpdatedMs) <= 60_000) {
-    latestFile = buildFastTranscriptMeta(phaseDoc.transcriptPath);
+  let scopedLiveBucket = null;
+  if (scopedProjectInfo) {
+    scopedLiveBucket = findProjectBucket(
+      rawLiveDoc?.projects,
+      scopedProjectInfo.id,
+      scopedProjectInfo.name,
+      scopedProjectInfo.folderPath
+    );
+    const scopedPhaseBucket = findProjectBucket(
+      rawPhaseDoc?.projects,
+      scopedProjectInfo.id,
+      scopedProjectInfo.name,
+      scopedProjectInfo.folderPath
+    );
+    if (scopedPhaseBucket) {
+      phaseDoc = scopedPhaseBucket;
+      phaseSeq = Number(scopedPhaseBucket.seq) || Number(rawPhaseDoc?.seq) || 0;
+      const ts = Number(scopedPhaseBucket.updatedAtMs) || Date.parse(scopedPhaseBucket.updatedAt || '');
+      phaseUpdatedMs = Number.isFinite(ts) && ts > 0 ? ts : phaseFileMtime;
+    } else if (
+      rawPhaseDoc &&
+      normalizeScopeKey(rawPhaseDoc.projectId || rawPhaseDoc.projectName) === normalizeScopeKey(scopedProjectInfo.id)
+    ) {
+      phaseDoc = rawPhaseDoc;
+      phaseSeq = Number(rawPhaseDoc.seq) || 0;
+      const ts = Number(rawPhaseDoc.updatedAtMs) || Date.parse(rawPhaseDoc.updatedAt || '');
+      phaseUpdatedMs = Number.isFinite(ts) && ts > 0 ? ts : phaseFileMtime;
+    }
+    if (scopedLiveBucket) {
+      liveDoc = {
+        ...rawLiveDoc,
+        activeProject: {
+          id: scopedLiveBucket.id || scopedProjectInfo.id,
+          name: scopedLiveBucket.name || scopedProjectInfo.name,
+          folderPath: scopedLiveBucket.folderPath || scopedProjectInfo.folderPath || ''
+        },
+        activeConversationId: scopedLiveBucket.conversationId || null,
+        modelName: scopedLiveBucket.modelName || null,
+        activeSession: scopedLiveBucket.session || null,
+        today: scopedLiveBucket.today || null,
+        lastTurn: scopedLiveBucket.lastTurn || null
+      };
+      liveAt = scopedLiveBucket.updatedAt || liveAt;
+    } else if (
+      rawLiveDoc?.activeProject &&
+      normalizeScopeKey(rawLiveDoc.activeProject.id) === normalizeScopeKey(scopedProjectInfo.id)
+    ) {
+      liveDoc = rawLiveDoc;
+    } else {
+      liveDoc = {
+        quota: rawLiveDoc?.quota || null,
+        activeProject: scopedProjectInfo,
+        activeConversationId: null,
+        modelName: null,
+        activeSession: null,
+        today: null,
+        lastTurn: null
+      };
+    }
+  } else {
+    liveDoc = rawLiveDoc;
+    if (rawPhaseDoc) {
+      phaseDoc = rawPhaseDoc;
+      phaseSeq = Number(rawPhaseDoc.seq) || 0;
+      const ts = Number(rawPhaseDoc.updatedAtMs) || Date.parse(rawPhaseDoc.updatedAt || '');
+      phaseUpdatedMs = Number.isFinite(ts) && ts > 0 ? ts : phaseFileMtime;
+    }
   }
-  if (!latestFile) {
-    const files = listTranscriptFiles({ surface: 'all', geminiHome });
-    latestFile = files[0] || null;
+
+  let latestFile = null;
+  if (scopedProjectInfo) {
+    const candidateTp = phaseDoc?.transcriptPath || scopedLiveBucket?.transcriptPath || null;
+    if (candidateTp) latestFile = buildFastTranscriptMeta(candidateTp);
+    if (!latestFile) latestFile = findNewestProjectTranscript(scopedProjectInfo, { geminiHome });
+  } else {
+    if (phaseDoc?.transcriptPath && (nowMs - phaseUpdatedMs) <= 60_000) {
+      latestFile = buildFastTranscriptMeta(phaseDoc.transcriptPath);
+    }
+    if (!latestFile) {
+      const files = listTranscriptFiles({ surface: 'all', geminiHome });
+      latestFile = files[0] || null;
+    }
   }
 
   let transcriptState = 'idle';
@@ -478,8 +787,8 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
   const lastTurnCostUsd = Number(lastTurnObj.costUsd ?? phaseDoc?.lastTurnCostUsd ?? 0);
   const lastTurnCostVnd = Number(lastTurnObj.costVnd ?? phaseDoc?.lastTurnCostVnd ?? lastTurnCostUsd * vndRate);
 
-  const projectId = liveDoc?.activeProject?.id || null;
-  const projectName = liveDoc?.activeProject?.name || null;
+  const projectId = scopedProjectInfo?.id || liveDoc?.activeProject?.id || null;
+  const projectName = scopedProjectInfo?.name || liveDoc?.activeProject?.name || null;
 
   let overlayHealth = null;
   try {
@@ -505,7 +814,9 @@ function getLivePetState({ geminiHome = null, plan = null, includeQuota = true }
         fps: Number(ad.fps) || 15,
         sysRamPct: Number(ad.sysRamPct) || 0,
         ecoMode: Boolean(ad.ecoMode),
-        guarded: Boolean(ad.guarded)
+        guarded: Boolean(ad.guarded),
+        projectScope: ad.projectScope || 'all',
+        activeProjectName: ad.activeProjectName || ''
       };
     }
   } catch {}
@@ -594,7 +905,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 262;
+const OVERLAY_REV = 263;
 
 function isPidAlive(pid) {
   const n = Number(pid);
@@ -1206,6 +1517,7 @@ module.exports = {
   DEFAULT_PET_ID,
   CANONICAL_POSES,
   normalizeCompactTranscriptPath,
+  syncPetProjectScope,
   getLivePetState,
   getOverlayDir,
   getCustomChibisDir,

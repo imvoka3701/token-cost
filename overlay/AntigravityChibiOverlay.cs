@@ -183,7 +183,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 262;
+        private const int OVERLAY_REV = 263;
         private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
         private const int MAX_LIVE_FRAMES_NORMAL = 14;
         private const int MAX_LIVE_FRAMES_ECO = 8;
@@ -295,6 +295,14 @@ namespace AntigravityChibiOverlay
         private DateTime _startedAtUtc = DateTime.UtcNow;
         private DateTime _lastMemGovCheckUtc = DateTime.MinValue;
         private DateTime _lastAliveWriteUtc = DateTime.MinValue;
+        private string _projectScopeId = "";
+        private string _projectScopeName = "";
+        private string _projectScopePath = "";
+        private string _attachedWindowTitle = "";
+        private string _resolvedProjectId = "";
+        private string _resolvedProjectName = "";
+        private readonly Dictionary<string, string> _knownProjectsById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _knownProjectPathsById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, BitmapImage> _accBitmaps = new Dictionary<string, BitmapImage>();
         private readonly Dictionary<string, AccessorySpec> _accessories = new Dictionary<string, AccessorySpec>();
         private readonly List<AccessorySpec> _accessoryOrder = new List<AccessorySpec>();
@@ -643,7 +651,9 @@ namespace AntigravityChibiOverlay
                     { "fps", curFps },
                     { "sysRamPct", _lastSysRamPct },
                     { "ecoMode", _ecoMode },
-                    { "guarded", _ramGuardedMode }
+                    { "guarded", _ramGuardedMode },
+                    { "projectScope", string.IsNullOrEmpty(_projectScopeId) ? "all" : _projectScopeId },
+                    { "activeProjectName", !string.IsNullOrEmpty(_resolvedProjectName) ? _resolvedProjectName : (_live != null ? (_live.ProjectName ?? "") : "") }
                 };
                 WriteTextAtomicUtf8NoBom(_alivePath, _json.Serialize(data));
                 _lastAliveWriteUtc = DateTime.UtcNow;
@@ -1089,6 +1099,142 @@ namespace AntigravityChibiOverlay
             catch { }
         }
 
+        private string SafeGetWindowTitle(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return "";
+            try
+            {
+                var sb = new StringBuilder(512);
+                int n = GetWindowText(hwnd, sb, sb.Capacity);
+                return n > 0 ? sb.ToString().Trim() : "";
+            }
+            catch { return ""; }
+        }
+
+        private static string NormalizeScopeToken(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            return s.Trim().ToLowerInvariant().Replace('\\', '/').TrimEnd('/');
+        }
+
+        private static bool ContainsProjectToken(string titleLower, string candidate)
+        {
+            if (string.IsNullOrWhiteSpace(titleLower) || string.IsNullOrWhiteSpace(candidate)) return false;
+            string needle = candidate.Trim().ToLowerInvariant();
+            if (needle.Length < 2) return false;
+            int idx = titleLower.IndexOf(needle, StringComparison.Ordinal);
+            while (idx >= 0)
+            {
+                bool leftOk = idx == 0 || !char.IsLetterOrDigit(titleLower[idx - 1]);
+                int end = idx + needle.Length;
+                bool rightOk = end >= titleLower.Length || !char.IsLetterOrDigit(titleLower[end]);
+                if (leftOk && rightOk) return true;
+                idx = titleLower.IndexOf(needle, idx + 1, StringComparison.Ordinal);
+            }
+            return false;
+        }
+
+        private void RegisterKnownProjects(Dictionary<string, object> rootDoc)
+        {
+            if (rootDoc == null || !rootDoc.ContainsKey("projects")) return;
+            var projects = rootDoc["projects"] as Dictionary<string, object>;
+            if (projects == null) return;
+            foreach (var kv in projects)
+            {
+                var entry = kv.Value as Dictionary<string, object>;
+                if (entry == null) continue;
+                string pid = GetStr(entry, "id");
+                if (string.IsNullOrEmpty(pid)) pid = GetStr(entry, "projectId");
+                if (string.IsNullOrEmpty(pid)) pid = kv.Key;
+                string pname = GetStr(entry, "name");
+                if (string.IsNullOrEmpty(pname)) pname = GetStr(entry, "projectName");
+                string ppath = GetStr(entry, "folderPath");
+                if (!string.IsNullOrEmpty(pid) && !string.IsNullOrEmpty(pname))
+                {
+                    _knownProjectsById[pid] = pname;
+                    if (!string.IsNullOrEmpty(ppath)) _knownProjectPathsById[pid] = ppath;
+                }
+            }
+        }
+
+        private string MatchKnownProjectFromTitle(string title)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return "";
+            string lowTitle = title.ToLowerInvariant();
+            string bestId = "";
+            int bestLen = 0;
+            foreach (var kv in _knownProjectsById)
+            {
+                string pname = kv.Value;
+                if (string.IsNullOrWhiteSpace(pname)) continue;
+                if (pname.Length > bestLen && ContainsProjectToken(lowTitle, pname))
+                {
+                    bestLen = pname.Length;
+                    bestId = kv.Key;
+                }
+            }
+            if (!string.IsNullOrEmpty(_projectScopeId) && !string.IsNullOrEmpty(_projectScopeName))
+            {
+                if (_projectScopeName.Length >= bestLen && ContainsProjectToken(lowTitle, _projectScopeName))
+                {
+                    return _projectScopeId;
+                }
+            }
+            return bestId;
+        }
+
+        private bool ShouldHideForOtherProjectWindow(string fgTitle)
+        {
+            if (string.IsNullOrEmpty(_projectScopeId)) return false;
+            if (string.IsNullOrWhiteSpace(fgTitle)) return false;
+            string lowTitle = fgTitle.ToLowerInvariant();
+            if (!string.IsNullOrEmpty(_projectScopeName) && ContainsProjectToken(lowTitle, _projectScopeName)) return false;
+            if (!string.IsNullOrEmpty(_projectScopePath))
+            {
+                string leaf = System.IO.Path.GetFileName(_projectScopePath.TrimEnd('\\', '/'));
+                if (!string.IsNullOrEmpty(leaf) && ContainsProjectToken(lowTitle, leaf)) return false;
+            }
+            string matchedOther = MatchKnownProjectFromTitle(fgTitle);
+            if (!string.IsNullOrEmpty(matchedOther) && !string.Equals(matchedOther, _projectScopeId, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private string ResolveEffectiveProjectId(string fgTitle)
+        {
+            if (!string.IsNullOrEmpty(_projectScopeId)) return _projectScopeId;
+            return MatchKnownProjectFromTitle(fgTitle);
+        }
+
+        private Dictionary<string, object> FindProjectDict(Dictionary<string, object> rootDoc, string wantId, string wantName, string wantPath)
+        {
+            if (rootDoc == null || !rootDoc.ContainsKey("projects")) return null;
+            var projects = rootDoc["projects"] as Dictionary<string, object>;
+            if (projects == null) return null;
+            if (!string.IsNullOrEmpty(wantId) && projects.ContainsKey(wantId) && projects[wantId] is Dictionary<string, object>)
+                return (Dictionary<string, object>)projects[wantId];
+            string lowId = NormalizeScopeToken(wantId);
+            string lowName = NormalizeScopeToken(wantName);
+            string lowPath = NormalizeScopeToken(wantPath);
+            foreach (var kv in projects)
+            {
+                var entry = kv.Value as Dictionary<string, object>;
+                if (entry == null) continue;
+                string ck = NormalizeScopeToken(kv.Key);
+                string cid = NormalizeScopeToken(GetStr(entry, "id"));
+                if (string.IsNullOrEmpty(cid)) cid = NormalizeScopeToken(GetStr(entry, "projectId"));
+                string cname = NormalizeScopeToken(GetStr(entry, "name"));
+                if (string.IsNullOrEmpty(cname)) cname = NormalizeScopeToken(GetStr(entry, "projectName"));
+                string cpath = NormalizeScopeToken(GetStr(entry, "folderPath"));
+                if (!string.IsNullOrEmpty(lowId) && (ck == lowId || cid == lowId || cname == lowId || cpath == lowId)) return entry;
+                if (!string.IsNullOrEmpty(lowName) && !string.IsNullOrEmpty(cname) && cname == lowName) return entry;
+                if (!string.IsNullOrEmpty(lowPath) && !string.IsNullOrEmpty(cpath) && cpath == lowPath) return entry;
+            }
+            return null;
+        }
+
         private void TrackAntigravityWindow(DateTime now, bool forceImmediate = false)
         {
             // Fast path: when attached & visible, track DWM bounds at 60 FPS (every 16ms tick) so dragging/resizing Antigravity has zero lag!
@@ -1121,6 +1267,28 @@ namespace AntigravityChibiOverlay
             else if ((fg == _myHwnd || IsAnySquadHwnd(fg) || _menuOpen || _dragging || AnySquadInteracting()) && IsAntigravityHostWindow(_attachedHwnd))
             {
                 target = _attachedHwnd;
+            }
+
+            if (target != IntPtr.Zero)
+            {
+                string fgTitle = SafeGetWindowTitle(target);
+                if (ShouldHideForOtherProjectWindow(fgTitle))
+                {
+                    target = IntPtr.Zero;
+                }
+                else if (fgTitle != _attachedWindowTitle)
+                {
+                    _attachedWindowTitle = fgTitle;
+                    if (string.IsNullOrEmpty(_projectScopeId))
+                    {
+                        string titleProj = MatchKnownProjectFromTitle(fgTitle);
+                        if (!string.Equals(titleProj, _resolvedProjectId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _lastRenderedBubbleKey = "";
+                            RefreshLiveStateAsync();
+                        }
+                    }
+                }
             }
 
             if (target == IntPtr.Zero)
@@ -2080,6 +2248,21 @@ namespace AntigravityChibiOverlay
                     int rl = (int)Math.Round(Clamp(Convert.ToDouble(pet["ramLimitMb"], CultureInfo.InvariantCulture), 60.0, 180.0));
                     if (rl != _ramBudgetMb) { _ramBudgetMb = rl; changed = true; }
                 }
+                string rawScope = GetStr(pet, "projectScope").Trim();
+                string nextScopeId = (string.IsNullOrEmpty(rawScope) || string.Equals(rawScope, "all", StringComparison.OrdinalIgnoreCase)) ? "" : rawScope;
+                string nextScopeName = string.IsNullOrEmpty(nextScopeId) ? "" : GetStr(pet, "projectScopeName").Trim();
+                string nextScopePath = string.IsNullOrEmpty(nextScopeId) ? "" : GetStr(pet, "projectScopePath").Trim();
+                if (!string.Equals(nextScopeId, _projectScopeId, StringComparison.OrdinalIgnoreCase) ||
+                    nextScopeName != _projectScopeName ||
+                    nextScopePath != _projectScopePath)
+                {
+                    _projectScopeId = nextScopeId;
+                    _projectScopeName = nextScopeName;
+                    _projectScopePath = nextScopePath;
+                    _activeTranscriptPath = null;
+                    _lastRenderedBubbleKey = "";
+                    changed = true;
+                }
                 if (pet.ContainsKey("squad") && pet["squad"] is ArrayList)
                 {
                     var arr = (ArrayList)pet["squad"];
@@ -2141,6 +2324,7 @@ namespace AntigravityChibiOverlay
                 if (_bubbleHost != null) _bubbleHost.ContextMenu = rebuiltMenu;
             }
             SpawnParticles(false);
+            RefreshLiveStateAsync();
             ApplySpriteAndText();
         }
 
@@ -2171,12 +2355,38 @@ namespace AntigravityChibiOverlay
                 var doc = _json.Deserialize<Dictionary<string, object>>(raw);
                 if (doc == null) return;
                 _lastPhaseWriteUtc = wt;
+                RegisterKnownProjects(doc);
 
-                string tp = NormalizeCompactTranscriptPath(GetStr(doc, "transcriptPath"));
-                if (!string.IsNullOrEmpty(tp) && File.Exists(tp))
+                string effProj = ResolveEffectiveProjectId(_attachedWindowTitle);
+                Dictionary<string, object> phaseNode = doc;
+                bool phaseBelongsToScope = true;
+                if (!string.IsNullOrEmpty(effProj))
                 {
-                    _activeTranscriptPath = tp;
-                    EnsureTranscriptWatcher(tp);
+                    var scopedNode = FindProjectDict(doc, effProj, _projectScopeName, _projectScopePath);
+                    if (scopedNode != null)
+                    {
+                        phaseNode = scopedNode;
+                    }
+                    else
+                    {
+                        string topPid = NormalizeScopeToken(GetStr(doc, "projectId"));
+                        string topPname = NormalizeScopeToken(GetStr(doc, "projectName"));
+                        string wantIdNorm = NormalizeScopeToken(effProj);
+                        string wantNameNorm = NormalizeScopeToken(_projectScopeName);
+                        bool topMatches = (!string.IsNullOrEmpty(topPid) && topPid == wantIdNorm) ||
+                            (!string.IsNullOrEmpty(wantNameNorm) && !string.IsNullOrEmpty(topPname) && topPname == wantNameNorm);
+                        if (!topMatches) phaseBelongsToScope = false;
+                    }
+                }
+
+                if (phaseBelongsToScope)
+                {
+                    string tp = NormalizeCompactTranscriptPath(GetStr(phaseNode, "transcriptPath"));
+                    if (!string.IsNullOrEmpty(tp) && File.Exists(tp))
+                    {
+                        _activeTranscriptPath = tp;
+                        EnsureTranscriptWatcher(tp);
+                    }
                 }
 
                 long nowUnixMs = (long)(now - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
@@ -2293,37 +2503,44 @@ namespace AntigravityChibiOverlay
                     }
                 }
 
-                // 2. Deterministic hook FSM (`thinking`, `working`, `done_happy`, `alert`, `idle`)
-                long seq = (long)GetDouble(doc, "seq");
+                // 2. Deterministic hook FSM (`thinking`, `working`, `done_happy`, `alert`, `idle`) — strictly scoped per project!
+                if (!phaseBelongsToScope) return;
+                long seq = (long)GetDouble(phaseNode, "seq");
                 if (seq > 0) _lastPhaseSeq = seq;
-                string ph = GetStr(doc, "phase").Trim().ToLowerInvariant();
-                long phMs = (long)GetDouble(doc, "updatedAtMs");
-                long happyUntilMs = (long)GetDouble(doc, "happyUntilMs");
-                long alertUntilMs = (long)GetDouble(doc, "alertUntilMs");
+                string ph = GetStr(phaseNode, "phase").Trim().ToLowerInvariant();
+                long phMs = (long)GetDouble(phaseNode, "updatedAtMs");
+                long happyUntilMs = (long)GetDouble(phaseNode, "happyUntilMs");
+                long alertUntilMs = (long)GetDouble(phaseNode, "alertUntilMs");
                 double ageSec = phMs > 0 ? Math.Max(0, (nowUnixMs - phMs) / 1000.0) : Math.Max(0, (now - wt).TotalSeconds);
 
                 if (!string.IsNullOrEmpty(ph) && _live != null)
                 {
                     string prevState = _live.State ?? "idle";
-                    string tool = GetStr(doc, "activeTool");
-                    string model = GetStr(doc, "modelName");
-                    string err = GetStr(doc, "error");
-                    int tCount = (int)Math.Round(GetDouble(doc, "turnToolCount"));
-                    int ltSteps = (int)Math.Round(GetDouble(doc, "lastTurnSteps"));
-                    double ltVnd = GetDouble(doc, "lastTurnCostVnd");
+                    string tool = GetStr(phaseNode, "activeTool");
+                    string model = GetStr(phaseNode, "modelName");
+                    string err = GetStr(phaseNode, "error");
+                    int tCount = (int)Math.Round(GetDouble(phaseNode, "turnToolCount"));
+                    int ltSteps = (int)Math.Round(GetDouble(phaseNode, "lastTurnSteps"));
+                    double ltVnd = GetDouble(phaseNode, "lastTurnCostVnd");
 
                     _live.TurnToolCount = Math.Max(0, tCount);
                     if (!string.IsNullOrEmpty(tool)) _live.LastTool = tool;
                     else if (ph == "thinking" && tCount == 0) _live.LastTool = "";
                     if (ltSteps > 0) _live.LastTurnSteps = ltSteps;
-                    if (ltVnd >= 0 && doc.ContainsKey("lastTurnCostVnd")) _live.LastTurnCostVnd = ltVnd;
+                    if (ltVnd >= 0 && phaseNode.ContainsKey("lastTurnCostVnd")) _live.LastTurnCostVnd = ltVnd;
                     if (!string.IsNullOrEmpty(model))
                     {
                         _live.Model = model;
                         _live.ModelLabel = HumanModelLabel(model);
                     }
+                    string pNameNode = GetStr(phaseNode, "projectName");
+                    if (!string.IsNullOrEmpty(pNameNode))
+                    {
+                        _live.ProjectName = pNameNode;
+                        _resolvedProjectName = pNameNode;
+                    }
 
-                    bool isTurnActive = doc.ContainsKey("turnActive") ? Convert.ToBoolean(doc["turnActive"]) : (ph == "thinking" || ph == "working");
+                    bool isTurnActive = phaseNode.ContainsKey("turnActive") ? Convert.ToBoolean(phaseNode["turnActive"]) : (ph == "thinking" || ph == "working");
 
                     if (isTurnActive && ageSec <= 180.0)
                     {
@@ -4002,33 +4219,95 @@ namespace AntigravityChibiOverlay
         {
             var snap = new PetLiveSnapshot();
 
-            // 1. Read rich Token Cost telemetry from live.json
+            // 1. Load live.json & phase.json first so known projects + per-project isolation resolve cleanly
+            Dictionary<string, object> liveDoc = null;
             try
             {
                 string liveFp = ResolveReadPath(_livePath, _legacyLivePath);
                 string rawLive = ReadFileShared(liveFp, 2);
                 if (!string.IsNullOrWhiteSpace(rawLive))
                 {
-                    var doc = _json.Deserialize<Dictionary<string, object>>(rawLive);
-                    if (doc != null)
-                    {
-                        string mName = GetStr(doc, "modelName");
-                        if (!string.IsNullOrEmpty(mName)) snap.Model = mName;
+                    liveDoc = _json.Deserialize<Dictionary<string, object>>(rawLive);
+                    if (liveDoc != null) RegisterKnownProjects(liveDoc);
+                }
+            }
+            catch { }
 
-                        if (doc.ContainsKey("activeProject") && doc["activeProject"] is Dictionary<string, object>)
+            Dictionary<string, object> rawPhaseDoc = null;
+            DateTime rawPhaseFileUtc = DateTime.MinValue;
+            try
+            {
+                string phaseFp = ResolveReadPath(_phasePath, _legacyPhasePath);
+                if (File.Exists(phaseFp))
+                {
+                    rawPhaseFileUtc = File.GetLastWriteTimeUtc(phaseFp);
+                    string rawPhase = ReadFileShared(phaseFp, 2);
+                    if (!string.IsNullOrWhiteSpace(rawPhase))
+                    {
+                        rawPhaseDoc = _json.Deserialize<Dictionary<string, object>>(rawPhase);
+                        if (rawPhaseDoc != null) RegisterKnownProjects(rawPhaseDoc);
+                    }
+                }
+            }
+            catch { }
+
+            string effProj = ResolveEffectiveProjectId(_attachedWindowTitle);
+            if (!string.Equals(effProj, _resolvedProjectId, StringComparison.OrdinalIgnoreCase))
+            {
+                _resolvedProjectId = effProj;
+                _activeTranscriptPath = null;
+            }
+            bool isScoped = !string.IsNullOrEmpty(effProj);
+            string scopedTranscriptPath = null;
+
+            // 1b. Read Token Cost telemetry from live.json (strictly per-project when scoped!)
+            try
+            {
+                if (liveDoc != null)
+                {
+                    // Quota is account-wide; model pool (Gemini vs Claude) is refined in step 5 using this project's Model
+                    if (liveDoc.ContainsKey("quota") && liveDoc["quota"] is Dictionary<string, object>)
+                    {
+                        var qd = (Dictionary<string, object>)liveDoc["quota"];
+                        string qs = GetStr(qd, "quotaSource");
+                        if (!string.IsNullOrEmpty(qs)) snap.QuotaSource = qs;
+                        if (qd.ContainsKey("pct5h") && qd["pct5h"] != null) snap.Quota5hPct = GetDouble(qd, "pct5h");
+                        if (qd.ContainsKey("pct7d") && qd["pct7d"] != null) snap.Quota7dPct = GetDouble(qd, "pct7d");
+                        if (qd.ContainsKey("nextReleaseInMinutes") && qd["nextReleaseInMinutes"] != null)
+                            snap.Reset5hMinutes = (int)Math.Round(GetDouble(qd, "nextReleaseInMinutes"));
+                    }
+
+                    Dictionary<string, object> projLive = isScoped
+                        ? FindProjectDict(liveDoc, effProj, _projectScopeName, _projectScopePath)
+                        : null;
+
+                    bool topMatchesScope = false;
+                    if (isScoped && projLive == null && liveDoc.ContainsKey("activeProject") && liveDoc["activeProject"] is Dictionary<string, object>)
+                    {
+                        var apCheck = (Dictionary<string, object>)liveDoc["activeProject"];
+                        string apId = NormalizeScopeToken(GetStr(apCheck, "id"));
+                        string apName = NormalizeScopeToken(GetStr(apCheck, "name"));
+                        topMatchesScope = (!string.IsNullOrEmpty(apId) && apId == NormalizeScopeToken(effProj)) ||
+                            (!string.IsNullOrEmpty(_projectScopeName) && apName == NormalizeScopeToken(_projectScopeName));
+                    }
+
+                    if (projLive != null)
+                    {
+                        string mName = GetStr(projLive, "modelName");
+                        if (!string.IsNullOrEmpty(mName)) snap.Model = mName;
+                        snap.ProjectName = GetStr(projLive, "name");
+                        string ptp = NormalizeCompactTranscriptPath(GetStr(projLive, "transcriptPath"));
+                        if (!string.IsNullOrEmpty(ptp) && File.Exists(ptp)) scopedTranscriptPath = ptp;
+
+                        if (projLive.ContainsKey("lastTurn") && projLive["lastTurn"] is Dictionary<string, object>)
                         {
-                            var ap = (Dictionary<string, object>)doc["activeProject"];
-                            snap.ProjectName = GetStr(ap, "name");
-                        }
-                        if (doc.ContainsKey("lastTurn") && doc["lastTurn"] is Dictionary<string, object>)
-                        {
-                            var lt = (Dictionary<string, object>)doc["lastTurn"];
+                            var lt = (Dictionary<string, object>)projLive["lastTurn"];
                             snap.LastTurnSteps = (int)Math.Round(GetDouble(lt, "steps"));
                             snap.LastTurnCostVnd = GetDouble(lt, "costVnd");
                         }
-                        if (doc.ContainsKey("today") && doc["today"] is Dictionary<string, object>)
+                        if (projLive.ContainsKey("today") && projLive["today"] is Dictionary<string, object>)
                         {
-                            var td = (Dictionary<string, object>)doc["today"];
+                            var td = (Dictionary<string, object>)projLive["today"];
                             snap.TodayCostVnd = GetDouble(td, "totalCostVnd");
                             snap.TodaySteps = (int)Math.Round(GetDouble(td, "steps"));
                             snap.TodayCacheHitPct = GetDouble(td, "cacheHitRate");
@@ -4039,9 +4318,9 @@ namespace AntigravityChibiOverlay
                                 if (savUsd > 0) snap.TodayCacheSavedVnd = savUsd * 26075.0;
                             }
                         }
-                        if (doc.ContainsKey("activeSession") && doc["activeSession"] is Dictionary<string, object>)
+                        if (projLive.ContainsKey("session") && projLive["session"] is Dictionary<string, object>)
                         {
-                            var sd = (Dictionary<string, object>)doc["activeSession"];
+                            var sd = (Dictionary<string, object>)projLive["session"];
                             snap.SessionCostVnd = GetDouble(sd, "totalCostVnd");
                             snap.SessionSteps = (int)Math.Round(GetDouble(sd, "stepCount"));
                             snap.SessionCacheHitPct = GetDouble(sd, "cacheHitRate");
@@ -4054,60 +4333,138 @@ namespace AntigravityChibiOverlay
                             double pkCtx = GetDouble(sd, "peakContextTokens");
                             if (pkCtx > 0) snap.CurrentContextTokens = pkCtx;
                         }
-                        if (doc.ContainsKey("quota") && doc["quota"] is Dictionary<string, object>)
+                    }
+                    else if (!isScoped || topMatchesScope)
+                    {
+                        string mName = GetStr(liveDoc, "modelName");
+                        if (!string.IsNullOrEmpty(mName)) snap.Model = mName;
+
+                        if (liveDoc.ContainsKey("activeProject") && liveDoc["activeProject"] is Dictionary<string, object>)
                         {
-                            var qd = (Dictionary<string, object>)doc["quota"];
-                            string qs = GetStr(qd, "quotaSource");
-                            if (!string.IsNullOrEmpty(qs)) snap.QuotaSource = qs;
-                            if (qd.ContainsKey("pct5h") && qd["pct5h"] != null) snap.Quota5hPct = GetDouble(qd, "pct5h");
-                            if (qd.ContainsKey("pct7d") && qd["pct7d"] != null) snap.Quota7dPct = GetDouble(qd, "pct7d");
-                            if (qd.ContainsKey("nextReleaseInMinutes") && qd["nextReleaseInMinutes"] != null)
-                                snap.Reset5hMinutes = (int)Math.Round(GetDouble(qd, "nextReleaseInMinutes"));
+                            var ap = (Dictionary<string, object>)liveDoc["activeProject"];
+                            snap.ProjectName = GetStr(ap, "name");
                         }
+                        if (liveDoc.ContainsKey("lastTurn") && liveDoc["lastTurn"] is Dictionary<string, object>)
+                        {
+                            var lt = (Dictionary<string, object>)liveDoc["lastTurn"];
+                            snap.LastTurnSteps = (int)Math.Round(GetDouble(lt, "steps"));
+                            snap.LastTurnCostVnd = GetDouble(lt, "costVnd");
+                        }
+                        if (liveDoc.ContainsKey("today") && liveDoc["today"] is Dictionary<string, object>)
+                        {
+                            var td = (Dictionary<string, object>)liveDoc["today"];
+                            snap.TodayCostVnd = GetDouble(td, "totalCostVnd");
+                            snap.TodaySteps = (int)Math.Round(GetDouble(td, "steps"));
+                            snap.TodayCacheHitPct = GetDouble(td, "cacheHitRate");
+                            snap.TodayCacheSavedVnd = GetDouble(td, "cacheSavingsVnd");
+                            if (snap.TodayCacheSavedVnd <= 0)
+                            {
+                                double savUsd = GetDouble(td, "cacheSavingsUsd");
+                                if (savUsd > 0) snap.TodayCacheSavedVnd = savUsd * 26075.0;
+                            }
+                        }
+                        if (liveDoc.ContainsKey("activeSession") && liveDoc["activeSession"] is Dictionary<string, object>)
+                        {
+                            var sd = (Dictionary<string, object>)liveDoc["activeSession"];
+                            snap.SessionCostVnd = GetDouble(sd, "totalCostVnd");
+                            snap.SessionSteps = (int)Math.Round(GetDouble(sd, "stepCount"));
+                            snap.SessionCacheHitPct = GetDouble(sd, "cacheHitRate");
+                            snap.SessionCacheSavedVnd = GetDouble(sd, "cacheSavingsVnd");
+                            if (snap.SessionCacheSavedVnd <= 0)
+                            {
+                                double savUsd = GetDouble(sd, "cacheSavingsUsd");
+                                if (savUsd > 0) snap.SessionCacheSavedVnd = savUsd * 26075.0;
+                            }
+                            double pkCtx = GetDouble(sd, "peakContextTokens");
+                            if (pkCtx > 0) snap.CurrentContextTokens = pkCtx;
+                        }
+                    }
+                    else
+                    {
+                        string knownNm;
+                        if (_knownProjectsById.TryGetValue(effProj, out knownNm) && !string.IsNullOrEmpty(knownNm))
+                            snap.ProjectName = knownNm;
+                        else if (!string.IsNullOrEmpty(_projectScopeName))
+                            snap.ProjectName = _projectScopeName;
                     }
                 }
             }
             catch { }
 
-            // 2. Read phase.json (deterministic hook state + normalized compact transcriptPath)
+            // 2. Resolve phase.json strictly for this project when scoped
             Dictionary<string, object> phaseDoc = null;
             DateTime phaseUtc = DateTime.MinValue;
             long phaseUnixMs = 0;
             try
             {
-                string phaseFp = ResolveReadPath(_phasePath, _legacyPhasePath);
-                if (File.Exists(phaseFp))
+                if (rawPhaseDoc != null)
                 {
-                    string rawPhase = ReadFileShared(phaseFp, 2);
-                    if (!string.IsNullOrWhiteSpace(rawPhase))
+                    if (isScoped)
                     {
-                        phaseDoc = _json.Deserialize<Dictionary<string, object>>(rawPhase);
-                        if (phaseDoc != null)
+                        phaseDoc = FindProjectDict(rawPhaseDoc, effProj, _projectScopeName, _projectScopePath);
+                        if (phaseDoc == null)
                         {
-                            string tp = NormalizeCompactTranscriptPath(GetStr(phaseDoc, "transcriptPath"));
-                            if (!string.IsNullOrEmpty(tp) && File.Exists(tp)) _activeTranscriptPath = tp;
-                            phaseUnixMs = (long)GetDouble(phaseDoc, "updatedAtMs");
-                            phaseUtc = phaseUnixMs > 0
-                                ? new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(phaseUnixMs)
-                                : File.GetLastWriteTimeUtc(phaseFp);
+                            string topPid = NormalizeScopeToken(GetStr(rawPhaseDoc, "projectId"));
+                            string topPname = NormalizeScopeToken(GetStr(rawPhaseDoc, "projectName"));
+                            if ((!string.IsNullOrEmpty(topPid) && topPid == NormalizeScopeToken(effProj)) ||
+                                (!string.IsNullOrEmpty(_projectScopeName) && topPname == NormalizeScopeToken(_projectScopeName)))
+                            {
+                                phaseDoc = rawPhaseDoc;
+                            }
                         }
+                    }
+                    else
+                    {
+                        phaseDoc = rawPhaseDoc;
+                    }
+
+                    if (phaseDoc != null)
+                    {
+                        string tp = NormalizeCompactTranscriptPath(GetStr(phaseDoc, "transcriptPath"));
+                        if (!string.IsNullOrEmpty(tp) && File.Exists(tp))
+                        {
+                            scopedTranscriptPath = tp;
+                            _activeTranscriptPath = tp;
+                        }
+                        if (string.IsNullOrEmpty(snap.ProjectName))
+                        {
+                            string pn = GetStr(phaseDoc, "projectName");
+                            if (!string.IsNullOrEmpty(pn)) snap.ProjectName = pn;
+                        }
+                        phaseUnixMs = (long)GetDouble(phaseDoc, "updatedAtMs");
+                        phaseUtc = phaseUnixMs > 0
+                            ? new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(phaseUnixMs)
+                            : rawPhaseFileUtc;
                     }
                 }
             }
             catch { }
 
-            // 3. Locate compact transcript.jsonl (fast-path pointer first, slow fallback scan only on cold start / >25s stale)
+            if (!string.IsNullOrEmpty(snap.ProjectName)) _resolvedProjectName = snap.ProjectName;
+            else if (isScoped && !string.IsNullOrEmpty(_projectScopeName))
+            {
+                snap.ProjectName = _projectScopeName;
+                _resolvedProjectName = _projectScopeName;
+            }
+
+            // 3. Locate compact transcript.jsonl (strictly scoped when project is locked; never bleed another project's transcript!)
             string newestPath = null;
             DateTime newestMtime = DateTime.MinValue;
 
-            if (!string.IsNullOrEmpty(_activeTranscriptPath) && File.Exists(_activeTranscriptPath))
+            if (!string.IsNullOrEmpty(scopedTranscriptPath) && File.Exists(scopedTranscriptPath))
+            {
+                newestPath = scopedTranscriptPath;
+                _activeTranscriptPath = scopedTranscriptPath;
+                try { newestMtime = File.GetLastWriteTimeUtc(newestPath); } catch { }
+            }
+            else if (!isScoped && !string.IsNullOrEmpty(_activeTranscriptPath) && File.Exists(_activeTranscriptPath))
             {
                 newestPath = NormalizeCompactTranscriptPath(_activeTranscriptPath);
                 try { newestMtime = File.GetLastWriteTimeUtc(newestPath); } catch { }
             }
 
-            bool needBrainScan = string.IsNullOrEmpty(newestPath) ||
-                ((DateTime.UtcNow - phaseUtc).TotalSeconds > 20.0 && (DateTime.UtcNow - _lastFullBrainScanUtc).TotalSeconds >= 25.0);
+            bool needBrainScan = !isScoped && (string.IsNullOrEmpty(newestPath) ||
+                ((DateTime.UtcNow - phaseUtc).TotalSeconds > 20.0 && (DateTime.UtcNow - _lastFullBrainScanUtc).TotalSeconds >= 25.0));
 
             if (needBrainScan)
             {

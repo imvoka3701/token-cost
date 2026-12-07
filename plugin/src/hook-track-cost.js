@@ -15,7 +15,8 @@ const {
 const {
   getUsageSummary,
   getConversationCost,
-  recordConversationWorkspace
+  recordConversationWorkspace,
+  loadWorkspaceMap
 } = require('../../core/scanner');
 const { getQuotaStatus, refreshLiveAntigravityUsage, readCachedAntigravityUsage } = require('../../core/quota');
 const {
@@ -92,18 +93,84 @@ function inspectLatestTranscriptToolCall(tp) {
   return null;
 }
 
+const MAX_TRACKED_PROJECTS = 12;
+
+function pruneProjectBuckets(mapObj, maxItems = MAX_TRACKED_PROJECTS) {
+  if (!mapObj || typeof mapObj !== 'object') return {};
+  const entries = Object.entries(mapObj).filter(([, v]) => v && typeof v === 'object');
+  if (entries.length <= maxItems) {
+    const out = {};
+    for (const [k, v] of entries) out[k] = v;
+    return out;
+  }
+  entries.sort((a, b) => (Number(b[1].updatedAtMs) || 0) - (Number(a[1].updatedAtMs) || 0));
+  const out = {};
+  for (const [k, v] of entries.slice(0, maxItems)) out[k] = v;
+  return out;
+}
+
+function resolveHookProject(payload, prev) {
+  const convId = payload.conversationId || null;
+  const recorded = recordConversationWorkspace({
+    conversationId: convId,
+    workspacePaths: payload.workspacePaths || null,
+    cwd: payload.cwd || null
+  });
+  if (recorded && recorded.id) return recorded;
+  if (convId) {
+    try {
+      const wsMap = loadWorkspaceMap();
+      if (wsMap && wsMap[convId] && wsMap[convId].id) return wsMap[convId];
+    } catch {}
+    if (prev && prev.projects && typeof prev.projects === 'object') {
+      for (const p of Object.values(prev.projects)) {
+        if (p && p.conversationId === convId && p.projectId) {
+          return { id: p.projectId, name: p.projectName || p.projectId, folderPath: p.folderPath || '' };
+        }
+      }
+    }
+    if (prev && prev.conversationId === convId && prev.projectId) {
+      return { id: prev.projectId, name: prev.projectName || prev.projectId, folderPath: prev.folderPath || '' };
+    }
+  }
+  return null;
+}
+
 function readPhaseDoc(pp) {
   const parsed = readJsonSafe(pp, { retries: 2 }).data;
   return parsed && typeof parsed === 'object' ? parsed : {};
 }
 
-function writePhaseDoc(pp, patch) {
+function writePhaseDoc(pp, patch, projInfo = null) {
   const prev = readPhaseDoc(pp);
   const nowMs = Date.now();
+  const nextSeq = (Number(prev.seq) || 0) + 1;
+  const projKey = projInfo && projInfo.id ? String(projInfo.id) : null;
+  const projects = { ...(prev.projects && typeof prev.projects === 'object' ? prev.projects : {}) };
+
+  if (projKey) {
+    const prevProj = projects[projKey] && typeof projects[projKey] === 'object' ? projects[projKey] : {};
+    const projEntry = {
+      ...prevProj,
+      ...patch,
+      projectId: projKey,
+      projectName: projInfo.name || prevProj.projectName || projKey,
+      folderPath: projInfo.folderPath || prevProj.folderPath || '',
+      seq: (Number(prevProj.seq) || 0) + 1,
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs
+    };
+    delete projEntry.projects;
+    delete projEntry.milestoneAlerts;
+    projects[projKey] = projEntry;
+  }
+
   const next = {
     ...prev,
     ...patch,
-    seq: (Number(prev.seq) || 0) + 1,
+    ...(projKey ? { projectId: projKey, projectName: projInfo.name || projKey, folderPath: projInfo.folderPath || '' } : {}),
+    projects: pruneProjectBuckets(projects, MAX_TRACKED_PROJECTS),
+    seq: nextSeq,
     updatedAt: new Date(nowMs).toISOString(),
     updatedAtMs: nowMs
   };
@@ -116,16 +183,35 @@ function writePhaseDoc(pp, patch) {
   return next;
 }
 
-function patchLiveContextFast({ eventName, activeProject, conversationId, modelName }) {
+function patchLiveContextFast({ eventName, activeProject, conversationId, modelName, transcriptPath }) {
   try {
     const lp = getLiveStatePath();
     const cur = readJsonSafe(lp, { retries: 1 }).data;
     const base = cur && typeof cur === 'object' ? { ...cur } : {};
-    base.updatedAt = new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    base.updatedAt = nowIso;
     base.event = eventName;
     if (conversationId) base.activeConversationId = conversationId;
     if (modelName) base.modelName = modelName;
     if (activeProject) base.activeProject = activeProject;
+    if (activeProject && activeProject.id) {
+      const projects = { ...(base.projects && typeof base.projects === 'object' ? base.projects : {}) };
+      const prevProj = projects[activeProject.id] && typeof projects[activeProject.id] === 'object' ? projects[activeProject.id] : {};
+      projects[activeProject.id] = {
+        ...prevProj,
+        id: activeProject.id,
+        name: activeProject.name || prevProj.name || activeProject.id,
+        folderPath: activeProject.folderPath || prevProj.folderPath || '',
+        updatedAt: nowIso,
+        updatedAtMs: nowMs,
+        event: eventName,
+        ...(conversationId ? { conversationId } : {}),
+        ...(transcriptPath ? { transcriptPath } : {}),
+        ...(modelName ? { modelName } : {})
+      };
+      base.projects = pruneProjectBuckets(projects, MAX_TRACKED_PROJECTS);
+    }
     writeJsonAtomic(lp, base, { keepBackup: false });
   } catch {
     // non-fatal
@@ -166,14 +252,14 @@ async function main() {
     const phasePath = getPhaseStatePath();
     const prev = readPhaseDoc(phasePath);
     const nowMs = Date.now();
-    const normTp = normalizeCompactTranscriptPath(payload.transcriptPath) || normalizeCompactTranscriptPath(prev.transcriptPath) || null;
+    const hookProj = resolveHookProject(payload, prev);
+    const prevScoped = (hookProj && hookProj.id && prev.projects && prev.projects[hookProj.id])
+      ? prev.projects[hookProj.id]
+      : ((payload.conversationId && prev.conversationId === payload.conversationId) ? prev : {});
+    const normTp = normalizeCompactTranscriptPath(payload.transcriptPath) || normalizeCompactTranscriptPath(prevScoped.transcriptPath) || null;
 
     if (eventName === 'SessionStart') {
-      const wsProj = recordConversationWorkspace({
-        conversationId: payload.conversationId || null,
-        workspacePaths: payload.workspacePaths || null,
-        cwd: payload.cwd || null
-      });
+      const wsProj = hookProj;
       writePhaseDoc(phasePath, {
         phase: 'idle',
         turnActive: false,
@@ -183,18 +269,19 @@ async function main() {
         event: 'SessionStart',
         invocationNum: 0,
         turnToolCount: 0,
-        conversationId: payload.conversationId || prev.conversationId || null,
+        conversationId: payload.conversationId || prevScoped.conversationId || null,
         transcriptPath: normTp,
         modelName: payload.modelName || null,
         activeTool: null,
         error: null
-      });
+      }, wsProj);
       const cfgFast = loadPricingConfig();
       patchLiveContextFast({
         eventName: 'SessionStart',
         activeProject: wsProj,
-        conversationId: payload.conversationId || prev.conversationId || null,
-        modelName: payload.modelName || null
+        conversationId: payload.conversationId || prevScoped.conversationId || null,
+        modelName: payload.modelName || null,
+        transcriptPath: normTp
       });
       ensureWindowOverlayAlive(cfgFast);
       spawnDetachedQuotaRefresh();
@@ -244,40 +331,35 @@ async function main() {
 
     if (eventName === 'PreInvocation') {
       const invNum = Number(payload.invocationNum || 1);
-      const isSameConv = Boolean(payload.conversationId && prev.conversationId && payload.conversationId === prev.conversationId);
-      const isNewTurn = !prev.turnActive || !isSameConv || invNum <= 1;
-      const wsProj = isNewTurn
-        ? recordConversationWorkspace({
-            conversationId: payload.conversationId || null,
-            workspacePaths: payload.workspacePaths || null,
-            cwd: payload.cwd || null
-          })
-        : null;
+      const isSameConv = Boolean(payload.conversationId && prevScoped.conversationId && payload.conversationId === prevScoped.conversationId);
+      const isNewTurn = !prevScoped.turnActive || !isSameConv || invNum <= 1;
+      const wsProj = hookProj;
       writePhaseDoc(phasePath, {
         phase: 'thinking',
         turnActive: true,
-        turnStartedAtMs: isNewTurn ? nowMs : (Number(prev.turnStartedAtMs) || nowMs),
+        turnStartedAtMs: isNewTurn ? nowMs : (Number(prevScoped.turnStartedAtMs) || nowMs),
         stoppedAtMs: 0,
         happyUntilMs: 0,
         alertUntilMs: 0,
         typingUntilMs: 0,
         event: 'PreInvocation',
         invocationNum: invNum,
-        turnToolCount: isNewTurn ? 0 : (Number(prev.turnToolCount) || 0),
-        turnStartSessionCostUsd: isNewTurn ? (isSameConv ? (Number(prev.lastSessionCostUsd) || 0) : 0) : (Number(prev.turnStartSessionCostUsd) || 0),
-        turnStartSessionSteps: isNewTurn ? (isSameConv ? (Number(prev.lastSessionSteps) || 0) : 0) : (Number(prev.turnStartSessionSteps) || 0),
-        conversationId: payload.conversationId || prev.conversationId || null,
+        turnToolCount: isNewTurn ? 0 : (Number(prevScoped.turnToolCount) || 0),
+        turnStartSessionCostUsd: isNewTurn ? (isSameConv ? (Number(prevScoped.lastSessionCostUsd) || 0) : 0) : (Number(prevScoped.turnStartSessionCostUsd) || 0),
+        turnStartSessionSteps: isNewTurn ? (isSameConv ? (Number(prevScoped.lastSessionSteps) || 0) : 0) : (Number(prevScoped.turnStartSessionSteps) || 0),
+        conversationId: payload.conversationId || prevScoped.conversationId || null,
         transcriptPath: normTp,
-        modelName: payload.modelName || prev.modelName || null,
+        modelName: payload.modelName || prevScoped.modelName || null,
         activeTool: null,
         error: null
-      });
+      }, wsProj);
       if (isNewTurn) {
         patchLiveContextFast({
           eventName: 'PreInvocation',
           activeProject: wsProj,
-          conversationId: payload.conversationId || prev.conversationId || null,
-          modelName: payload.modelName || prev.modelName || null
+          conversationId: payload.conversationId || prevScoped.conversationId || null,
+          modelName: payload.modelName || prevScoped.modelName || null,
+          transcriptPath: normTp
         });
       }
       process.stdout.write('{}');
@@ -289,7 +371,7 @@ async function main() {
         (payload.toolCall && payload.toolCall.name) ||
         payload.toolName ||
         payload.tool_name ||
-        prev.activeTool ||
+        prevScoped.activeTool ||
         null;
       writePhaseDoc(phasePath, {
         phase: 'working',
@@ -297,13 +379,13 @@ async function main() {
         stoppedAtMs: 0,
         happyUntilMs: 0,
         event: 'PostToolUse',
-        turnToolCount: (Number(prev.turnToolCount) || 0) + 1,
-        conversationId: payload.conversationId || prev.conversationId || null,
+        turnToolCount: (Number(prevScoped.turnToolCount) || 0) + 1,
+        conversationId: payload.conversationId || prevScoped.conversationId || null,
         transcriptPath: normTp,
-        modelName: payload.modelName || prev.modelName || null,
+        modelName: payload.modelName || prevScoped.modelName || null,
         activeTool: toolName,
         error: payload.error ? String(payload.error).slice(0, 120) : null
-      });
+      }, hookProj);
       process.stdout.write('{}');
       return;
     }
@@ -322,27 +404,27 @@ async function main() {
         alertUntilMs: isStopErr ? (nowMs + 10000) : 0,
         terminationReason: termReason || 'NO_TOOL_CALL',
         event: 'Stop',
-        conversationId: payload.conversationId || prev.conversationId || null,
+        conversationId: payload.conversationId || prevScoped.conversationId || null,
         transcriptPath: normTp,
-        modelName: payload.modelName || prev.modelName || null,
+        modelName: payload.modelName || prevScoped.modelName || null,
         activeTool: null,
         error: isStopErr ? String(payload.error || termReason || 'error').slice(0, 120) : null
-      });
+      }, hookProj);
     } else if (eventName === 'PostInvocation') {
       const detectedTool = inspectLatestTranscriptToolCall(normTp);
-      const nextWorking = Boolean(detectedTool) || prev.phase === 'working';
+      const nextWorking = Boolean(detectedTool) || prevScoped.phase === 'working';
       writePhaseDoc(phasePath, {
         phase: nextWorking ? 'working' : 'thinking',
         turnActive: true,
         stoppedAtMs: 0,
         event: 'PostInvocation',
-        turnToolCount: Number(prev.turnToolCount) || 0,
-        conversationId: payload.conversationId || prev.conversationId || null,
+        turnToolCount: Number(prevScoped.turnToolCount) || 0,
+        conversationId: payload.conversationId || prevScoped.conversationId || null,
         transcriptPath: normTp,
-        modelName: payload.modelName || prev.modelName || null,
-        activeTool: detectedTool || (prev.phase === 'working' ? (prev.activeTool || null) : null),
+        modelName: payload.modelName || prevScoped.modelName || null,
+        activeTool: detectedTool || (prevScoped.phase === 'working' ? (prevScoped.activeTool || null) : null),
         error: null
-      });
+      }, hookProj);
     }
 
     const cfg = loadPricingConfig();
@@ -352,7 +434,7 @@ async function main() {
       spawnDetachedQuotaRefresh();
     }
 
-    const activeProject = recordConversationWorkspace({
+    const activeProject = hookProj || recordConversationWorkspace({
       conversationId: payload.conversationId || null,
       workspacePaths: payload.workspacePaths || null,
       cwd: payload.cwd || null
@@ -364,26 +446,39 @@ async function main() {
       includeSteps: false
     });
 
+    const resolvedProj = activeProject || (session && session.projectId
+      ? { id: session.projectId, name: session.projectName, folderPath: session.projectPath || '' }
+      : null);
+
     const today = getUsageSummary({
       days: 1,
       surface: 'all',
       limitSessions: 5
     });
 
+    const projToday = resolvedProj && resolvedProj.id
+      ? getUsageSummary({
+          days: 1,
+          surface: 'all',
+          project: resolvedProj.id,
+          limitSessions: 5
+        })
+      : null;
+
     const quota = getQuotaStatus({ skipProjectBudgets: true });
 
-    let lastTurnSteps = Number(prev.lastTurnSteps) || 0;
-    let lastTurnCostUsd = Number(prev.lastTurnCostUsd) || 0;
-    let lastTurnCostVnd = Number(prev.lastTurnCostVnd) || 0;
+    let lastTurnSteps = Number(prevScoped.lastTurnSteps) || 0;
+    let lastTurnCostUsd = Number(prevScoped.lastTurnCostUsd) || 0;
+    let lastTurnCostVnd = Number(prevScoped.lastTurnCostVnd) || 0;
 
     if (eventName === 'Stop' && session) {
-      const startSteps = Math.max(0, Number(prev.turnStartSessionSteps) || 0);
-      const startUsd = Math.max(0, Number(prev.turnStartSessionCostUsd) || 0);
+      const startSteps = Math.max(0, Number(prevScoped.turnStartSessionSteps) || 0);
+      const startUsd = Math.max(0, Number(prevScoped.turnStartSessionCostUsd) || 0);
       if (session.stepCount > startSteps) {
         lastTurnSteps = Math.max(1, session.stepCount - startSteps);
         lastTurnCostUsd = Math.max(0, session.totalCostUsd - startUsd);
       } else {
-        lastTurnSteps = Math.max(1, Number(prev.turnToolCount) || 1);
+        lastTurnSteps = Math.max(1, Number(prevScoped.turnToolCount) || 1);
         lastTurnCostUsd = session.stepCount === startSteps && startUsd > 0 ? 0 : Math.max(0, session.totalCostUsd - startUsd);
       }
       lastTurnCostVnd = Math.round(lastTurnCostUsd * vndRate);
@@ -394,12 +489,72 @@ async function main() {
         lastTurnSteps,
         lastTurnCostUsd,
         lastTurnCostVnd
-      });
-    } else if (session && !prev.lastSessionSteps) {
+      }, resolvedProj);
+    } else if (session && !prevScoped.lastSessionSteps) {
       writePhaseDoc(phasePath, {
         lastSessionCostUsd: session.totalCostUsd,
         lastSessionSteps: session.stepCount
-      });
+      }, resolvedProj);
+    }
+
+    const prevLiveDoc = readJsonSafe(getLiveStatePath(), { retries: 1 }).data || {};
+    const mergedLiveProjects = {
+      ...(prevLiveDoc && typeof prevLiveDoc === 'object' && prevLiveDoc.projects && typeof prevLiveDoc.projects === 'object'
+        ? prevLiveDoc.projects
+        : {})
+    };
+    const compactSession = session
+      ? {
+          conversationId: session.conversationId,
+          surface: session.surface,
+          title: session.title,
+          stepCount: session.stepCount,
+          peakContextTokens: session.peakContextTokens || 0,
+          inputTokens: session.inputTokens,
+          cacheReadTokens: session.cacheReadTokens,
+          outputTokens: session.outputTokens,
+          totalTokens: session.totalTokens,
+          cacheHitRate: session.cacheHitRate,
+          totalCostUsd: session.totalCostUsd,
+          totalCostVnd: session.totalCostVnd,
+          cacheSavingsUsd: session.cacheSavingsUsd,
+          cacheSavingsVnd: Math.round((session.cacheSavingsUsd || 0) * vndRate),
+          models: session.models.slice(0, 5)
+        }
+      : null;
+
+    if (resolvedProj && resolvedProj.id) {
+      const pTotals = projToday?.totals || today.totals;
+      mergedLiveProjects[resolvedProj.id] = {
+        id: resolvedProj.id,
+        name: resolvedProj.name || resolvedProj.id,
+        folderPath: resolvedProj.folderPath || '',
+        updatedAt: new Date().toISOString(),
+        updatedAtMs: Date.now(),
+        event: eventName,
+        conversationId: payload.conversationId || session?.conversationId || null,
+        transcriptPath: normTp,
+        modelName: payload.modelName || (session && session.models[0]?.id) || null,
+        lastTurn: {
+          steps: lastTurnSteps,
+          costUsd: lastTurnCostUsd,
+          costVnd: lastTurnCostVnd
+        },
+        session: compactSession,
+        today: {
+          sessions: pTotals.sessions,
+          steps: pTotals.steps,
+          inputTokens: pTotals.inputTokens,
+          cacheReadTokens: pTotals.cacheReadTokens,
+          outputTokens: pTotals.outputTokens,
+          totalTokens: pTotals.totalTokens,
+          cacheHitRate: pTotals.cacheHitRate,
+          totalCostUsd: pTotals.totalCostUsd,
+          totalCostVnd: pTotals.totalCostVnd,
+          cacheSavingsUsd: pTotals.cacheSavingsUsd,
+          cacheSavingsVnd: Math.round((pTotals.cacheSavingsUsd || 0) * vndRate)
+        }
+      };
     }
 
     const liveState = {
@@ -407,7 +562,7 @@ async function main() {
       event: eventName,
       activeConversationId: payload.conversationId || session?.conversationId || null,
       modelName: payload.modelName || (session && session.models[0]?.id) || null,
-      activeProject: activeProject || (session ? { id: session.projectId, name: session.projectName, folderPath: session.projectPath } : null),
+      activeProject: resolvedProj,
       lastTurn: {
         steps: lastTurnSteps,
         costUsd: lastTurnCostUsd,
@@ -430,25 +585,7 @@ async function main() {
         remainingCredits: quota.liveUsage?.remainingCredits ?? null,
         groups: quota.liveUsage?.groups || []
       },
-      activeSession: session
-        ? {
-            conversationId: session.conversationId,
-            surface: session.surface,
-            title: session.title,
-            stepCount: session.stepCount,
-            peakContextTokens: session.peakContextTokens || 0,
-            inputTokens: session.inputTokens,
-            cacheReadTokens: session.cacheReadTokens,
-            outputTokens: session.outputTokens,
-            totalTokens: session.totalTokens,
-            cacheHitRate: session.cacheHitRate,
-            totalCostUsd: session.totalCostUsd,
-            totalCostVnd: session.totalCostVnd,
-            cacheSavingsUsd: session.cacheSavingsUsd,
-            cacheSavingsVnd: Math.round((session.cacheSavingsUsd || 0) * vndRate),
-            models: session.models.slice(0, 5)
-          }
-        : null,
+      activeSession: compactSession,
       today: {
         sessions: today.totals.sessions,
         steps: today.totals.steps,
@@ -462,7 +599,8 @@ async function main() {
         cacheSavingsUsd: today.totals.cacheSavingsUsd,
         cacheSavingsVnd: Math.round((today.totals.cacheSavingsUsd || 0) * vndRate),
         byModel: today.byModel.slice(0, 6)
-      }
+      },
+      projects: pruneProjectBuckets(mergedLiveProjects, MAX_TRACKED_PROJECTS)
     };
 
     writeJsonAtomic(getLiveStatePath(), liveState, { keepBackup: false });

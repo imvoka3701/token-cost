@@ -840,7 +840,8 @@ function testUiIntegrity() {
   const overlaySrcV255 = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
   assert.ok(overlaySrcV255.includes('UTF8_NO_BOM = new UTF8Encoding(false)'), 'Overlay must write UTF-8 without BOM');
   assert.ok(overlaySrcV255.includes('MoveFileEx'), 'Overlay must use atomic MoveFileEx for overlay JSON files');
-  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 262'), 'Overlay revision must match rev 262');
+  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 263'), 'Overlay revision must match rev 263');
+  assert.ok(overlaySrcV255.includes('ShouldHideForOtherProjectWindow') && overlaySrcV255.includes('ResolveEffectiveProjectId'), 'Overlay must support per-project lock and window-title isolation');
   assert.ok(overlaySrcV255.includes('GetDisplayDpiScale') && overlaySrcV255.includes('BitmapScalingMode.HighQuality'), 'Overlay must use DPI-aware HD decode and HighQuality Fant scaling');
   assert.ok(overlaySrcV255.includes('RenderMode.SoftwareOnly'), 'Overlay must disable DirectX 9 MILCore via SoftwareOnly to slash RAM');
   assert.ok(overlaySrcV255.includes('GlobalMemoryStatusEx') && overlaySrcV255.includes('SetProcessWorkingSetSize'), 'Overlay must sense host RAM load and compact WorkingSet');
@@ -1123,6 +1124,74 @@ function testHook() {
     assert.strictEqual(syncedCfg.settings.quotaGuard.mode, 'strict', 'overlay-intent.json must sync quotaGuardMode 1:1 into pricing.json');
 
     assert.ok(fs.existsSync(core.getLiveStatePath()), 'Live state file should exist in plugin_data after hook run');
+
+    // Multi-window / multi-project isolation test:
+    // Project A (skill-cost with gemini-4-neon) vs Project B (netflix with claude-opus-5-5) firing concurrently!
+    const convA = 'conv-skill-cost-iso-a';
+    const convB = 'conv-netflix-iso-b';
+    const dirA = path.join(tmpHookDir, 'antigravity', 'brain', convA, '.system_generated', 'logs');
+    const dirB = path.join(tmpHookDir, 'antigravity', 'brain', convB, '.system_generated', 'logs');
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.mkdirSync(dirB, { recursive: true });
+    const tpA = path.join(dirA, 'transcript.jsonl');
+    const tpB = path.join(dirB, 'transcript.jsonl');
+    fs.writeFileSync(tpA, JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: new Date().toISOString(),
+      model: 'gemini-4-neon',
+      tool_calls: [{ name: 'edit_file' }],
+      input_tokens: 18000,
+      cache_read_tokens: 96000,
+      output_tokens: 450
+    }) + '\n', 'utf8');
+    fs.writeFileSync(tpB, JSON.stringify({
+      type: 'USER_INPUT',
+      created_at: new Date().toISOString(),
+      content: 'fix netflix api'
+    }) + '\n' + JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: new Date().toISOString(),
+      model: 'claude-opus-5-5-high',
+      input_tokens: 26000,
+      cache_read_tokens: 800000,
+      output_tokens: 900
+    }) + '\n', 'utf8');
+
+    const projDirA = path.join(tmpHookDir, 'ws-skill-cost');
+    const projDirB = path.join(tmpHookDir, 'ws-netflix');
+    fs.mkdirSync(projDirA, { recursive: true });
+    fs.mkdirSync(projDirB, { recursive: true });
+
+    runHook({ hookEventName: 'PreInvocation', invocationNum: 1, conversationId: convA, cwd: projDirA, modelName: 'gemini-4-neon', transcriptPath: tpA });
+    runHook({ hookEventName: 'PostToolUse', conversationId: convA, cwd: projDirA, modelName: 'gemini-4-neon', toolName: 'edit_file', transcriptPath: tpA });
+    // Now Project B (netflix) fires a NEWER PreInvocation with Claude Opus 5.5!
+    runHook({ hookEventName: 'PreInvocation', invocationNum: 1, conversationId: convB, cwd: projDirB, modelName: 'claude-opus-5-5-high', transcriptPath: tpB });
+
+    const phMulti = JSON.parse(fs.readFileSync(phasePath, 'utf8'));
+    const liveMulti = JSON.parse(fs.readFileSync(core.getLiveStatePath(), 'utf8'));
+    assert.ok(phMulti.projects && Object.keys(phMulti.projects).length >= 2, 'phase.json must retain separate per-project buckets');
+    assert.ok(liveMulti.projects && Object.keys(liveMulti.projects).length >= 2, 'live.json must retain separate per-project buckets');
+
+    const projAEntry = Object.values(phMulti.projects).find((p) => p.projectName === 'ws-skill-cost');
+    const projBEntry = Object.values(phMulti.projects).find((p) => p.projectName === 'ws-netflix');
+    assert.ok(projAEntry && projBEntry, 'Both ws-skill-cost and ws-netflix buckets must exist in phase.json');
+
+    const stateA = core.getLivePetState({ geminiHome: tmpHookDir, includeQuota: false, project: projAEntry.projectId });
+    assert.strictEqual(stateA.projectName, 'ws-skill-cost', 'Scoped skill-cost state must NEVER show netflix');
+    assert.strictEqual(stateA.modelLabel, 'Gemini 4 Neon', 'Scoped skill-cost state must stay on Gemini 4 Neon');
+    assert.strictEqual(stateA.state, 'working', 'Scoped skill-cost state must preserve its own working state');
+    assert.strictEqual(stateA.activeTool, 'edit_file', 'Scoped skill-cost tool must not be wiped by netflix');
+    assert.strictEqual(stateA.currentContextTokens, 114000, 'Scoped skill-cost context must stay 114K (not 826K from netflix)');
+
+    const stateB = core.getLivePetState({ geminiHome: tmpHookDir, includeQuota: false, project: projBEntry.projectId });
+    assert.strictEqual(stateB.projectName, 'ws-netflix', 'Scoped netflix state must show ws-netflix');
+    assert.strictEqual(stateB.modelLabel, 'Claude Opus 5.5', 'Scoped netflix state must show Claude Opus 5.5');
+    assert.strictEqual(stateB.state, 'thinking', 'Scoped netflix state must show thinking');
+
+    // Verify pricing.json persists pet.projectScope cleanly
+    const savedScopeCfg = core.savePricingConfig({ settings: { pet: { projectScope: projAEntry.projectId, projectScopeName: 'ws-skill-cost' } } });
+    assert.strictEqual(savedScopeCfg.settings.pet.projectScope, projAEntry.projectId);
+    assert.strictEqual(savedScopeCfg.settings.pet.projectScopeName, 'ws-skill-cost');
   } finally {
     if (prevEnvPhase === undefined) delete process.env.TOKEN_COST_PHASE_PATH;
     else process.env.TOKEN_COST_PHASE_PATH = prevEnvPhase;
