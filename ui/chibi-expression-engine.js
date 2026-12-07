@@ -37,6 +37,108 @@ function rgbToHslSat(r, g, b) {
   return max - min;
 }
 
+function colorDistSqRgb(r1, g1, b1, r2, g2, b2) {
+  const dr = r1 - r2;
+  const dg = g1 - g2;
+  const db = b1 - b2;
+  return dr * dr + dg * dg + db * db;
+}
+
+/**
+ * Expand a detected dark pupil/eye blob outward across contiguous non-skin eye pixels
+ * (colored anime iris + white sclera + dark upper eyelash) so big anime eyes are 100% covered!
+ */
+function measureFullEyeExtent(data, w, h, blob, skinCol, maxR) {
+  let minX = blob.minX;
+  let maxX = blob.maxX;
+  let minY = blob.minY;
+  let maxY = blob.maxY;
+  const xLo = Math.max(2, Math.round(blob.cx - maxR));
+  const xHi = Math.min(w - 3, Math.round(blob.cx + maxR));
+  const yLo = Math.max(2, Math.round(blob.cy - maxR * 1.08));
+  const yHi = Math.min(h - 3, Math.round(blob.cy + maxR * 1.05));
+  const bwW = xHi - xLo + 1;
+  const bwH = yHi - yLo + 1;
+  if (bwW <= 4 || bwH <= 4) return { minX, maxX, minY, maxY, cx: blob.cx, cy: blob.cy, rx: blob.bw * 0.52, ry: blob.bh * 0.52 };
+
+  const skinTolSq = 46 * 46 * 3;
+  const vis = new Uint8Array(bwW * bwH);
+  const q = new Int32Array(bwW * bwH);
+  let qh = 0;
+  let qt = 0;
+
+  const isEyePixel = (gx, gy) => {
+    const p = (gy * w + gx) * 4;
+    if (data[p + 3] < 170) return false;
+    const r = data[p];
+    const g = data[p + 1];
+    const b = data[p + 2];
+    // Stop strictly at face skin/fur pixels!
+    if (colorDistSqRgb(r, g, b, skinCol.r, skinCol.g, skinCol.b) <= skinTolSq) return false;
+    // Also stop at red/pink cheek circles if skin is yellow/light
+    if (r > 185 && r - g > 80 && g < 110 && skinCol.g > 160) return false;
+    return true;
+  };
+
+  // Seed from the detected dark blob pixels
+  for (let gy = Math.max(yLo, blob.minY); gy <= Math.min(yHi, blob.maxY); gy++) {
+    for (let gx = Math.max(xLo, blob.minX); gx <= Math.min(xHi, blob.maxX); gx++) {
+      if (!isEyePixel(gx, gy)) continue;
+      const li = (gy - yLo) * bwW + (gx - xLo);
+      if (!vis[li]) {
+        vis[li] = 1;
+        q[qt++] = li;
+      }
+    }
+  }
+
+  let count = 0;
+  while (qh < qt) {
+    const li = q[qh++];
+    const lx = li % bwW;
+    const ly = (li - lx) / bwW;
+    const gx = xLo + lx;
+    const gy = yLo + ly;
+    count++;
+    if (gx < minX) minX = gx;
+    if (gx > maxX) maxX = gx;
+    if (gy < minY) minY = gy;
+    if (gy > maxY) maxY = gy;
+
+    // Limit total flood area so eyelashes touching bangs don't flood into hair!
+    if (count > Math.PI * maxR * maxR * 0.92) break;
+
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (let k = 0; k < 4; k++) {
+      const nx = lx + dirs[k][0];
+      const ny = ly + dirs[k][1];
+      if (nx < 0 || nx >= bwW || ny < 0 || ny >= bwH) continue;
+      const nli = ny * bwW + nx;
+      if (vis[nli]) continue;
+      const ngx = xLo + nx;
+      const ngy = yLo + ny;
+      // Keep expansion within elliptical eye envelope around blob center so bangs above don't leak sideways
+      const dx = (ngx - blob.cx) / maxR;
+      const dy = (ngy - blob.cy) / (maxR * 1.08);
+      if (dx * dx + dy * dy > 1.0) continue;
+      if (isEyePixel(ngx, ngy)) {
+        vis[nli] = 1;
+        q[qt++] = nli;
+      }
+    }
+  }
+
+  const rx = clamp((maxX - minX + 1) * 0.52, blob.bw * 0.5, maxR);
+  const ry = clamp((maxY - minY + 1) * 0.52, blob.bh * 0.5, maxR * 1.05);
+  return {
+    minX, maxX, minY, maxY,
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+    rx,
+    ry
+  };
+}
+
 /**
  * Detect actual left/right eye blobs and mouth position inside the character's main opaque head core.
  */
@@ -182,27 +284,46 @@ function detectFaceLandmarksCV(data, w, h, coreMinX, coreMaxX, solidHeadTopY, ne
 
   if (!bestPair || bestScore < 2.2) return null;
 
-  const [leftEye, rightEye] = bestPair;
-  const cx = (leftEye.cx + rightEye.cx) * 0.5;
-  const eyeY = (leftEye.cy + rightEye.cy) * 0.5;
-  const eyeSpread = (rightEye.cx - leftEye.cx) * 0.5;
-  const eyeRx = Math.max(6.5, Math.min(20, (leftEye.bw + rightEye.bw) * 0.27));
-  const eyeRy = Math.max(6.5, Math.min(22, (leftEye.bh + rightEye.bh) * 0.27));
+  const [leftBlob, rightBlob] = bestPair;
+  const rawCx = (leftBlob.cx + rightBlob.cx) * 0.5;
+  const rawEyeY = (leftBlob.cy + rightBlob.cy) * 0.5;
+  const rawSpread = (rightBlob.cx - leftBlob.cx) * 0.5;
 
-  // Classify original eye style (compact black chibi-dot vs colored anime-iris) + sample iris color!
-  let darkCount = 0;
+  // Sample true face skin/fur tone strictly from the nose-bridge triangle between & just below the two eyes!
+  const bridgeSkin = sampleLocalSkinRing(
+    data, w, h, rawCx, rawEyeY + Math.max(6, rawSpread * 0.25),
+    0, Math.max(12, rawSpread * 0.52),
+    { r: 255, g: 233, b: 220 }
+  );
+
+  // Expand each detected pupil/eye blob across contiguous non-skin eye pixels (covers full anime iris + sclera + lashes!)
+  const maxEyeExpandR = clamp(rawSpread * 0.62, 11, 22);
+  const leftExt = measureFullEyeExtent(data, w, h, leftBlob, bridgeSkin, maxEyeExpandR);
+  const rightExt = measureFullEyeExtent(data, w, h, rightBlob, bridgeSkin, maxEyeExpandR);
+
+  const cx = (leftExt.cx + rightExt.cx) * 0.5;
+  const eyeY = (leftExt.cy + rightExt.cy) * 0.5;
+  const eyeSpread = clamp((rightExt.cx - leftExt.cx) * 0.5, 14, 48);
+  const eyeRx = clamp((leftExt.rx + rightExt.rx) * 0.5, 7.0, 21);
+  const eyeRy = clamp((leftExt.ry + rightExt.ry) * 0.5, 7.0, 22);
+
+  // Classify original eye style (compact black/comic chibi-dot vs colorful anime-iris) + extract true iris color (excluding skin & skin-shaded AA borders!)
   let scleraCount = 0;
   let irisR = 0;
   let irisG = 0;
   let irisB = 0;
   let irisCount = 0;
   let totalEyePx = 0;
-  for (const eb of [leftEye, rightEye]) {
-    const pad = 3;
-    const x0 = Math.max(0, eb.minX - pad);
-    const x1 = Math.min(w - 1, eb.maxX + pad);
-    const y0 = Math.max(0, eb.minY - pad);
-    const y1 = Math.min(h - 1, eb.maxY + pad);
+  const skinExclSq = 48 * 48 * 3;
+  const skinMax = Math.max(1, bridgeSkin.r, bridgeSkin.g, bridgeSkin.b);
+  const sRn = bridgeSkin.r / skinMax;
+  const sGn = bridgeSkin.g / skinMax;
+  const sBn = bridgeSkin.b / skinMax;
+  for (const eb of [leftExt, rightExt]) {
+    const x0 = Math.max(0, eb.minX);
+    const x1 = Math.min(w - 1, eb.maxX);
+    const y0 = Math.max(0, eb.minY);
+    const y1 = Math.min(h - 1, eb.maxY);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const p = (y * w + x) * 4;
@@ -210,45 +331,68 @@ function detectFaceLandmarksCV(data, w, h, coreMinX, coreMaxX, solidHeadTopY, ne
         const r = data[p];
         const g = data[p + 1];
         const b = data[p + 2];
+        if (colorDistSqRgb(r, g, b, bridgeSkin.r, bridgeSkin.g, bridgeSkin.b) <= skinExclSq) continue;
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
         const sat = rgbToHslSat(r, g, b);
         totalEyePx++;
-        if (luma < 65) darkCount++;
-        else if (luma > 225 && sat < 28) scleraCount++;
-        else if (sat > 52 && luma >= 45 && luma <= 205 && !(r > 190 && g > 175 && b < 90)) {
-          // Exclude yellow fur around eye when sampling colored iris
-          irisR += r;
-          irisG += g;
-          irisB += b;
-          irisCount++;
+        if (luma > 220 && sat < 30) scleraCount++;
+        else if (sat > 55 && luma >= 42 && luma <= 215) {
+          // Exclude darker anti-aliased shades of the character's own fur/skin color (e.g. dark yellow AA around Pikachu's black eyes!)
+          const pMax = Math.max(1, r, g, b);
+          const sameSkinHue =
+            Math.abs(r / pMax - sRn) < 0.16 &&
+            Math.abs(g / pMax - sGn) < 0.16 &&
+            Math.abs(b / pMax - sBn) < 0.16;
+          if (!sameSkinHue) {
+            irisR += r;
+            irisG += g;
+            irisB += b;
+            irisCount++;
+          }
         }
       }
     }
   }
 
-  const isCompactDot = (eyeRx <= 13 && irisCount < totalEyePx * 0.14 && scleraCount < totalEyePx * 0.28);
-  const detectedEyeStyle = isCompactDot ? 'chibi-dot' : 'anime-iris';
-  const detectedIrisColor = irisCount >= 14
+  // Only classify as colored `anime-iris` when genuine non-skin saturated iris pixels exist!
+  const hasRealColoredIris = irisCount >= Math.max(22, totalEyePx * 0.16);
+  const detectedEyeStyle = hasRealColoredIris ? 'anime-iris' : 'chibi-dot';
+  const detectedIrisColor = hasRealColoredIris
     ? `rgb(${Math.round(irisR / irisCount)},${Math.round(irisG / irisCount)},${Math.round(irisB / irisCount)})`
     : '#0EA5E9';
 
-  // Detect actual mouth center directly below the midpoint between eyes
-  const mScanY0 = Math.round(eyeY + eyeRy * 0.95);
-  const mScanY1 = Math.min(h - 10, Math.round(eyeY + Math.max(24, eyeSpread * 1.18)));
-  const mScanX0 = Math.max(0, Math.round(cx - eyeSpread * 0.42));
-  const mScanX1 = Math.min(w - 1, Math.round(cx + eyeSpread * 0.42));
+  // Detect actual mouth below the eyes, staying strictly above chin/collar outline!
+  const minMouthY = eyeY + Math.max(eyeRy * 1.05, eyeSpread * 0.48);
+  const maxMouthY = Math.min(neckY - 12, eyeY + Math.max(30, eyeSpread * 1.28));
+  const mScanY0 = Math.min(h - 14, Math.round(minMouthY));
+  const mScanY1 = Math.max(mScanY0 + 2, Math.min(h - 10, Math.round(maxMouthY)));
+  const mScanX0 = Math.max(4, Math.round(cx - eyeSpread * 1.05));
+  const mScanX1 = Math.min(w - 5, Math.round(cx + eyeSpread * 1.05));
+
+  // First check centered mouth band for clean dark mouth strokes (Pikachu, anime chibis)
+  const narrowX0 = Math.max(mScanX0, Math.round(cx - eyeSpread * 0.44));
+  const narrowX1 = Math.min(mScanX1, Math.round(cx + eyeSpread * 0.44));
+  let mSumX = 0;
   let mSumY = 0;
-  let mMinX = mScanX1;
-  let mMaxX = mScanX0;
+  let mMinX = narrowX1;
+  let mMaxX = narrowX0;
   let mMinY = mScanY1;
   let mMaxY = mScanY0;
   let mCnt = 0;
   for (let y = mScanY0; y <= mScanY1; y++) {
-    for (let x = mScanX0; x <= mScanX1; x++) {
+    const cL = coreMinX[y];
+    const cR = coreMaxX[y];
+    for (let x = narrowX0; x <= narrowX1; x++) {
+      if (x <= cL + 10 || x >= cR - 10) continue;
       const p = (y * w + x) * 4;
-      if (data[p + 3] < 180) continue;
-      const luma = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
-      if (luma < 95) {
+      if (data[p + 3] < 185) continue;
+      const r = data[p];
+      const g = data[p + 1];
+      const b = data[p + 2];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      const isWarmOpenMouth = (r > 130 && r - b > 35 && colorDistSqRgb(r, g, b, bridgeSkin.r, bridgeSkin.g, bridgeSkin.b) > 58 * 58 * 3);
+      if (luma < 95 || isWarmOpenMouth) {
+        mSumX += x;
         mSumY += y;
         mCnt++;
         if (x < mMinX) mMinX = x;
@@ -259,9 +403,54 @@ function detectFaceLandmarksCV(data, w, h, coreMinX, coreMaxX, solidHeadTopY, ne
     }
   }
 
-  const mouthY = mCnt >= 4 ? (mSumY / mCnt) : (eyeY + Math.max(14, eyeSpread * 0.62));
-  const mouthRx = mCnt >= 4 ? clamp((mMaxX - mMinX) * 0.62 + 4, 7, Math.max(12, eyeSpread * 0.48)) : Math.max(9, eyeSpread * 0.34);
-  const mouthRy = mCnt >= 4 ? clamp((mMaxY - mMinY) * 0.62 + 4, 6, 15) : 9;
+  // Fallback for side-placed open cartoon mouths (e.g. Shin-chan's side oval mouth!)
+  let mouthCx = cx;
+  if (mCnt < 6 && mScanY1 > mScanY0 + 4) {
+    let sSumX = 0;
+    let sSumY = 0;
+    let sMinX = mScanX1;
+    let sMaxX = mScanX0;
+    let sMinY = mScanY1;
+    let sMaxY = mScanY0;
+    let sCnt = 0;
+    const warmStartY = Math.round(eyeY + eyeRy * 1.15);
+    const warmEndY = Math.min(h - 10, Math.round(Math.min(neckY - 6, eyeY + eyeSpread * 1.85)));
+    for (let y = Math.max(mScanY0, warmStartY); y <= warmEndY; y++) {
+      const cL = coreMinX[y];
+      const cR = coreMaxX[y];
+      for (let x = mScanX0; x <= mScanX1; x++) {
+        if (x <= cL + 8 || x >= cR - 8) continue;
+        const p = (y * w + x) * 4;
+        if (data[p + 3] < 190) continue;
+        const r = data[p];
+        const g = data[p + 1];
+        const b = data[p + 2];
+        const dSkin = colorDistSqRgb(r, g, b, bridgeSkin.r, bridgeSkin.g, bridgeSkin.b);
+        if (dSkin > 48 * 48 * 3 && r > 105 && r >= g + 14 && r >= b + 14 && !(r > 215 && g < 60 && b < 60)) {
+          sSumX += x;
+          sSumY += y;
+          sCnt++;
+          if (x < sMinX) sMinX = x;
+          if (x > sMaxX) sMaxX = x;
+          if (y < sMinY) sMinY = y;
+          if (y > sMaxY) sMaxY = y;
+        }
+      }
+    }
+    if (sCnt >= 20 && (sMaxX - sMinX) <= eyeSpread * 1.5 && (sMaxY - sMinY) <= 38) {
+      mouthCx = sSumX / sCnt;
+      mSumY = sSumY;
+      mCnt = sCnt;
+      mMinX = sMinX;
+      mMaxX = sMaxX;
+      mMinY = sMinY;
+      mMaxY = sMaxY;
+    }
+  }
+
+  const mouthY = mCnt >= 4 ? clamp(mSumY / mCnt, minMouthY, Math.max(minMouthY + 2, maxMouthY)) : (eyeY + Math.max(eyeRy * 1.25, eyeSpread * 0.72));
+  const mouthRx = mCnt >= 4 ? clamp((mMaxX - mMinX) * 0.58 + 4, 8, Math.max(15, eyeSpread * 0.65)) : Math.max(9, eyeSpread * 0.34);
+  const mouthRy = mCnt >= 4 ? clamp((mMaxY - mMinY) * 0.58 + 4, 7, 17) : 9;
 
   return {
     detected: true,
@@ -270,6 +459,7 @@ function detectFaceLandmarksCV(data, w, h, coreMinX, coreMaxX, solidHeadTopY, ne
     eyeSpread,
     eyeRx,
     eyeRy,
+    mouthCx,
     mouthY,
     mouthRx,
     mouthRy,
@@ -402,6 +592,7 @@ export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetX = 0
   let eyeSpread = clamp(headR * 0.44, 16, 38);
   let eyeRx = clamp(headR * 0.18, 8, 15);
   let eyeRy = clamp(headR * 0.19, 8, 16);
+  let mouthCx = headCx;
   let mouthY = eyeY + Math.max(15, headR * 0.34);
   let mouthRx = 10;
   let mouthRy = 8;
@@ -418,6 +609,7 @@ export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetX = 0
     eyeSpread = cv.eyeSpread;
     eyeRx = cv.eyeRx;
     eyeRy = cv.eyeRy;
+    mouthCx = cv.mouthCx != null ? cv.mouthCx : cv.headCx;
     mouthY = cv.mouthY;
     mouthRx = cv.mouthRx;
     mouthRy = cv.mouthRy;
@@ -425,9 +617,31 @@ export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetX = 0
     detectedIrisColor = cv.detectedIrisColor;
     // Ensure neck split sits strictly below the detected mouth so mouth never splits across head/body!
     if (neckY < mouthY + 18) {
-      neckY = Math.min(maxY - 18, Math.round(mouthY + 22));
+      neckY = Math.min(maxY - 14, Math.round(mouthY + 20));
     }
   }
+
+  // Detect wide hanging twintails / capes / bust-only sprites so head rotation stays smooth without shearing side hair!
+  let hasLongSideOverhang = false;
+  if (neckY < maxY - 22) {
+    const probeY = Math.min(maxY - 6, neckY + 14);
+    let totalRowSpan = 0;
+    const rowOff = probeY * w * 4;
+    let rL = w;
+    let rR = -1;
+    for (let x = 0; x < w; x++) {
+      if (data[rowOff + x * 4 + 3] >= 64) {
+        if (x < rL) rL = x;
+        if (x > rR) rR = x;
+      }
+    }
+    if (rR > rL) totalRowSpan = rR - rL + 1;
+    if (totalRowSpan > coreWidth[probeY] * 1.55 && coreWidth[probeY] > 24) {
+      hasLongSideOverhang = true;
+    }
+  }
+  const isBustOnly = (maxY - mouthY) < headSpan * 0.36;
+  if (isBustOnly) neckY = maxY;
 
   // Apply user fine-tune offsets (X / Y / Eye scale)
   const offXPx = (Number(faceOffsetX) || 0) * headW * 0.008;
@@ -435,12 +649,13 @@ export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetX = 0
   const scaleMul = clamp(1 + (Number(eyeScale) || 0) * 0.012, 0.7, 1.45);
 
   headCx = clamp(headCx + offXPx, 56, w - 56);
+  mouthCx = clamp(mouthCx + offXPx, 48, w - 48);
   eyeY = clamp(eyeY + offYPx, solidHeadTopY + 14, maxY - 30);
-  mouthY = clamp(mouthY + offYPx, eyeY + 10, maxY - 16);
+  mouthY = clamp(mouthY + offYPx, eyeY + 10, maxY - 14);
   eyeRx = clamp(eyeRx * scaleMul, 6, 24);
   eyeRy = clamp(eyeRy * scaleMul, 6, 26);
 
-  const cheekY = eyeY + Math.max(11, eyeRy * 1.55);
+  const cheekY = eyeY + Math.max(11, eyeRy * 1.45);
 
   return {
     minY,
@@ -457,12 +672,15 @@ export function detectCharacterRig(canvas, { rigPreset = 'auto', faceOffsetX = 0
     eyeRx,
     eyeRy,
     cheekY,
+    mouthCx,
     mouthY,
     mouthRx,
     mouthRy,
     cvDetected,
     detectedEyeStyle,
-    detectedIrisColor
+    detectedIrisColor,
+    hasLongSideOverhang,
+    isBustOnly
   };
 }
 
@@ -515,10 +733,13 @@ function sampleMedianFaceColor(canvas, rig) {
   const h = canvas.height;
   const data = ctx.getImageData(0, 0, w, h).data;
   const fallback = { r: 255, g: 233, b: 220 };
-  const center = sampleLocalSkinRing(data, w, h, rig.headCx, (rig.eyeY + rig.mouthY) * 0.5, 4, Math.max(26, rig.eyeSpread * 0.9), fallback);
-  const left = sampleLocalSkinRing(data, w, h, rig.headCx - rig.eyeSpread, rig.eyeY, rig.eyeRx * 1.15, rig.eyeRx * 2.1, center);
-  const right = sampleLocalSkinRing(data, w, h, rig.headCx + rig.eyeSpread, rig.eyeY, rig.eyeRx * 1.15, rig.eyeRx * 2.1, center);
-  const mouth = sampleLocalSkinRing(data, w, h, rig.headCx, rig.mouthY, Math.max(5, rig.mouthRx * 0.9), Math.max(14, rig.mouthRx * 1.9), center);
+  // Sample nose-bridge / lower-center face skin first (never contaminated by colored hair bangs above the eyes!)
+  const bridgeY = rig.eyeY + Math.max(6, (rig.mouthY - rig.eyeY) * 0.42);
+  const center = sampleLocalSkinRing(data, w, h, rig.headCx, bridgeY, 0, Math.max(16, rig.eyeSpread * 0.58), fallback);
+  // Also sample directly beneath each eye (cheek/under-eye skin) to avoid cyan/pink bangs above the eyes!
+  const left = sampleLocalSkinRing(data, w, h, rig.headCx - rig.eyeSpread * 0.75, rig.eyeY + rig.eyeRy * 1.15, 0, Math.max(12, rig.eyeRx * 0.9), center);
+  const right = sampleLocalSkinRing(data, w, h, rig.headCx + rig.eyeSpread * 0.75, rig.eyeY + rig.eyeRy * 1.15, 0, Math.max(12, rig.eyeRx * 0.9), center);
+  const mouth = sampleLocalSkinRing(data, w, h, rig.mouthCx ?? rig.headCx, rig.mouthY, Math.max(5, rig.mouthRx * 0.95), Math.max(14, rig.mouthRx * 1.85), center);
   return { center, left, right, mouth };
 }
 
@@ -687,12 +908,18 @@ function paintRebuiltDynamicFaceOnHead(hctx, rig, faceColors, pose, eyeStylePref
     ? eyeStylePref
     : (rig.detectedEyeStyle || 'chibi-dot');
 
-  // 1. Surgical 3-spot patch (left eye, right eye, mouth) — NEVER touches iconic cheeks or ears!
-  const patchEyeRx = exR * 1.48 + 3;
-  const patchEyeRy = eyR * 1.48 + 3;
+  // 1. Surgical 3-spot patch (left eye, right eye, original mouth) — NEVER touches iconic cheeks or ears!
+  // Limit patch horizontally so left & right patches stay inside eye spread and never overwrite cheeks
+  const patchEyeRx = Math.min(sp * 0.86, exR * 1.42 + 3);
+  const patchEyeRy = eyR * 1.40 + 3;
   paintSurgicalPatch(hctx, cx - sp, ey, patchEyeRx, patchEyeRy, faceColors.left);
   paintSurgicalPatch(hctx, cx + sp, ey, patchEyeRx, patchEyeRy, faceColors.right);
-  paintSurgicalPatch(hctx, cx, my, Math.max(12, rig.mouthRx * 1.55), Math.max(11, rig.mouthRy * 1.55), faceColors.mouth);
+  const origMouthX = rig.mouthCx != null ? rig.mouthCx : cx;
+  paintSurgicalPatch(hctx, origMouthX, my, Math.max(12, rig.mouthRx * 1.55), Math.max(11, rig.mouthRy * 1.55), faceColors.mouth);
+  // If original mouth sat off-center (like Shin-chan), also clean a small center-mouth spot so new mouth sits cleanly
+  if (Math.abs(origMouthX - cx) > 6) {
+    paintSurgicalPatch(hctx, cx, my, 10, 9, faceColors.center);
+  }
 
   // 2. Soft blush on shy/happy if not already a red-cheeked mascot (or subtle extra sparkle-blush on shy)
   if (pose === 'shy') {
@@ -1198,11 +1425,13 @@ export function synthesizeExpressiveChibiPose(baseCanvas, pose, opts = {}) {
   ctx.restore();
 
   // 2. Draw Upper Head pivoting cleanly on neck joint `(rig.headCx, splitY)` with independent tilt/bob!
+  // Damp differential head tilt gently when long twintails/capes overhang below neckY so hair never shears!
+  const headDegEff = rig.hasLongSideOverhang ? art.headDeg * 0.42 : art.headDeg;
   ctx.save();
-  const neckWorldX = rig.headCx + art.headDx;
+  const neckWorldX = rig.headCx + art.headDx * (rig.hasLongSideOverhang ? 0.5 : 1.0);
   const neckWorldY = splitY + art.bodyY + art.headDy;
   ctx.translate(neckWorldX, neckWorldY);
-  if (art.headDeg) ctx.rotate((art.headDeg * Math.PI) / 180);
+  if (headDegEff) ctx.rotate((headDegEff * Math.PI) / 180);
   ctx.scale(art.bodySx * 0.5 + 0.5, art.bodySy * 0.5 + 0.5);
   if (pose === 'sleep') ctx.filter = 'brightness(0.90) saturate(0.86)';
   ctx.drawImage(headCv, -rig.headCx, -splitY);

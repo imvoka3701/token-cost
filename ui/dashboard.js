@@ -5693,6 +5693,10 @@ export function mountDashboard(root, bridge) {
           tolerance: state.creator.cutoutTolerance || 42
         });
         state.creator.slots[poseKey] = processed;
+        if (poseKey === 'idle' && processed?.canvas) {
+          const autoRig = detectCharacterRig(processed.canvas, { rigPreset: state.creator.rigPreset || 'auto' });
+          state.creator.expressionMode = autoRig.cvDetected ? 'anime-face-rebuild' : 'anime-express';
+        }
         state.atelierPreviewPose = poseKey === 'idle' ? 'happy' : poseKey;
         if (!state.creator.name.trim() && file.name) {
           const baseNm = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 20);
@@ -5779,6 +5783,10 @@ export function mountDashboard(root, bridge) {
           tolerance: state.creator.cutoutTolerance || 42
         });
         state.creator.slots.idle = processed;
+        if (processed?.canvas) {
+          const autoRig = detectCharacterRig(processed.canvas, { rigPreset: state.creator.rigPreset || 'auto' });
+          state.creator.expressionMode = autoRig.cvDetected ? 'anime-face-rebuild' : 'anime-express';
+        }
         state.atelierPreviewPose = 'happy';
         state.creator.urlDraft = '';
         showToast(state.lang === 'vi' ? 'Đã nạp ảnh từ link & tự tổng hợp đủ 12 trạng thái!' : 'Image imported from URL & 12 poses ready!');
