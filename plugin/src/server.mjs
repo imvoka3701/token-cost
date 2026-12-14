@@ -163,28 +163,15 @@ export function createTokenCostServer() {
       }
     },
     async (args = {}) => {
-      const waitLiveUsage = () => {
-        if (process.env.TOKEN_COST_NO_BG_USAGE === '1') return Promise.resolve();
-        const hasCachedUsage = Boolean(core.readCachedAntigravityUsage?.());
-        const timeoutMs = hasCachedUsage ? 2500 : 4500;
-        return new Promise((resolve) => {
-          let timer = setTimeout(() => {
-            timer = null;
-            resolve();
-          }, timeoutMs);
-          if (typeof timer.unref === 'function') timer.unref();
-          refreshLiveAntigravityUsage({ force: false })
-            .catch(() => {})
-            .finally(() => {
-              if (timer) clearTimeout(timer);
-              resolve();
-            });
-        });
-      };
-      await Promise.all([
-        refreshLiveFxRate({ force: false }).catch(() => {}),
-        waitLiveUsage()
-      ]);
+      const tStart = Date.now();
+      const hasCachedUsage = Boolean(core.readCachedAntigravityUsage?.());
+      // Start live FX & Antigravity /usage + /credits + models IMMEDIATELY in separate OS processes
+      // so they overlap with synchronous transcript scanning instead of stacking sequentially!
+      const fxPromise = refreshLiveFxRate({ force: false }).catch(() => {});
+      const usagePromise = process.env.TOKEN_COST_NO_BG_USAGE === '1'
+        ? Promise.resolve()
+        : refreshLiveAntigravityUsage({ force: false }).catch(() => {});
+
       const days = args.days != null ? args.days : 30;
       const surface = args.surface || 'all';
       const project = args.project || 'all';
@@ -195,6 +182,25 @@ export function createTokenCostServer() {
         conversationId: args.conversationId || null,
         includeSteps: false
       });
+
+      // Yield to event loop so completed OS child processes (agy /usage & FX) flush before getQuotaStatus reads ag-usage.json
+      const budgetMs = hasCachedUsage ? 2500 : 6500;
+      const remainingMs = Math.max(50, budgetMs - (Date.now() - tStart));
+      await Promise.all([
+        fxPromise,
+        new Promise((resolve) => {
+          let timer = setTimeout(() => {
+            timer = null;
+            resolve();
+          }, remainingMs);
+          if (typeof timer.unref === 'function') timer.unref();
+          usagePromise.finally(() => {
+            if (timer) clearTimeout(timer);
+            resolve();
+          });
+        })
+      ]);
+
       const quota = getQuotaStatus({ summary30d: days === 30 && surface === 'all' ? summary : null });
       const catalog = loadPricingConfig();
       const petProjectScope = project !== 'all' ? project : (catalog.settings?.pet?.projectScope || 'all');
