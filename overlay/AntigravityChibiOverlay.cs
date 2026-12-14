@@ -481,38 +481,38 @@ namespace AntigravityChibiOverlay
         public static int RunSelfTest()
         {
             var r = new WindowProjectRouter();
-            r.RegisterProject("proj-skill", "skill-cost", "d:/skill-cost");
-            r.RegisterProject("proj-netflix", "netflix", "d:/netflix");
+            r.RegisterProject("proj-alpha", "project-alpha", "C:/dev/project-alpha");
+            r.RegisterProject("proj-beta", "project-beta", "C:/dev/project-beta");
 
             IntPtr hwndA = new IntPtr(0x1001);
             IntPtr hwndB = new IntPtr(0x2002);
             long t0 = 1796659000000L;
             Func<IntPtr, bool> bothAlive = h => h == hwndA || h == hwndB;
 
-            // 1. Window A titled generic "Antigravity" starts interactive turn in skill-cost -> binds hwndA -> proj-skill
-            bool learnedA = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-skill", "PreInvocation", 1, t0 - 600, t0, 0.8, bothAlive);
-            if (!learnedA) { Console.Error.WriteLine("FAIL 1: hwndA did not learn proj-skill"); return 1; }
+            // 1. Window A titled generic "Antigravity" starts interactive turn in project-alpha -> binds hwndA -> proj-alpha
+            bool learnedA = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-alpha", "PreInvocation", 1, t0 - 600, t0, 0.8, bothAlive);
+            if (!learnedA) { Console.Error.WriteLine("FAIL 1: hwndA did not learn proj-alpha"); return 1; }
 
-            // 2. While Window A (skill-cost) stays foreground, background netflix fires PostToolUse & PreInvocation #3 -> MUST NOT hijack hwndA!
-            bool hijack1 = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-netflix", "PostToolUse", 2, t0 - 15000, t0 + 1000, 12.0, bothAlive);
-            bool hijack2 = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-netflix", "PreInvocation", 3, t0 - 15000, t0 + 1500, 0.5, bothAlive);
-            if (hijack1 || hijack2) { Console.Error.WriteLine("FAIL 2: background netflix hijacked hwndA"); return 2; }
+            // 2. While Window A (project-alpha) stays foreground, background project-beta fires PostToolUse & PreInvocation #3 -> MUST NOT hijack hwndA!
+            bool hijack1 = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-beta", "PostToolUse", 2, t0 - 15000, t0 + 1000, 12.0, bothAlive);
+            bool hijack2 = r.LearnFromHookEvent(hwndA, true, "Antigravity", "proj-beta", "PreInvocation", 3, t0 - 15000, t0 + 1500, 0.5, bothAlive);
+            if (hijack1 || hijack2) { Console.Error.WriteLine("FAIL 2: background project-beta hijacked hwndA"); return 2; }
 
-            // 3. User switches to Window B ("Antigravity") and submits prompt in netflix -> binds hwndB -> proj-netflix
-            bool learnedB = r.LearnFromHookEvent(hwndB, true, "Antigravity", "proj-netflix", "PreInvocation", 1, t0 + 2000, t0 + 2400, 0.4, bothAlive);
-            if (!learnedB) { Console.Error.WriteLine("FAIL 3: hwndB did not learn proj-netflix"); return 3; }
+            // 3. User switches to Window B ("Antigravity") and submits prompt in project-beta -> binds hwndB -> proj-beta
+            bool learnedB = r.LearnFromHookEvent(hwndB, true, "Antigravity", "proj-beta", "PreInvocation", 1, t0 + 2000, t0 + 2400, 0.4, bothAlive);
+            if (!learnedB) { Console.Error.WriteLine("FAIL 3: hwndB did not learn proj-beta"); return 3; }
 
             // 4. Switching focus between Window A and Window B resolves exact project in auto-hwnd mode even with identical "Antigravity" title!
             string modeA, modeB;
             string resA = r.ResolveForWindow(hwndA, "Antigravity", out modeA);
             string resB = r.ResolveForWindow(hwndB, "Antigravity", out modeB);
-            if (resA != "proj-skill" || modeA != "auto-hwnd") { Console.Error.WriteLine("FAIL 4a: " + resA + "/" + modeA); return 4; }
-            if (resB != "proj-netflix" || modeB != "auto-hwnd") { Console.Error.WriteLine("FAIL 4b: " + resB + "/" + modeB); return 4; }
+            if (resA != "proj-alpha" || modeA != "auto-hwnd") { Console.Error.WriteLine("FAIL 4a: " + resA + "/" + modeA); return 4; }
+            if (resB != "proj-beta" || modeB != "auto-hwnd") { Console.Error.WriteLine("FAIL 4b: " + resB + "/" + modeB); return 4; }
 
-            // 5. Explicit lock to skill-cost hides overlay on Window B (bound to netflix) and keeps showing on Window A!
-            r.SetLock("proj-skill", "skill-cost", "d:/skill-cost");
-            if (r.ShouldHideForOtherProjectWindow(hwndA, "Antigravity")) { Console.Error.WriteLine("FAIL 5a: locked skill-cost hid on hwndA"); return 5; }
-            if (!r.ShouldHideForOtherProjectWindow(hwndB, "Antigravity")) { Console.Error.WriteLine("FAIL 5b: locked skill-cost did NOT hide on hwndB"); return 5; }
+            // 5. Explicit lock to project-alpha hides overlay on Window B (bound to project-beta) and keeps showing on Window A!
+            r.SetLock("proj-alpha", "project-alpha", "C:/dev/project-alpha");
+            if (r.ShouldHideForOtherProjectWindow(hwndA, "Antigravity")) { Console.Error.WriteLine("FAIL 5a: locked project-alpha hid on hwndA"); return 5; }
+            if (!r.ShouldHideForOtherProjectWindow(hwndB, "Antigravity")) { Console.Error.WriteLine("FAIL 5b: locked project-alpha did NOT hide on hwndB"); return 5; }
             r.SetLock("all", "", "");
 
             // 6. Per-model-group quota resolution: Claude Sonnet 5.5 -> claude_gpt (40.8% used = 59.2% left); Gemini 4 Neon -> gemini (4% used = 96% left)
@@ -539,7 +539,7 @@ namespace AntigravityChibiOverlay
 
             // 7. Prune closed window B leaves only hwndA
             r.PruneDeadWindows(h => h == hwndA);
-            if (r.BoundWindowCount != 1 || r.GetBoundProjectForHwnd(hwndA) != "proj-skill") { Console.Error.WriteLine("FAIL 7: PruneDeadWindows failed"); return 7; }
+            if (r.BoundWindowCount != 1 || r.GetBoundProjectForHwnd(hwndA) != "proj-alpha") { Console.Error.WriteLine("FAIL 7: PruneDeadWindows failed"); return 7; }
 
             Console.WriteLine("SELF_TEST_ROUTING_PASS (7/7)");
             return 0;
@@ -5577,7 +5577,7 @@ namespace AntigravityChibiOverlay
 
         private void ApplyScale()
         {
-            double px = Math.Round(132.0 * ClampVal(_scale, 0.6, 1.5));
+            double px = Math.Round(132.0 * ClampVal(_scale, 0.6, 1.6));
             Width = px;
             Height = px;
             if (_img != null)
@@ -5733,13 +5733,20 @@ namespace AntigravityChibiOverlay
                     }
                 }
             }
+            // Global crash shield so transient GPU/DPI/file/Win32 errors never show a Windows crash dialog
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { };
             // SoftwareOnly eliminates DirectX 9 MILCore GPU surface + D3D9 allocation (~40-50 MB RAM saved immediately!)
             RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
             CliOptions cli = ParseCli(args);
             if (!string.IsNullOrEmpty(cli.SnapshotPath))
             {
-                var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-                app.Run(new OverlayWindow(cli));
+                try
+                {
+                    var snapApp = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+                    snapApp.DispatcherUnhandledException += (s, e) => { e.Handled = true; };
+                    snapApp.Run(new OverlayWindow(cli));
+                }
+                catch { }
                 return;
             }
             bool createdNew;
@@ -5756,8 +5763,10 @@ namespace AntigravityChibiOverlay
                 try
                 {
                     var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+                    app.DispatcherUnhandledException += (s, e) => { e.Handled = true; };
                     app.Run(new OverlayWindow(cli));
                 }
+                catch { }
                 finally
                 {
                     try { mutex.ReleaseMutex(); } catch { }

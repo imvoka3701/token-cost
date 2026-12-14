@@ -180,7 +180,7 @@ export function createTokenCostServer() {
         });
       };
       await Promise.all([
-        refreshLiveFxRate({ force: false }),
+        refreshLiveFxRate({ force: false }).catch(() => {}),
         waitLiveUsage()
       ]);
       const days = args.days != null ? args.days : 30;
@@ -430,7 +430,7 @@ export function createTokenCostServer() {
       _meta: { ui: { visibility: ['model', 'app'] } }
     },
     async (args = {}) => {
-      await refreshLiveFxRate({ force: Boolean(args.refreshFx) });
+      await refreshLiveFxRate({ force: Boolean(args.refreshFx) }).catch(() => {});
       const cfg = loadPricingConfig();
       const models = Object.values(cfg.models);
       const lines = [
@@ -524,7 +524,7 @@ export function createTokenCostServer() {
       _meta: { ui: { visibility: ['model', 'app'] } }
     },
     async (args = {}) => {
-      if (args.refreshFx) await refreshLiveFxRate({ force: true });
+      if (args.refreshFx) await refreshLiveFxRate({ force: true }).catch(() => {});
       const cfg = args.settings || args.resetDefaults ? savePricingConfig(args) : loadPricingConfig();
       if (args?.settings?.pet && typeof args.settings.pet.projectScope === 'string') {
         try {
@@ -944,6 +944,17 @@ export function createTokenCostServer() {
 }
 
 if (require.main === module) {
+  process.stdout.on('error', (err) => {
+    if (err && (err.code === 'EPIPE' || err.code === 'ERR_STREAM_DESTROYED')) process.exit(0);
+  });
+  process.on('unhandledRejection', (err) => {
+    console.error('[token-cost-mcp] unhandledRejection:', err?.message || err);
+  });
+  process.on('uncaughtException', (err) => {
+    if (err && (err.code === 'EPIPE' || err.code === 'ERR_STREAM_DESTROYED')) process.exit(0);
+    console.error('[token-cost-mcp] uncaughtException:', err?.message || err);
+  });
+
   const server = createTokenCostServer();
   const transport = new StdioServerTransport();
   server.connect(transport).catch((err) => {

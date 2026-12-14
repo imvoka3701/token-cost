@@ -53,7 +53,12 @@ const bridge = {
     }
     if (res?.structuredContent) return res.structuredContent;
     const txt = res?.content?.[0]?.text;
-    return txt ? JSON.parse(txt) : null;
+    if (!txt) return null;
+    try {
+      return JSON.parse(txt);
+    } catch {
+      return { text: txt };
+    }
   },
   canSendMessage() {
     try {
@@ -100,6 +105,12 @@ app.connect().then(async () => {
   setTimeout(async () => {
     if (!hasData) {
       try {
+        const dash = await bridge.callTool('open_dashboard', {});
+        if (dash && typeof dash === 'object' && dash.summary) {
+          hasData = true;
+          if (initialCb) initialCb(dash);
+          return;
+        }
         const [summary, today, catalog, quota] = await Promise.all([
           bridge.callTool('get_usage_summary', { days: 30, surface: 'all' }),
           bridge.callTool('get_usage_summary', { days: 1, surface: 'all', limitSessions: 5 }),
@@ -111,7 +122,7 @@ app.connect().then(async () => {
           initialCb({
             initialTab: 'overview',
             summary,
-            todayTotals: today.totals,
+            todayTotals: today?.totals || null,
             quota,
             catalog
           });
@@ -121,4 +132,4 @@ app.connect().then(async () => {
       }
     }
   }, 350);
-});
+}).catch(() => {});

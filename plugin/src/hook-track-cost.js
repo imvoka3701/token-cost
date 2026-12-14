@@ -239,6 +239,13 @@ function ensureWindowOverlayAlive(cfg) {
   }
 }
 
+let _hookOutputSent = false;
+function emitHookOutputOnce(str) {
+  if (_hookOutputSent) return;
+  _hookOutputSent = true;
+  try { process.stdout.write(str); } catch {}
+}
+
 async function main() {
   if (process.argv.includes('--bg-refresh-usage')) {
     await refreshLiveAntigravityUsage({ force: true }).catch(() => {});
@@ -298,7 +305,8 @@ async function main() {
         let minRemPct = null;
         const cachedAg = readCachedAntigravityUsage();
         if (cachedAg && Array.isArray(cachedAg.groups) && cachedAg.groups.length > 0) {
-          const wantClaude = String(payload.modelName || '').toLowerCase().includes('claude');
+          const lowModel = String(payload.modelName || '').toLowerCase();
+          const wantClaude = lowModel.includes('claude') || lowModel.includes('gpt');
           const grp = cachedAg.groups.find((g) => g.id === (wantClaude ? 'claude_gpt' : 'gemini')) || cachedAg.groups[0];
           const rems = [grp?.fiveHour?.remainingPct, grp?.weekly?.remainingPct].filter((v) => v != null && Number.isFinite(v));
           if (rems.length > 0) minRemPct = Math.min(...rems);
@@ -325,7 +333,7 @@ async function main() {
         outJson = '{}';
       }
 
-      process.stdout.write(outJson);
+      emitHookOutputOnce(outJson);
       return;
     }
 
@@ -362,7 +370,7 @@ async function main() {
           transcriptPath: normTp
         });
       }
-      process.stdout.write('{}');
+      emitHookOutputOnce('{}');
       return;
     }
 
@@ -386,7 +394,7 @@ async function main() {
         activeTool: toolName,
         error: payload.error ? String(payload.error).slice(0, 120) : null
       }, hookProj);
-      process.stdout.write('{}');
+      emitHookOutputOnce('{}');
       return;
     }
 
@@ -632,7 +640,7 @@ async function main() {
       }
 
       if (mdBlocks.length > 0) {
-        process.stdout.write(
+        emitHookOutputOnce(
           JSON.stringify({
             injectSteps: [
               {
@@ -648,10 +656,21 @@ async function main() {
       }
     }
 
-    process.stdout.write('{}');
+    emitHookOutputOnce('{}');
   } catch {
-    process.stdout.write('{}');
+    emitHookOutputOnce('{}');
   }
 }
 
-main();
+process.on('uncaughtException', () => {
+  if (!process.argv.includes('--bg-refresh-usage')) emitHookOutputOnce('{}');
+  process.exit(0);
+});
+process.on('unhandledRejection', () => {
+  if (!process.argv.includes('--bg-refresh-usage')) emitHookOutputOnce('{}');
+  process.exit(0);
+});
+
+main().catch(() => {
+  if (!process.argv.includes('--bg-refresh-usage')) emitHookOutputOnce('{}');
+});
