@@ -367,7 +367,10 @@ function checkMilestoneInlineAlert({
   let userMarkdown = null;
   const minRem = quota?.minRemainingPct;
   const planLabel = quota?.plan?.label || 'Antigravity';
-  const resetHint = fmtMinsShort(quota?.window5h?.nextReleaseInMinutes, lang);
+  const r5 = quota?.window5h?.remainingPct;
+  const r7 = quota?.window7d?.remainingPct;
+  const isWeeklyBottleneck = r7 != null && Number.isFinite(r7) && (r5 == null || !Number.isFinite(r5) || r7 < r5);
+  const resetHint = fmtMinsShort(isWeeklyBottleneck ? quota?.window7d?.nextReleaseInMinutes : quota?.window5h?.nextReleaseInMinutes, lang);
   const altGroup = quota?.pacing?.alternateGroup;
 
   if (minRem != null && Number.isFinite(minRem) && minRem <= 15 && !entry.low15) {

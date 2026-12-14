@@ -72,6 +72,21 @@ const bridge = {
     });
     if (res?.isError) throw new Error('Host rejected message');
     return res;
+  },
+  async downloadFile(filename, mimeType, textContent) {
+    try {
+      if (app.getHostCapabilities()?.downloadFile && typeof app.downloadFile === 'function') {
+        const res = await app.downloadFile({
+          contents: [{
+            uri: `file:///${encodeURIComponent(filename)}`,
+            mimeType,
+            text: String(textContent || '')
+          }]
+        });
+        if (!res?.isError) return true;
+      }
+    } catch {}
+    return false;
   }
 };
 

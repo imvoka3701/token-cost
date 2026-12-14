@@ -186,7 +186,7 @@ function matchWorkspaceFiles(rawPrompt, workspaceDir) {
 function recommendModelForPlan(taskType, planId, { minRemainingPct = null, alternateGroup = null } = {}) {
   const isTightPlan = planId === 'free' || planId === 'plus' || planId === 'pro';
   const isLowLiveQuota = minRemainingPct != null && Number.isFinite(minRemainingPct) && minRemainingPct <= 30;
-  const isCritLiveQuota = minRemainingPct != null && Number.isFinite(minRemainingPct) && minRemainingPct <= 15;
+  const isCritLiveQuota = minRemainingPct != null && Number.isFinite(minRemainingPct) && minRemainingPct <= 20;
 
   if (planId === 'free') {
     return {
@@ -247,13 +247,15 @@ function recommendModelForPlan(taskType, planId, { minRemainingPct = null, alter
 
   // feature_impl / general_code
   if (isTightPlan || isLowLiveQuota) {
+    const altVi = alternateGroup ? ` Hoặc chuyển sang nhóm ${alternateGroup.name} đang còn ${Math.round(alternateGroup.remainingPct)}%.` : '';
+    const altEn = alternateGroup ? ` Or switch to ${alternateGroup.name} (${Math.round(alternateGroup.remainingPct)}% left).` : '';
     return {
       modelId: 'gemini-4-hydrogen',
       reasonVi: isLowLiveQuota
-        ? `Quota còn ${Math.round(minRemainingPct)}% — ưu tiên code bằng Gemini 4 Hydrogen, chỉ lên Neon cho khúc mắc khó.`
+        ? `Quota còn ${Math.round(minRemainingPct)}% — ưu tiên code bằng Gemini 4 Hydrogen, chỉ lên Neon cho khúc mắc khó.${altVi}`
         : 'Gói Plus/Pro nên code chính bằng Gemini 4 Hydrogen, chỉ nâng lên Neon khi xử lý logic phức tạp.',
       reasonEn: isLowLiveQuota
-        ? `${Math.round(minRemainingPct)}% quota left — implement on Gemini 4 Hydrogen and reserve Neon for hard bugs.`
+        ? `${Math.round(minRemainingPct)}% quota left — implement on Gemini 4 Hydrogen and reserve Neon for hard bugs.${altEn}`
         : 'On Plus/Pro, implement primarily with Gemini 4 Hydrogen and escalate to Neon only for hard logic.'
     };
   }
@@ -385,6 +387,7 @@ function analyzeAndOptimizePrompt({
   projectId = null,
   pinnedFiles = [],
   lang = 'vi',
+  liveGroups = null,
   geminiHome = null,
   configPath = null
 } = {}) {
@@ -401,14 +404,17 @@ function analyzeAndOptimizePrompt({
   let rem7 = remaining7dPct != null && Number.isFinite(Number(remaining7dPct)) ? Number(remaining7dPct) : null;
   let alternateGroup = null;
 
-  if (rem5 == null && rem7 == null && !geminiHome && !configPath) {
-    const liveUsage = readCachedAntigravityUsage();
-    if (Array.isArray(liveUsage?.groups) && liveUsage.groups.length > 0) {
-      const wantClaude = String(currentModel || '').toLowerCase().includes('claude');
-      const grp = liveUsage.groups.find((g) => g.id === (wantClaude ? 'claude_gpt' : 'gemini')) || liveUsage.groups[0];
+  if (rem5 == null && rem7 == null) {
+    const groups = Array.isArray(liveGroups)
+      ? liveGroups
+      : (!geminiHome && !configPath ? readCachedAntigravityUsage()?.groups : null);
+    if (Array.isArray(groups) && groups.length > 0) {
+      const lowCur = String(currentModel || '').toLowerCase();
+      const wantClaude = lowCur.includes('claude') || lowCur.includes('gpt');
+      const grp = groups.find((g) => g.id === (wantClaude ? 'claude_gpt' : 'gemini')) || groups[0];
       if (grp?.fiveHour?.remainingPct != null && profile.has5hWindow) rem5 = grp.fiveHour.remainingPct;
       if (grp?.weekly?.remainingPct != null) rem7 = grp.weekly.remainingPct;
-      const other = liveUsage.groups.find((g) => g.id !== grp.id);
+      const other = groups.find((g) => g.id !== grp.id);
       const otherRem = [other?.fiveHour?.remainingPct, other?.weekly?.remainingPct].filter((v) => v != null);
       if (other && otherRem.length) {
         const otherMin = Math.min(...otherRem);

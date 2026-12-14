@@ -623,7 +623,7 @@ namespace AntigravityChibiOverlay
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const int OVERLAY_REV = 264;
+        private const int OVERLAY_REV = 266;
         private const int MAX_SPAWNED_CHIBIS = 5; // 1 Leader + up to 4 Squad Companions
         private const int MAX_LIVE_FRAMES_NORMAL = 14;
         private const int MAX_LIVE_FRAMES_ECO = 8;
@@ -2275,7 +2275,7 @@ namespace AntigravityChibiOverlay
             int softLimit = Math.Max(60, Math.Min(180, _ramBudgetMb));
             int hardLimit = softLimit + 35;
             bool sysPressure = _lastSysRamPct >= 80;
-            bool sysCritical = _lastSysRamPct >= 92;
+            bool sysCritical = _lastSysRamPct >= 97 && ramMb > softLimit * 0.9;
             _ecoMode = sysPressure || ramMb > softLimit * 0.85;
 
             double trimTriggerMb = sysPressure ? Math.Min(softLimit * 0.72, 62.0) : (softLimit * 0.85);
@@ -2586,7 +2586,12 @@ namespace AntigravityChibiOverlay
                 var pet = settings["pet"] as Dictionary<string, object>;
                 if (pet == null) return changed;
 
-                string nextBot = NormalizeBotId(GetStr(pet, "skin"));
+                string rawSkin = GetStr(pet, "skin").Trim();
+                if (rawSkin.StartsWith("u-", StringComparison.OrdinalIgnoreCase) && !_bots.ContainsKey(rawSkin))
+                {
+                    ReloadCustomBotsCatalog();
+                }
+                string nextBot = NormalizeBotId(rawSkin);
                 if (nextBot != _activeBot) { _activeBot = nextBot; changed = true; }
 
                 string nextAcc = NormalizeAccessoryId(GetStr(pet, "accessory"));
@@ -2630,7 +2635,7 @@ namespace AntigravityChibiOverlay
 
                 if (pet.ContainsKey("scale"))
                 {
-                    double sc = Clamp(Convert.ToDouble(pet["scale"], CultureInfo.InvariantCulture), 0.6, 1.5);
+                    double sc = Clamp(Convert.ToDouble(pet["scale"], CultureInfo.InvariantCulture), 0.6, 1.6);
                     if (Math.Abs(sc - _scale) > 0.009) { _scale = sc; _lastRenderedSpriteKey = ""; changed = true; }
                 }
                 if (pet.ContainsKey("showBubble"))
@@ -2669,10 +2674,18 @@ namespace AntigravityChibiOverlay
                     var arr = (ArrayList)pet["squad"];
                     var nextSquad = new List<string>();
                     int maxExtras = MAX_SPAWNED_CHIBIS - 1;
+                    var seenSquad = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    seenSquad.Add(_activeBot);
                     for (int si = 0; si < arr.Count && nextSquad.Count < maxExtras; si++)
                     {
-                        string rawSid = arr[si] != null ? arr[si].ToString() : "";
-                        if (!string.IsNullOrWhiteSpace(rawSid)) nextSquad.Add(NormalizeBotId(rawSid));
+                        string rawSid = arr[si] != null ? arr[si].ToString().Trim() : "";
+                        if (string.IsNullOrWhiteSpace(rawSid)) continue;
+                        if (rawSid.StartsWith("u-", StringComparison.OrdinalIgnoreCase) && !_bots.ContainsKey(rawSid))
+                        {
+                            ReloadCustomBotsCatalog();
+                        }
+                        string normSid = NormalizeBotId(rawSid);
+                        if (seenSquad.Add(normSid)) nextSquad.Add(normSid);
                     }
                     bool squadDiff = nextSquad.Count != _squadBotIds.Count;
                     if (!squadDiff)
@@ -2829,24 +2842,7 @@ namespace AntigravityChibiOverlay
                     return;
                 }
 
-                long prSyncMs = (long)GetDouble(doc, "pricingUpdatedAtMs");
-                if (prSyncMs > _lastPricingSyncMs)
-                {
-                    _lastPricingSyncMs = prSyncMs;
-                    SyncPricingImmediate(true);
-                    if (_shouldCloseFromPricing) return;
-                }
-
-                // 0. Explicit wake signal when user toggles "Hiện Shin Chibi" ON inside Token Cost WebView2
-                long wakeMs = (long)GetDouble(doc, "wakeOverlayAtMs");
-                if (wakeMs > _lastWakeOverlayMs && (nowUnixMs - wakeMs) <= 4000)
-                {
-                    _lastWakeOverlayMs = wakeMs;
-                    _launchGraceUntilUtc = now.AddSeconds(3.0);
-                    TrackAntigravityWindow(now, true);
-                }
-
-                // 0b. Reload custom Chibi catalog when user creates/edits/deletes a custom character
+                // 0a. Reload custom Chibi catalog BEFORE pricing sync so newly created u-* skins resolve immediately
                 long cbMs = (long)GetDouble(doc, "customBotsUpdatedAtMs");
                 if (cbMs > _lastCustomBotsMs)
                 {
@@ -2880,6 +2876,24 @@ namespace AntigravityChibiOverlay
                         if (_bubbleHost != null) _bubbleHost.ContextMenu = rebuiltMenu;
                     }
                     ApplySpriteAndText();
+                }
+
+                // 0b. Instant pricing sync (skin / squad / accessory / scope changes)
+                long prSyncMs = (long)GetDouble(doc, "pricingUpdatedAtMs");
+                if (prSyncMs > _lastPricingSyncMs)
+                {
+                    _lastPricingSyncMs = prSyncMs;
+                    SyncPricingImmediate(true);
+                    if (_shouldCloseFromPricing) return;
+                }
+
+                // 0c. Explicit wake signal when user toggles "Hiện Shin Chibi" ON inside Token Cost WebView2
+                long wakeMs = (long)GetDouble(doc, "wakeOverlayAtMs");
+                if (wakeMs > _lastWakeOverlayMs && (nowUnixMs - wakeMs) <= 4000)
+                {
+                    _lastWakeOverlayMs = wakeMs;
+                    _launchGraceUntilUtc = now.AddSeconds(3.0);
+                    TrackAntigravityWindow(now, true);
                 }
 
                 // 1. Live pose preview triggered from Settings 12-pose cards
@@ -4368,20 +4382,21 @@ namespace AntigravityChibiOverlay
         private string BuildQuotaPhrase()
         {
             if (_live == null || _live.QuotaSource == "unavailable") return null;
-            if (_live.Quota5hPct >= 0)
+            int rem5 = _live.Quota5hPct >= 0 ? (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota5hPct)) : -1;
+            int rem7 = _live.Quota7dPct >= 0 ? (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota7dPct)) : -1;
+            string grpTag = !string.IsNullOrEmpty(_live.QuotaGroupLabel) ? (" " + _live.QuotaGroupLabel) : "";
+            if (rem7 >= 0 && (rem5 < 0 || (rem7 <= 35 && rem7 < rem5)))
             {
-                int rem5 = (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota5hPct));
+                return rem5 >= 0
+                    ? string.Format("quota tuần{0} còn {1}% (5h còn {2}%)", grpTag, rem7, rem5)
+                    : string.Format("quota tuần{0} còn {1}%", grpTag, rem7);
+            }
+            if (rem5 >= 0)
+            {
                 string rst = FormatResetMinutes(_live.Reset5hMinutes);
-                string grpTag = !string.IsNullOrEmpty(_live.QuotaGroupLabel) ? (" " + _live.QuotaGroupLabel) : "";
                 return rst != null
                     ? string.Format("quota 5h{0} còn {1}% (làm mới sau {2})", grpTag, rem5, rst)
                     : string.Format("quota 5h{0} còn {1}%", grpTag, rem5);
-            }
-            if (_live.Quota7dPct >= 0)
-            {
-                int rem7 = (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota7dPct));
-                string grpTag7 = !string.IsNullOrEmpty(_live.QuotaGroupLabel) ? (" " + _live.QuotaGroupLabel) : "";
-                return string.Format("quota tuần{0} còn {1}%", grpTag7, rem7);
             }
             return null;
         }
@@ -4491,11 +4506,16 @@ namespace AntigravityChibiOverlay
                     string snip = _live.ErrorText.Length > 54 ? _live.ErrorText.Substring(0, 54) : _live.ErrorText;
                     return string.Format("BÁO ĐỘNG! Lượt {0} vừa báo lỗi ({1}). Kiểm tra trước khi thử lại kẻo tốn {2}!", tool, snip, model);
                 }
+                int rem5Alert = (_live != null && _live.Quota5hPct >= 0) ? (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota5hPct)) : -1;
+                int rem7Alert = (_live != null && _live.Quota7dPct >= 0) ? (int)Math.Round(Math.Max(0.0, 100.0 - _live.Quota7dPct)) : -1;
+                bool isWeeklyLow = rem7Alert >= 0 && (rem5Alert < 0 || rem7Alert < rem5Alert);
+                string grpTagAlert = (_live != null && !string.IsNullOrEmpty(_live.QuotaGroupLabel)) ? (" " + _live.QuotaGroupLabel) : "";
+                string winAlert = (isWeeklyLow ? "tuần" : "5h") + grpTagAlert;
                 int remActive = Math.Max(0, (int)Math.Round(GetActiveRemainingPct()));
-                string rst = FormatResetMinutes(_live != null ? _live.Reset5hMinutes : -1);
+                string rst = (!isWeeklyLow && _live != null) ? FormatResetMinutes(_live.Reset5hMinutes) : null;
                 statusText = string.Format("{0} · Còn {1}% quota!", dispName, remActive);
-                return string.Format("CẢNH BÁO QUOTA! Hạn mức chỉ còn {0}%{1} · nay đã tiêu {2}. Đổi từ {3} sang Hydrogen ngay!",
-                    remActive, rst != null ? " (làm mới sau " + rst + ")" : "", todayCost, model);
+                return string.Format("CẢNH BÁO QUOTA! Hạn mức {0} chỉ còn {1}%{2} · nay đã tiêu {3}. Đổi từ {4} sang Hydrogen ngay!",
+                    winAlert, remActive, rst != null ? " (làm mới sau " + rst + ")" : "", todayCost, model);
             }
 
             if (pose == "typing")

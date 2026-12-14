@@ -479,12 +479,274 @@ export function renderSynthesizedVariant(baseCanvas, pose, opts = {}) {
   };
 }
 
-function canvasToPreferredDataUrl(canvas, quality = 0.9) {
-  try {
-    const webp = canvas.toDataURL('image/webp', quality);
-    if (webp && webp.startsWith('data:image/webp')) return webp;
-  } catch {}
+function canvasToPreferredDataUrl(canvas, quality = 0.9, maxChars = 2_400_000) {
+  const qualities = [quality, 0.82, 0.72];
+  for (const q of qualities) {
+    try {
+      const webp = canvas.toDataURL('image/webp', q);
+      if (webp && webp.startsWith('data:image/webp') && webp.length <= maxChars) return webp;
+    } catch {}
+  }
   return canvas.toDataURL('image/png');
+}
+
+const ZIP_MAX_ENTRIES = 64;
+const ZIP_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+const POSE_FILENAME_ALIASES = {
+  idle: 'idle', stand: 'idle', standing: 'idle', default: 'idle', base: 'idle', normal: 'idle',
+  walk1: 'walk1', walk: 'walk1', run1: 'walk1', step1: 'walk1', left: 'walk1',
+  walk2: 'walk2', run2: 'walk2', step2: 'walk2', right: 'walk2',
+  typing: 'typing', type: 'typing', keyboard: 'typing', write: 'typing',
+  peek: 'peek', look: 'peek', inspect: 'peek', curious: 'peek',
+  thinking: 'thinking', think: 'thinking', ponder: 'thinking',
+  working: 'working', work: 'working', code: 'working', coding: 'working', tool: 'working',
+  happy: 'happy', done: 'happy', cheer: 'happy', celebrate: 'happy', joy: 'happy', smile: 'happy',
+  alert: 'alert', warn: 'alert', warning: 'alert', error: 'alert', shock: 'alert', panic: 'alert',
+  sleep: 'sleep', sleeping: 'sleep', zzz: 'sleep', rest: 'sleep', nap: 'sleep',
+  butt: 'butt', dance: 'butt', groove: 'butt', wiggle: 'butt', stretch: 'butt',
+  shy: 'shy', blush: 'shy', bashful: 'shy', cute: 'shy'
+};
+
+async function inflateRawBytes(compBytes) {
+  if (typeof DecompressionStream === 'function') {
+    const stream = new Blob([compBytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const ab = await new Response(stream).arrayBuffer();
+    return new Uint8Array(ab);
+  }
+  throw new Error('Trình duyệt hiện tại không hỗ trợ giải nén ZIP (Deflate).');
+}
+
+/**
+ * Pure zero-dependency PKZIP reader (supports STORED method 0 + DEFLATE method 8).
+ * Blocks zip-bombs (>64 files or >25MB uncompressed) and directory traversal (`../`).
+ */
+export async function extractZipEntries(arrayBuffer) {
+  const bytes = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
+  if (bytes.length < 22) throw new Error('File ZIP không hợp lệ hoặc bị hỏng.');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  // Locate End of Central Directory signature (0x06054b50)
+  let eocd = -1;
+  const minScan = Math.max(0, bytes.length - 65558);
+  for (let i = bytes.length - 22; i >= minScan; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('Không tìm thấy cấu trúc ZIP hợp lệ.');
+
+  const totalEntries = view.getUint16(eocd + 10, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (totalEntries === 0) throw new Error('File ZIP trống.');
+  if (totalEntries > ZIP_MAX_ENTRIES) {
+    throw new Error(`File ZIP chứa quá nhiều tệp (${totalEntries} > ${ZIP_MAX_ENTRIES}).`);
+  }
+
+  const dec = new TextDecoder('utf-8', { fatal: false });
+  const entries = [];
+  let p = cdOffset;
+  let totalUncomp = 0;
+
+  for (let idx = 0; idx < totalEntries; idx++) {
+    if (p + 46 > bytes.length || view.getUint32(p, true) !== 0x02014b50) break;
+    const method = view.getUint16(p + 10, true);
+    const compSize = view.getUint32(p + 20, true);
+    const uncompSize = view.getUint32(p + 24, true);
+    const nameLen = view.getUint16(p + 28, true);
+    const extraLen = view.getUint16(p + 30, true);
+    const commentLen = view.getUint16(p + 32, true);
+    const localOff = view.getUint32(p + 42, true);
+    const rawName = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen)).replace(/\\/g, '/');
+    p += 46 + nameLen + extraLen + commentLen;
+
+    if (!rawName || rawName.endsWith('/')) continue;
+    if (rawName.startsWith('/') || rawName.includes('../') || rawName.startsWith('__MACOSX/')) continue;
+    const baseName = rawName.split('/').pop() || '';
+    if (!baseName || baseName.startsWith('._')) continue;
+
+    totalUncomp += uncompSize;
+    if (totalUncomp > ZIP_MAX_TOTAL_BYTES) {
+      throw new Error('File ZIP vượt quá giới hạn giải nén an toàn (25 MB).');
+    }
+
+    if (localOff + 30 > bytes.length || view.getUint32(localOff, true) !== 0x04034b50) continue;
+    const lhNameLen = view.getUint16(localOff + 26, true);
+    const lhExtraLen = view.getUint16(localOff + 28, true);
+    const dataStart = localOff + 30 + lhNameLen + lhExtraLen;
+    if (dataStart + compSize > bytes.length) continue;
+
+    const compSlice = bytes.subarray(dataStart, dataStart + compSize);
+    let data;
+    if (method === 0) {
+      data = compSlice.slice();
+    } else if (method === 8) {
+      data = await inflateRawBytes(compSlice);
+    } else {
+      continue;
+    }
+    entries.push({ path: rawName, name: baseName, data });
+  }
+  return entries;
+}
+
+function bytesToImageDataUrl(bytes, ext) {
+  const mimeMap = {
+    png: 'image/png',
+    webp: 'image/webp',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    svg: 'image/svg+xml'
+  };
+  const mime = mimeMap[ext] || 'image/png';
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return `data:${mime};base64,${btoa(bin)}`;
+}
+
+/**
+ * Auto-slice a composite 12-pose sprite strip (`sheetDataUrl`) back into 12 normalized PNG frames
+ * so compact `.chibipack` files without an embedded `frames` map import seamlessly.
+ */
+export async function sliceSheetDataUrlToPoseFrames(sheetDataUrl) {
+  const img = await loadImageFromBlobOrUrl(sheetDataUrl);
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (iw < 32 || ih < 32) throw new Error('Ảnh sprite strip không hợp lệ.');
+  const isStrip12 = iw >= ih * 8;
+  const cellW = isStrip12 ? (iw / PET_STATES.length) : iw;
+  const frames = {};
+  const sockets = {};
+  for (let i = 0; i < PET_STATES.length; i++) {
+    const pose = PET_STATES[i];
+    const c = document.createElement('canvas');
+    c.width = FRAME_SIZE;
+    c.height = FRAME_SIZE;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    const sx = isStrip12 ? Math.round(i * cellW) : 0;
+    const sw = isStrip12 ? Math.max(1, Math.round(cellW)) : iw;
+    ctx.drawImage(img, sx, 0, sw, ih, 0, 0, FRAME_SIZE, FRAME_SIZE);
+    frames[pose] = c.toDataURL('image/png');
+    sockets[pose] = measureCrownSocket(ctx, FRAME_SIZE);
+    if (!isStrip12) break;
+  }
+  return { frames, sockets };
+}
+
+/**
+ * Parse an uploaded `.zip` archive into either a direct `.chibipack` bundle
+ * or normalized Chibi pose slots (supports zipped custom-bot folders, pose PNG sets, sprite sheets, or 1 image).
+ */
+export async function parseChibiZipArchive(fileOrBuffer, { autoCutout = true, tolerance = 42, fileName = '' } = {}) {
+  const buf = fileOrBuffer instanceof ArrayBuffer || ArrayBuffer.isView(fileOrBuffer)
+    ? fileOrBuffer
+    : await fileOrBuffer.arrayBuffer();
+  const entries = await extractZipEntries(buf);
+  if (entries.length === 0) {
+    throw new Error('Không tìm thấy tệp Chibi (.chibipack / .json / .png / .webp / .jpg) nào trong file ZIP.');
+  }
+
+  const dec = new TextDecoder('utf-8');
+  let sideMeta = null;
+
+  // 1. Direct `.chibipack` / `.json` character bundle inside ZIP
+  for (const ent of entries) {
+    const low = ent.name.toLowerCase();
+    if (!low.endsWith('.json') && !low.endsWith('.chibipack')) continue;
+    try {
+      const parsed = JSON.parse(dec.decode(ent.data));
+      const src = (parsed && typeof parsed === 'object') ? (parsed.pack || parsed.character || parsed) : null;
+      if (src && typeof src === 'object') {
+        if (src.sheetDataUrl) {
+          return { kind: 'pack', pack: src };
+        }
+        if (src.name || src.sockets || src.modularSpec || src.catchphrase) {
+          sideMeta = src;
+        }
+      }
+    } catch {}
+  }
+
+  // 2. Image files inside ZIP (pose folder, sprite sheet, or single image)
+  const imgExts = new Set(['png', 'webp', 'jpg', 'jpeg', 'svg']);
+  const imgEntries = entries.filter((e) => {
+    const ext = (e.name.split('.').pop() || '').toLowerCase();
+    return imgExts.has(ext);
+  });
+  if (imgEntries.length === 0) {
+    throw new Error('File ZIP không chứa ảnh Chibi (.png/.webp/.jpg/.svg) hay gói .chibipack hợp lệ.');
+  }
+
+  const defaultName = (sideMeta?.name || String(fileName || '').replace(/\.zip$/i, '').replace(/[_-]+/g, ' ').trim()).slice(0, 24) || 'Chibi ZIP';
+
+  if (imgEntries.length === 1) {
+    const only = imgEntries[0];
+    const ext = (only.name.split('.').pop() || 'png').toLowerCase();
+    const dataUrl = bytesToImageDataUrl(only.data, ext);
+    const sliced = await sliceSpriteGridFile(dataUrl, { autoCutout, tolerance });
+    return {
+      kind: 'slots',
+      name: defaultName,
+      subtitle: sideMeta?.subtitle || 'Nhập từ .zip · 12 tư thế',
+      accent: sideMeta?.accent || '#F472B6',
+      catchphrase: sideMeta?.catchphrase || '',
+      slots: sliced.slots,
+      count: sliced.count
+    };
+  }
+
+  // Multiple images: map canonical pose filenames first, then natural sort remaining frames
+  const slots = {};
+  const unmatched = [];
+  for (const ent of imgEntries) {
+    const ext = (ent.name.split('.').pop() || 'png').toLowerCase();
+    const stem = ent.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (stem === 'thumb' || stem === 'thumbnail' || stem === 'preview' || stem === 'sheet' || stem === 'strip') {
+      continue;
+    }
+    const mapped = POSE_FILENAME_ALIASES[stem];
+    if (mapped && !slots[mapped]) {
+      try {
+        slots[mapped] = await processImageDataUrl(bytesToImageDataUrl(ent.data, ext), { autoCutout, tolerance });
+      } catch {}
+    } else {
+      unmatched.push(ent);
+    }
+  }
+
+  if (Object.keys(slots).length === 0) {
+    unmatched.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    for (let i = 0; i < unmatched.length && i < PET_STATES.length; i++) {
+      const ent = unmatched[i];
+      const ext = (ent.name.split('.').pop() || 'png').toLowerCase();
+      try {
+        slots[PET_STATES[i]] = await processImageDataUrl(bytesToImageDataUrl(ent.data, ext), { autoCutout, tolerance });
+      } catch {}
+    }
+  }
+
+  if (!slots.idle) {
+    const firstKey = Object.keys(slots)[0];
+    if (firstKey) slots.idle = slots[firstKey];
+  }
+  if (!slots.idle) {
+    throw new Error('Không tách được khung hình Chibi hợp lệ từ file ZIP này.');
+  }
+
+  return {
+    kind: 'slots',
+    name: defaultName,
+    subtitle: sideMeta?.subtitle || `Nhập từ .zip (${Object.keys(slots).length} dáng)`,
+    accent: sideMeta?.accent || '#F472B6',
+    catchphrase: sideMeta?.catchphrase || '',
+    slots,
+    count: Object.keys(slots).length
+  };
 }
 
 export async function ensureSlotHasCanvas(slot) {

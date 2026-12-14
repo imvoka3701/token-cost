@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 import { execFileSync, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as esbuild from 'esbuild';
@@ -19,6 +20,108 @@ const doOverlay = flags.has('--overlay') || flags.has('--all');
 
 function ensureDir(p) {
   fs.mkdirSync(p, { recursive: true });
+}
+
+const CRC32_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Write a strict PKWARE APPNOTE-compliant ZIP using POSIX `/` forward-slash paths
+ * (avoids PowerShell Compress-Archive backslash `\` paths that break cross-platform ZIP installers).
+ */
+function writePosixZipFromDir(srcDir, outZipPath) {
+  const files = [];
+  const walk = (dir, relBase) => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const ent of entries) {
+      const abs = path.join(dir, ent.name);
+      const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) walk(abs, rel);
+      else if (ent.isFile()) files.push({ abs, rel });
+    }
+  };
+  walk(srcDir, '');
+
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+  const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+
+  for (const f of files) {
+    const raw = fs.readFileSync(f.abs);
+    const nameBuf = Buffer.from(f.rel.replace(/\\/g, '/'), 'utf8');
+    const crc = crc32(raw);
+    const deflated = zlib.deflateRawSync(raw, { level: 6 });
+    const useDeflate = deflated.length < raw.length;
+    const comp = useDeflate ? deflated : raw;
+    const method = useDeflate ? 8 : 0;
+
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);
+    lh.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    lh.writeUInt16LE(method, 8);
+    lh.writeUInt16LE(dosTime, 10);
+    lh.writeUInt16LE(dosDate, 12);
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(comp.length, 18);
+    lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26);
+    lh.writeUInt16LE(0, 28);
+    localParts.push(lh, nameBuf, comp);
+
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE((3 << 8) | 20, 4); // Unix + version 2.0
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0x0800, 8);
+    ch.writeUInt16LE(method, 10);
+    ch.writeUInt16LE(dosTime, 12);
+    ch.writeUInt16LE(dosDate, 14);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(comp.length, 20);
+    ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28);
+    ch.writeUInt16LE(0, 30);
+    ch.writeUInt16LE(0, 32);
+    ch.writeUInt16LE(0, 34);
+    ch.writeUInt16LE(0, 36);
+    ch.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+    ch.writeUInt32LE(offset, 42);
+    centralParts.push(ch, nameBuf);
+
+    offset += lh.length + nameBuf.length + comp.length;
+  }
+
+  const cdBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  fs.writeFileSync(outZipPath, Buffer.concat([...localParts, cdBuf, eocd]));
 }
 
 function copyDir(src, dst) {
@@ -274,22 +377,10 @@ async function main() {
     mirrorDir(PLUGIN_SRC, stageDir, ['plugin.json', 'README.md', 'mcp_config.json', 'hooks.json', 'assets', 'skills', 'hooks', 'dist']);
     const zipOut = path.join(outDir, `token-cost-plugin-${pluginMeta.version || '2.1.0'}.zip`);
     if (fs.existsSync(zipOut)) fs.unlinkSync(zipOut);
-    if (process.platform === 'win32') {
-      execFileSync(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-Command',
-          `Compress-Archive -Path "${path.join(stageDir, '*')}" -DestinationPath "${zipOut}" -Force`
-        ],
-        { stdio: 'inherit' }
-      );
-    } else {
-      execFileSync('zip', ['-rq', zipOut, '.'], { cwd: stageDir, stdio: 'inherit' });
-    }
+    writePosixZipFromDir(stageDir, zipOut);
     fs.rmSync(stageDir, { recursive: true, force: true });
     const zipKb = (fs.statSync(zipOut).size / 1024).toFixed(1);
-    console.log(`[build] Self-contained Plugin ZIP ready (${zipKb} KB): ${zipOut}`);
+    console.log(`[build] Self-contained POSIX Plugin ZIP ready (${zipKb} KB): ${zipOut}`);
   }
 
   if (doVsix) {

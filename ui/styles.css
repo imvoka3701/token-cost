@@ -274,6 +274,9 @@ input[type="number"] { -moz-appearance: textfield; }
   margin: 0 auto;
   padding: 12px 16px 34px;
 }
+html[data-panel-pet="1"] .shell {
+  padding-bottom: 152px;
+}
 
 /* =========================================================
    1. FLOATING LIQUID GLASS DOCK (Sleek, Disciplined Hierarchy)
@@ -1342,14 +1345,46 @@ textarea {
   border-radius: 11px;
   border: 1px solid var(--rim-outer);
   background: var(--glass-inset-bg);
+  font-family: var(--font);
   font-size: 11.5px;
   color: var(--fg-2);
   font-variant-numeric: tabular-nums;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+button.bucket-pill {
+  cursor: pointer;
+}
+button.bucket-pill:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
 }
 .bucket-pill.active {
-  border-color: var(--accent-border);
+  border-color: var(--accent);
   color: var(--fg);
   background: var(--glass-pill-bg);
+  box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.16);
+}
+.bucket-pill.warn {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.bucket-pill.danger {
+  border-color: rgba(244, 63, 94, 0.68);
+  background: rgba(244, 63, 94, 0.10);
+}
+.bucket-pill.danger.active {
+  box-shadow: 0 4px 14px rgba(244, 63, 94, 0.22);
+}
+.bucket-low-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #F43F5E;
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.75);
+  flex-shrink: 0;
+}
+.bucket-pill.warn:not(.danger) .bucket-low-dot {
+  background: #F59E0B;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
 }
 .bucket-pill strong {
   color: var(--fg);
@@ -2711,20 +2746,22 @@ textarea {
   gap: 3px;
   padding: 2px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.62);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.28);
 }
 .stage-bg-btn {
   border: none;
   background: transparent;
-  color: #CBD5E1;
+  color: #E2E8F0;
   font-family: var(--font);
   font-size: 10px;
   font-weight: 650;
   padding: 2.5px 7px;
   border-radius: 6px;
   cursor: pointer;
+}
+.stage-bg-btn:hover {
+  color: #FFFFFF;
 }
 .stage-bg-btn.active {
   background: var(--accent);
@@ -2736,9 +2773,13 @@ textarea {
   font-weight: 700;
   padding: 2.5px 7px;
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.62);
+  background: rgba(15, 23, 42, 0.84);
   color: #7DD3FC;
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+}
+.atelier-stage-viewport[data-stage-bg="light"] .stage-live-badge {
+  background: rgba(15, 23, 42, 0.82);
+  color: #BAE6FD;
 }
 
 .atelier-preview-bubble {
@@ -2823,14 +2864,15 @@ textarea {
 }
 .atelier-preview-acc {
   position: absolute;
+  display: block;
   pointer-events: none;
-  object-fit: contain;
-  background: transparent;
-  backface-visibility: hidden;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-color: transparent;
   transform-origin: 50% 55%;
   transform: rotate(var(--acc-tilt, 0deg));
   z-index: 4;
-  filter: drop-shadow(0 3px 6px rgba(8, 15, 30, 0.24));
 }
 .atelier-preview-acc.behind,
 .pet-accessory.behind {

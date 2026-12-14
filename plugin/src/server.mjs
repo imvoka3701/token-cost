@@ -486,7 +486,8 @@ export function createTokenCostServer() {
                 glassOpacity: z.number().min(15).max(90).optional(),
                 glassBorder: z.number().min(0).max(100).optional(),
                 bgDim: z.number().min(0).max(70).optional(),
-                showRibbons: z.boolean().optional()
+                showRibbons: z.boolean().optional(),
+                hasCustomImage: z.boolean().optional()
               })
               .optional(),
             pet: z
@@ -577,6 +578,15 @@ export function createTokenCostServer() {
           : `- Weekly (7d): ${formatUsd(q.window7d.usedUsd)}`,
         `- Burn rate: ${formatUsd(q.burnRate.lastHourUsd)}/h · Guard=${q.quotaGuard?.mode || 'smart'} · KV Prefix Align=${q.forensics?.prefixAlignmentPct != null ? `${q.forensics.prefixAlignmentPct}%` : 'n/a'} · Batch=${q.forensics?.turnsPer10Tools != null ? `${q.forensics.turnsPer10Tools} turns/10 tools` : 'n/a'}`
       ];
+      if (Array.isArray(q.liveUsage?.groups) && q.liveUsage.groups.length > 0) {
+        for (const g of q.liveUsage.groups) {
+          const p5 = g.fiveHour ? `5h ${g.fiveHour.remainingPct.toFixed(1)}% left` : null;
+          const p7 = g.weekly ? `Weekly ${g.weekly.remainingPct.toFixed(1)}% left` : null;
+          const minG = [g.fiveHour?.remainingPct, g.weekly?.remainingPct].filter((v) => v != null && Number.isFinite(v));
+          const lowTag = minG.length && Math.min(...minG) <= 30 ? ' [LOW <=30%]' : '';
+          lines.push(`- Pool [${g.name}]: ${[p5, p7].filter(Boolean).join(' · ')}${lowTag}`);
+        }
+      }
       return {
         content: [{ type: 'text', text: lines.join('\n') }],
         structuredContent: q
@@ -770,10 +780,10 @@ export function createTokenCostServer() {
       description: 'Persist a custom chibi character (12 normalized PNG poses for Windows Overlay + composite strip for Web UI).',
       inputSchema: {
         id: z.string().optional(),
-        name: z.string().max(30).optional(),
-        subtitle: z.string().max(40).optional(),
+        name: z.string().max(64).optional(),
+        subtitle: z.string().max(80).optional(),
         accent: z.string().optional(),
-        catchphrase: z.string().max(90).optional(),
+        catchphrase: z.string().max(160).optional(),
         sockets: z.record(z.array(z.number())).optional(),
         modularSpec: z.record(z.string()).nullable().optional(),
         thumbDataUrl: z.string().optional(),

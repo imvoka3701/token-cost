@@ -186,14 +186,20 @@ export function getPetDialogue({
   const tool = live.activeTool || live.lastTool || 'tool';
   const isHeavy = Boolean(live.isHeavyModel || /(carbon|argon|opus)/i.test(String(live.model || model)));
 
-  // Quota summary snippet — ALWAYS explicit "còn X%" + active model family pool (Claude vs Gemini)!
+  // Quota summary snippet — ALWAYS explicit "còn X%" + active model family pool (Claude vs Gemini)
+  // AND surface weekly bottleneck when weekly remaining is low (<= 35%) even if 5h is 100%!
   const qGrp = live.quotaGroupLabel ? ` ${live.quotaGroupLabel}` : '';
-  const quotaPhraseVi = rem5 != null
-    ? `quota 5h${qGrp} còn ${rem5}%${reset5Str ? ` (làm mới sau ${reset5Str})` : ''}`
-    : (rem7 != null ? `quota tuần${qGrp} còn ${rem7}%` : null);
-  const quotaPhraseEn = rem5 != null
-    ? `5h${qGrp} quota ${rem5}% left${reset5Str ? ` (resets in ${reset5Str})` : ''}`
-    : (rem7 != null ? `weekly${qGrp} quota ${rem7}% left` : null);
+  const weeklyBottleneck = rem7 != null && (rem5 == null || (rem7 <= 35 && rem7 < rem5));
+  const quotaPhraseVi = weeklyBottleneck
+    ? `quota tuần${qGrp} còn ${rem7}%${rem5 != null ? ` (5h còn ${rem5}%)` : ''}`
+    : (rem5 != null
+        ? `quota 5h${qGrp} còn ${rem5}%${reset5Str ? ` (làm mới sau ${reset5Str})` : ''}`
+        : (rem7 != null ? `quota tuần${qGrp} còn ${rem7}%` : null));
+  const quotaPhraseEn = weeklyBottleneck
+    ? `weekly${qGrp} quota ${rem7}% left${rem5 != null ? ` (5h ${rem5}%)` : ''}`
+    : (rem5 != null
+        ? `5h${qGrp} quota ${rem5}% left${reset5Str ? ` (resets in ${reset5Str})` : ''}`
+        : (rem7 != null ? `weekly${qGrp} quota ${rem7}% left` : null));
 
   // User direct click / poke triggers
   if (customTrigger === 'poke_butt') {
@@ -275,10 +281,15 @@ export function getPetDialogue({
       };
     }
     const remShow = remMin != null ? remMin : 30;
+    const isWeeklyLow = rem7 != null && (rem5 == null || rem7 < rem5);
+    const winVi = isWeeklyLow ? `tuần${qGrp}` : `5h${qGrp}`;
+    const winEn = isWeeklyLow ? `weekly${qGrp}` : `5h${qGrp}`;
+    const rstVi = !isWeeklyLow && reset5Str ? ` (làm mới sau ${reset5Str})` : '';
+    const rstEn = !isWeeklyLow && reset5Str ? ` (resets in ${reset5Str})` : '';
     return {
       text: loc === 'vi'
-        ? `CẢNH BÁO QUOTA! Hạn mức chỉ còn ${remShow}%${reset5Str ? ` (làm mới sau ${reset5Str})` : ''} · nay đã tiêu ${todayCost}. Đổi từ ${model} sang Hydrogen ngay!`
-        : `LOW QUOTA! Only ${remShow}% left${reset5Str ? ` (resets in ${reset5Str})` : ''} · ${todayCost} today. Switch to Hydrogen!`,
+        ? `CẢNH BÁO QUOTA! Hạn mức ${winVi} chỉ còn ${remShow}%${rstVi} · nay đã tiêu ${todayCost}. Đổi từ ${model} sang Hydrogen ngay!`
+        : `LOW QUOTA! Only ${remShow}% ${winEn} left${rstEn} · ${todayCost} today. Switch to Hydrogen!`,
       bubbleStyle: 'jagged',
       badgeText: `${char.name} · ${loc === 'vi' ? `Còn ${remShow}% quota!` : `${remShow}% left!`}`
     };

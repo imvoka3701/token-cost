@@ -968,7 +968,7 @@ function getPlatformCapabilities() {
 }
 
 let _lastOverlaySpawnMs = 0;
-const OVERLAY_REV = 264;
+const OVERLAY_REV = 266;
 
 function isPidAlive(pid) {
   const n = Number(pid);
@@ -1155,25 +1155,25 @@ function softChipBgFromHex(hex) {
 function decodeDataUrlBuffer(dataUrl, maxBytes = 650 * 1024) {
   if (typeof dataUrl !== 'string') return null;
   const trimmed = dataUrl.trim();
-  const m = trimmed.match(/^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  const m = trimmed.match(/^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=\s]+)$/);
   if (m) {
-    const buf = Buffer.from(m[2], 'base64');
+    const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
     if (buf.length === 0 || buf.length > maxBytes) return null;
     return { mime: `image/${m[1]}`, ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf };
   }
-  const svgB64 = trimmed.match(/^data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)$/);
-  const svgUtf = trimmed.match(/^data:image\/svg\+xml(?:;charset=utf-8)?,(.+)$/i);
+  const svgB64 = trimmed.match(/^data:image\/svg\+xml(?:;charset=utf-?8)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+  const svgUtf = trimmed.match(/^data:image\/svg\+xml(?:;(?:charset=)?utf-?8)?,(.+)$/is);
   if (svgB64 || svgUtf) {
     let rawSvg = '';
     try {
-      rawSvg = svgB64 ? Buffer.from(svgB64[1], 'base64').toString('utf8') : decodeURIComponent(svgUtf[1]);
+      rawSvg = svgB64 ? Buffer.from(svgB64[1].replace(/\s+/g, ''), 'base64').toString('utf8') : decodeURIComponent(svgUtf[1]);
     } catch {
       return null;
     }
     const buf = Buffer.from(rawSvg, 'utf8');
     if (buf.length === 0 || buf.length > maxBytes) return null;
-    // Strict SVG XSS guard: allow pure vector markup only
-    if (!/<svg[\s>]/i.test(rawSvg) || /<script|on[a-z]+\s*=|javascript:|<foreignObject|<iframe/i.test(rawSvg)) {
+    // Strict SVG XSS guard with word boundary so valid attributes never false-positive
+    if (!/<svg[\s>]/i.test(rawSvg) || /<script|\bon[a-z]+\s*=|javascript:|<foreignObject|<iframe/i.test(rawSvg)) {
       return null;
     }
     return { mime: 'image/svg+xml', ext: 'svg', buf };
@@ -1259,7 +1259,7 @@ function saveCustomChibi(payload = {}, opts = {}) {
   const decodedPoses = {};
   for (const pose of CANONICAL_POSES) {
     if (posePngs[pose]) {
-      const dec = decodeDataUrlBuffer(posePngs[pose], 420 * 1024);
+      const dec = decodeDataUrlBuffer(posePngs[pose], 650 * 1024);
       if (dec && dec.ext === 'png') {
         decodedPoses[pose] = { buf: dec.buf, dataUrl: posePngs[pose] };
       }
@@ -1267,16 +1267,20 @@ function saveCustomChibi(payload = {}, opts = {}) {
   }
 
   if (!decodedPoses.idle) {
+    const firstPose = Object.values(decodedPoses)[0];
+    if (firstPose) decodedPoses.idle = firstPose;
+  }
+  if (!decodedPoses.idle) {
     throw new Error('At least the base Idle frame (PNG) is required to create a custom chibi.');
   }
 
   const sheetDataUrl = typeof payload.sheetDataUrl === 'string' ? payload.sheetDataUrl.trim() : '';
-  const decSheet = decodeDataUrlBuffer(sheetDataUrl, 1600 * 1024);
+  const decSheet = decodeDataUrlBuffer(sheetDataUrl, 2560 * 1024);
   if (!decSheet) {
     throw new Error('Valid composite sprite strip (sheetDataUrl) is required.');
   }
 
-  const thumbDataUrl = typeof payload.thumbDataUrl === 'string' && decodeDataUrlBuffer(payload.thumbDataUrl, 90 * 1024)
+  const thumbDataUrl = typeof payload.thumbDataUrl === 'string' && decodeDataUrlBuffer(payload.thumbDataUrl, 180 * 1024)
     ? payload.thumbDataUrl.trim()
     : decodedPoses.idle.dataUrl;
 
@@ -1316,7 +1320,7 @@ function saveCustomChibi(payload = {}, opts = {}) {
   const prevMeta = readJsonSafe(path.join(botDir, 'meta.json'), { retries: 1 }).data;
   let cleanModularSpec = null;
   if (payload.modularSpec && typeof payload.modularSpec === 'object') {
-    const allowedKeys = ['archetype', 'outfitStyle', 'headStyle', 'eyeStyle', 'mouthStyle', 'gearProp', 'suitColor', 'hairColor', 'eyeColor', 'skinTone'];
+    const allowedKeys = ['archetype', 'outfitStyle', 'headStyle', 'eyeStyle', 'mouthStyle', 'gearProp', 'suitColor', 'hairColor', 'hairTipColor', 'eyeColor', 'skinTone'];
     const tmpSpec = {};
     for (const k of allowedKeys) {
       if (typeof payload.modularSpec[k] === 'string' && payload.modularSpec[k].trim()) {

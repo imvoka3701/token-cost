@@ -27,7 +27,9 @@ import {
   normalizeSourceCanvasToFrame,
   reprocessRawCanvas,
   renderSynthesizedVariant,
-  buildAi12PosePrompt
+  buildAi12PosePrompt,
+  sliceSheetDataUrlToPoseFrames,
+  parseChibiZipArchive
 } from './chibi-studio.js';
 import {
   AVATAR_PRESETS,
@@ -597,6 +599,7 @@ export function mountDashboard(root, bridge) {
       promptPeek: null
     },
     capabilities: { platform: 'win32', windowOverlaySupported: true },
+    selectedQuotaGroupId: null,
     // Calculator
     calcMode: 'preset',
     activeScenario: 'ui',
@@ -788,10 +791,12 @@ export function mountDashboard(root, bridge) {
       reset5hMinutes: hasModelQuota ? state.petLive.reset5hMinutes : (state.quota?.window5h?.enabled ? state.quota.window5h.nextReleaseInMinutes : state.petLive.reset5hMinutes),
       quotaLow30: hasModelQuota ? Boolean(state.petLive.quotaLow30) : Boolean(state.quota?.isLowQuota30 ?? state.petLive.quotaLow30)
     };
+    const showPanelPet = Boolean(state.pet.enabled && state.pet.mode !== 'window' && state.tab !== 'chibi');
+    document.documentElement.dataset.panelPet = showPanelPet ? '1' : '0';
     petWidget.update({
       pet: {
         ...state.pet,
-        enabled: Boolean(state.pet.enabled && state.pet.mode !== 'window')
+        enabled: showPanelPet
       },
       customChibis: state.customChibis,
       live: mergedLive,
@@ -838,13 +843,21 @@ export function mountDashboard(root, bridge) {
 
   // Dashboard project filter ONLY updates analytics views — NEVER permanently locks Chibi!
   async function applyDashboardProjectFilter(projId, { switchToOverview = false } = {}) {
-    state.project = projId && projId !== 'all' ? String(projId) : 'all';
+    const nextProj = projId && projId !== 'all' ? String(projId) : 'all';
+    const projChanged = nextProj !== state.project;
+    state.project = nextProj;
     state.selectedSession = null;
+    if (projChanged) {
+      state.optPinnedFiles = [];
+    }
     if (switchToOverview) {
       captureTabRect();
       state.tab = 'overview';
     }
     await refreshSummary();
+    if (projChanged && state.optPrompt.trim()) {
+      await runOptimizePrompt({ inPlace: false });
+    }
   }
 
   // Explicit Chibi window lock / unlock (default = 'all' automatic HWND per-window routing)
@@ -885,8 +898,21 @@ export function mountDashboard(root, bridge) {
     render();
   }
 
+  function getActiveChibiDisplayName() {
+    if (state.pet?.customName && String(state.pet.customName).trim()) {
+      return String(state.pet.customName).trim();
+    }
+    const sk = state.pet?.skin || DEFAULT_PET_ID;
+    if (sk.startsWith('u-')) {
+      const cust = (state.customChibis || []).find((c) => c.id === sk);
+      if (cust?.name) return cust.name;
+    }
+    return PET_ROSTER_MAP[sk]?.name || 'Chibi';
+  }
+
   async function setPetMode(nextMode) {
     const mode = nextMode === 'window' ? 'window' : 'panel';
+    const petName = getActiveChibiDisplayName();
     try {
       const patch = mode === 'window' ? { enabled: true, mode } : { mode };
       await persistPet(patch, true);
@@ -896,13 +922,13 @@ export function mountDashboard(root, bridge) {
           await persistPet({ mode: 'panel' }, true);
           render();
           if (state.studioOpen) renderStudioDrawer();
-          showToast(res?.error || (state.lang === 'vi' ? 'Không bật được Shin Overlay.' : 'Could not launch overlay.'));
+          showToast(res?.error || (state.lang === 'vi' ? `Không bật được ${petName} Overlay.` : 'Could not launch overlay.'));
           return;
         }
-        showToast(state.lang === 'vi' ? 'Shin đang chạy khắp cửa sổ Antigravity (tự ẩn khi rời app).' : 'Shin is now running across Antigravity (auto-hides outside Antigravity).');
+        showToast(state.lang === 'vi' ? `${petName} đang chạy khắp cửa sổ Antigravity (tự ẩn khi rời app).` : `${petName} is now running across Antigravity (auto-hides outside Antigravity).`);
       } else {
         await bridge.callTool('control_ag_overlay', { action: 'stop' });
-        showToast(state.lang === 'vi' ? 'Đã đưa Shin về gọn trong tab Token Cost.' : 'Shin is now docked inside Token Cost.');
+        showToast(state.lang === 'vi' ? `Đã đưa ${petName} về gọn trong tab Token Cost.` : `${petName} is now docked inside Token Cost.`);
       }
       render();
       if (state.studioOpen) renderStudioDrawer();
@@ -1488,6 +1514,7 @@ export function mountDashboard(root, bridge) {
 
     const finalTheme = a.textTone === 'light' ? 'light' : a.textTone === 'dark' ? 'dark' : autoTheme;
     docEl.setAttribute('data-theme', finalTheme);
+    docEl.style.colorScheme = finalTheme;
 
     // Apply custom accent color with dark/light legibility guard (--accent-text)
     const pal = deriveAccentPalette(a.accentColor, finalTheme === 'dark');
@@ -1949,17 +1976,21 @@ export function mountDashboard(root, bridge) {
       const ctxTok = state.optUseActiveCtx
         ? (state.quota?.latestActiveSession?.peakContextTokens || state.activeSession?.peakContextTokens || 0)
         : Number(state.optCtxTokens || 0);
-      state.optResult = await bridge.callTool('optimize_prompt', {
+      const hasLiveGroups = Array.isArray(state.quota?.liveUsage?.groups) && state.quota.liveUsage.groups.length > 0;
+      const optPayload = {
         prompt,
         plan: state.quota?.plan?.id || state.catalog?.settings?.subscriptionPlan || 'pro',
         currentModel: state.optModel,
         currentContextTokens: ctxTok,
-        remaining5hPct: state.quota?.window5h?.remainingPct ?? undefined,
-        remaining7dPct: state.quota?.window7d?.remainingPct ?? undefined,
         projectId: state.project !== 'all' ? state.project : (state.detectedProjectId || undefined),
         pinnedFiles: state.optPinnedFiles,
         lang: state.lang
-      });
+      };
+      if (!hasLiveGroups) {
+        if (state.quota?.window5h?.remainingPct != null) optPayload.remaining5hPct = state.quota.window5h.remainingPct;
+        if (state.quota?.window7d?.remainingPct != null) optPayload.remaining7dPct = state.quota.window7d.remainingPct;
+      }
+      state.optResult = await bridge.callTool('optimize_prompt', optPayload);
       if (inPlace) {
         const resMount = root.querySelector('#opt-results-mount');
         const chipMount = root.querySelector('#opt-file-chips-mount');
@@ -2436,6 +2467,21 @@ export function mountDashboard(root, bridge) {
       ? (gm === 'strict' ? 'Guard: Gắt' : gm === 'smart' ? 'Guard: Bật' : 'Guard: Tắt')
       : (gm === 'strict' ? 'Guard: Strict' : gm === 'smart' ? 'Guard: On' : 'Guard: Off');
 
+    const lowLiveGroup = (() => {
+      const grps = Array.isArray(q.liveUsage?.groups) ? q.liveUsage.groups : [];
+      let worst = null;
+      for (const g of grps) {
+        const vals = [g.fiveHour?.remainingPct, g.weekly?.remainingPct].filter((v) => v != null && Number.isFinite(v));
+        if (!vals.length) continue;
+        const m = Math.min(...vals);
+        if (m <= 30 && (!worst || m < worst.minRem)) {
+          const shortName = g.id === 'claude_gpt' ? 'Claude' : 'Gemini';
+          worst = { id: g.id, shortName, minRem: m };
+        }
+      }
+      return worst;
+    })();
+
     return `
       <div class="quota-strip">
         <div class="quota-plan-cluster">
@@ -2444,9 +2490,11 @@ export function mountDashboard(root, bridge) {
           <button class="guard-quick-pill ${gm !== 'off' ? 'on' : ''}" id="btn-cycle-guard" title="${state.lang === 'vi' ? 'Bấm để chuyển chế độ tự động bảo vệ Quota (Tắt / Cân bằng / Gắt)' : 'Click to cycle Quota Guard mode'}">
             ${ICONS.shield} ${esc(guardLbl)}
           </button>
-          ${q.overallStatus === 'critical' || q.overallStatus === 'exceeded' || q.isLowQuota30
-            ? `<span class="tag accent">${state.lang === 'vi' ? 'Quota <= 30%' : 'Low quota'}</span>`
-            : ''}
+          ${lowLiveGroup
+            ? `<button type="button" class="tag accent" data-goto-quota-group="${esc(lowLiveGroup.id)}" style="cursor:pointer;border:1px solid rgba(244,63,94,0.55);" title="${state.lang === 'vi' ? 'Bấm để xem nhóm hạn mức sắp cạn' : 'Click to inspect low quota pool'}">${state.lang === 'vi' ? `${esc(lowLiveGroup.shortName)} còn ${Math.round(lowLiveGroup.minRem)}%` : `${esc(lowLiveGroup.shortName)} ${Math.round(lowLiveGroup.minRem)}% left`}</button>`
+            : (q.overallStatus === 'critical' || q.overallStatus === 'exceeded' || q.isLowQuota30
+                ? `<span class="tag accent">${state.lang === 'vi' ? 'Quota <= 30%' : 'Low quota'}</span>`
+                : '')}
         </div>
         <div class="quota-strip-bars ${pct5 == null ? 'single' : ''}">
           ${pct5 != null ? `
@@ -2568,17 +2616,78 @@ export function mountDashboard(root, bridge) {
     const q = state.quota;
     if (!q) return `<div class="empty">${t.loading}</div>`;
     const vndRate = q.vndPerUsd || state.catalog?.settings?.vndPerUsd || 26075;
-    const w5 = q.window5h;
-    const w7 = q.window7d;
+    const groups = Array.isArray(q.liveUsage?.groups) ? q.liveUsage.groups : [];
+    const activeGroupId = (state.selectedQuotaGroupId && groups.some((g) => g.id === state.selectedQuotaGroupId))
+      ? state.selectedQuotaGroupId
+      : (q.liveUsage?.activeGroupId || groups[0]?.id || null);
+    const selGrp = groups.find((g) => g.id === activeGroupId) || null;
+    const nowMs = Date.now();
+    const severityForUsed = (usedPct) => (usedPct == null ? 'ok' : usedPct >= 99.5 ? 'exceeded' : usedPct >= 80 ? 'critical' : usedPct >= 65 ? 'warning' : 'ok');
+
+    const w5 = (() => {
+      const base5 = q.window5h;
+      if (!selGrp || selGrp.id === q.liveUsage?.activeGroupId || !base5.enabled) return base5;
+      if (!selGrp.fiveHour) return { ...base5, pct: null, remainingPct: null, nextReleaseInMinutes: null };
+      const rMs = selGrp.fiveHour.resetAt ? Date.parse(selGrp.fiveHour.resetAt) : null;
+      return {
+        ...base5,
+        pct: selGrp.fiveHour.usedPct,
+        remainingPct: selGrp.fiveHour.remainingPct,
+        status: severityForUsed(selGrp.fiveHour.usedPct),
+        nextReleaseInMinutes: rMs && rMs > nowMs ? Math.max(1, Math.ceil((rMs - nowMs) / 60000)) : null
+      };
+    })();
+    const w7 = (() => {
+      const base7 = q.window7d;
+      if (!selGrp || selGrp.id === q.liveUsage?.activeGroupId || !selGrp.weekly) return base7;
+      const rMs = selGrp.weekly.resetAt ? Date.parse(selGrp.weekly.resetAt) : null;
+      return {
+        ...base7,
+        pct: selGrp.weekly.usedPct,
+        remainingPct: selGrp.weekly.remainingPct,
+        status: severityForUsed(selGrp.weekly.usedPct),
+        nextReleaseInMinutes: rMs && rMs > nowMs ? Math.max(1, Math.ceil((rMs - nowMs) / 60000)) : null
+      };
+    })();
     const f = q.forensics || {};
-    const pc = q.pacing || {};
+    const pc = (() => {
+      const basePc = q.pacing || {};
+      if (!selGrp || selGrp.id === q.liveUsage?.activeGroupId) return basePc;
+      const r7Ms = selGrp.weekly?.resetAt ? Date.parse(selGrp.weekly.resetAt) : null;
+      const daysRem = r7Ms && r7Ms > nowMs ? Math.max(0.25, (r7Ms - nowMs) / 86_400_000) : (basePc.weeklyDaysRemaining || 7);
+      const safeDailyPct = selGrp.weekly?.remainingPct != null
+        ? Number((selGrp.weekly.remainingPct / Math.max(0.5, daysRem)).toFixed(1))
+        : basePc.safeDailyPct;
+      const minSelRem = Math.min(
+        selGrp.fiveHour?.remainingPct ?? 100,
+        selGrp.weekly?.remainingPct ?? 100
+      );
+      if (minSelRem <= 20) {
+        const gLabel = selGrp.id === 'claude_gpt' ? 'Claude & GPT' : 'Gemini';
+        const altGrp = groups.find((g) => g.id !== selGrp.id);
+        const altRem = altGrp ? Math.min(altGrp.fiveHour?.remainingPct ?? 100, altGrp.weekly?.remainingPct ?? 100) : null;
+        return {
+          ...basePc,
+          verdict: 'critical',
+          safeDailyPct,
+          headlineVi: `Nhóm ${gLabel} đang sát đáy (chỉ còn ${Math.round(minSelRem)}%)`,
+          headlineEn: `${gLabel} pool critically low (${Math.round(minSelRem)}% left)`,
+          actionVi: altGrp && altRem != null && altRem >= 50
+            ? `Chuyển sang nhóm ${altGrp.id === 'gemini' ? 'Gemini (Hydrogen / Neon)' : 'Claude'} đang còn ${Math.round(altRem)}%, bật Quota Guard mức Gắt và gõ /compact cho phiên dài.`
+            : 'Chuyển ngay sang Gemini 4 Hydrogen, gõ /compact cho phiên dài và bật Quota Guard mức Tiết kiệm gắt.',
+          actionEn: altGrp && altRem != null && altRem >= 50
+            ? `Switch tasks to ${altGrp.id === 'gemini' ? 'Gemini (Hydrogen / Neon)' : 'Claude'} (${Math.round(altRem)}% remaining), set Quota Guard to Strict, and run /compact.`
+            : 'Switch to Gemini 4 Hydrogen, run /compact on active sessions, and set Quota Guard to Strict.'
+        };
+      }
+      return { ...basePc, safeDailyPct };
+    })();
     const guard = state.quotaGuard || { mode: 'smart', injectWorkspaceMap: true, inlineAlerts: true };
     const models = state.catalog?.models || [];
     const activeCtx = q.latestActiveSession?.peakContextTokens || state.activeSession?.peakContextTokens || 0;
     const opt = state.optResult;
     const rem5 = w5.remainingPct != null ? w5.remainingPct : Math.max(0, 100 - (w5.pct || 0));
     const rem7 = w7.remainingPct != null ? w7.remainingPct : Math.max(0, 100 - (w7.pct || 0));
-    const groups = Array.isArray(q.liveUsage?.groups) ? q.liveUsage.groups : [];
     const compactThresholdK = Math.round((f.compactThresholdTokens || 180000) / 1000);
 
     const statusLabel = (st) => {
@@ -2665,18 +2774,21 @@ export function mountDashboard(root, bridge) {
           ` : ''}
 
           ${groups.length > 0 ? `
-            <div class="bucket-strip">
+            <div class="bucket-strip" role="tablist" aria-label="Quota model pools">
               ${groups.map((g) => {
-                const isAct = g.id === q.liveUsage?.activeGroupId;
+                const isAct = g.id === activeGroupId;
                 const g5 = g.fiveHour ? (state.lang === 'vi' ? `5h còn ${g.fiveHour.remainingPct.toFixed(0)}%` : `5h ${g.fiveHour.remainingPct.toFixed(0)}% left`) : null;
                 const g7 = g.weekly ? (state.lang === 'vi' ? `Tuần còn ${g.weekly.remainingPct.toFixed(0)}%` : `7d ${g.weekly.remainingPct.toFixed(0)}% left`) : null;
                 const parts = [g5, g7].filter(Boolean).join(' · ');
+                const gVals = [g.fiveHour?.remainingPct, g.weekly?.remainingPct].filter((v) => v != null && Number.isFinite(v));
+                const gMin = gVals.length ? Math.min(...gVals) : null;
+                const sevCls = gMin != null && gMin <= 20 ? 'danger' : (gMin != null && gMin <= 35 ? 'warn' : '');
                 const gName = state.lang === 'vi'
                   ? String(g.name || '')
                       .replace(/^Claude and GPT models$/i, 'Nhóm Claude & GPT')
                       .replace(/^Gemini models$/i, 'Nhóm Gemini')
                   : g.name;
-                return `<span class="bucket-pill ${isAct ? 'active' : ''}"><strong>${esc(gName)}</strong> ${esc(parts)}</span>`;
+                return `<button type="button" class="bucket-pill ${isAct ? 'active' : ''} ${sevCls}" data-quota-group="${esc(g.id)}" title="${state.lang === 'vi' ? 'Bấm để xem chi tiết cửa sổ 5h & trần tuần của nhóm này' : 'Click to inspect 5h & weekly windows for this model pool'}">${sevCls ? '<span class="bucket-low-dot" aria-hidden="true"></span>' : ''}<strong>${esc(gName)}</strong> <span>${esc(parts)}</span></button>`;
               }).join('')}
               ${q.liveUsage?.remainingCredits != null ? `
                 <span class="bucket-pill"><strong>AI Credits</strong> ${Number(q.liveUsage.remainingCredits).toLocaleString('en-US')}</span>
@@ -2883,7 +2995,8 @@ export function mountDashboard(root, bridge) {
                     <td class="num">
                       <span class="budget-input-wrap">
                         <input class="input budget-input" type="number" min="0" step="${state.currency === 'VND' ? '50000' : '5'}" data-budget-input="${esc(pb.projectId)}" placeholder="${state.currency === 'VND' ? 'vd: 500000' : 'e.g. 20'}" value="${displayLimit}"/>
-                        <button class="btn" data-budget-save="${esc(pb.projectId)}">${state.lang === 'vi' ? 'Lưu' : 'Set'}</button>
+                        <button type="button" class="btn" data-budget-save="${esc(pb.projectId)}">${state.lang === 'vi' ? 'Lưu' : 'Set'}</button>
+                        ${pb.limitUsd != null ? `<button type="button" class="btn icon-only" data-budget-clear="${esc(pb.projectId)}" title="${state.lang === 'vi' ? 'Xoá hạn mức dự án' : 'Clear project budget'}">${ICONS.x}</button>` : ''}
                       </span>
                     </td>
                     <td class="num">
@@ -3357,7 +3470,7 @@ export function mountDashboard(root, bridge) {
       const tilt = POSE_TILT_DEG[pvPose] || 0;
       const cyApproxPx = Math.round(cyFrac * figPx);
       if (cyApproxPx < 6) pvBubGapPx = Math.max(18, Math.round(16 - cyApproxPx));
-      pvAccHtml = `<img class="atelier-preview-acc ${(accSpec.floatAmp || 0) > 0 ? 'floating' : ''} ${accSpec.behind ? 'behind' : ''}" id="stage-preview-acc" src="${accUrl}" alt="" style="width:${(accFrac * 100).toFixed(2)}%;height:${(accFrac * 100).toFixed(2)}%;left:${(cxFrac * 100).toFixed(2)}%;top:${(cyFrac * 100).toFixed(2)}%;--acc-tilt:${tilt}deg;"/>`;
+      pvAccHtml = `<div class="atelier-preview-acc ${(accSpec.floatAmp || 0) > 0 ? 'floating' : ''} ${accSpec.behind ? 'behind' : ''}" id="stage-preview-acc" role="img" aria-label="" style="background-image:url('${accUrl}');width:${(accFrac * 100).toFixed(2)}%;height:${(accFrac * 100).toFixed(2)}%;left:${(cxFrac * 100).toFixed(2)}%;top:${(cyFrac * 100).toFixed(2)}%;--acc-tilt:${tilt}deg;"></div>`;
     }
 
     const bTheme = PET_BUBBLE_THEME_MAP[pet.bubbleTheme] || PET_BUBBLE_THEME_MAP['manga-classic'];
@@ -3439,9 +3552,9 @@ export function mountDashboard(root, bridge) {
             <div class="panel-sub">${isVi ? 'Đồng bộ trực tiếp (<25ms) sang bot trên cửa sổ Antigravity · 0 token gọi model.' : 'Syncs in <25ms directly to the live Antigravity window companion · Zero model tokens.'}</div>
           </div>
           <div class="studio-head-actions">
-            <input type="file" id="atelier-import-pack" accept=".json,.chibipack" style="display:none;"/>
+            <input type="file" id="atelier-import-pack" accept=".json,.chibipack,.zip" style="display:none;"/>
             <button type="button" class="btn" id="btn-import-chibipack" ${state.atelierBusy ? 'disabled' : ''}>
-              ${ICONS.upload} ${isVi ? 'Nhập .chibipack' : 'Import .chibipack'}
+              ${ICONS.upload} ${isVi ? 'Nhập .chibipack / .zip' : 'Import .chibipack / .zip'}
             </button>
             <span class="tag ${pet.enabled ? 'accent' : ''}">
               ${pet.enabled
@@ -3627,6 +3740,7 @@ export function mountDashboard(root, bridge) {
                 <div class="atelier-roster-grid">
                   ${PET_ROSTER.map((c) => {
                     const isSelected = !activeCustom && activeBotId === c.id;
+                    const inSquadIdx = squadList.indexOf(c.id);
                     return `
                       <div class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}" role="button" tabindex="0">
                         <div class="pet-roster-top">
@@ -3644,15 +3758,18 @@ export function mountDashboard(root, bridge) {
                         <div class="custom-bot-actions" style="margin-top:6px;">
                           ${isSelected
                             ? `<span class="mini-act-btn" style="opacity:0.78;cursor:default;">${ICONS.check} ${isVi ? 'Bot chính (#1)' : 'Leader (#1)'}</span>`
-                            : `<button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>
-                                ${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : `${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn +1'}`}
-                              </button>`}
+                            : inSquadIdx >= 0
+                              ? `<button type="button" class="mini-act-btn active-chip" data-squad-remove="${inSquadIdx}" title="${isVi ? 'Bấm để rút khỏi đội hình' : 'Click to despawn'}">${ICONS.check} ${isVi ? `Trong đội (#${inSquadIdx + 2})` : `In squad (#${inSquadIdx + 2})`}</button>`
+                              : `<button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>
+                                  ${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : `${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn +1'}`}
+                                </button>`}
                         </div>
                       </div>
                     `;
                   }).join('')}
                   ${(state.customChibis || []).map((c) => {
                     const isSelected = activeCustom?.id === c.id;
+                    const inSquadIdx = squadList.indexOf(c.id);
                     const bgUrl = c.thumbDataUrl || c.sheetDataUrl || '';
                     return `
                       <div class="pet-roster-card ${isSelected ? 'active' : ''}" data-pet-skin="${esc(c.id)}" role="button" tabindex="0">
@@ -3669,7 +3786,9 @@ export function mountDashboard(root, bridge) {
                         <div class="custom-bot-actions">
                           ${isSelected
                             ? `<span class="mini-act-btn" style="opacity:0.78;cursor:default;">${ICONS.check} ${isVi ? 'Bot chính (#1)' : 'Leader (#1)'}</span>`
-                            : `<button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : `${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn +1'}`}</button>`}
+                            : inSquadIdx >= 0
+                              ? `<button type="button" class="mini-act-btn active-chip" data-squad-remove="${inSquadIdx}" title="${isVi ? 'Bấm để rút khỏi đội hình' : 'Click to despawn'}">${ICONS.check} ${isVi ? `Trong đội (#${inSquadIdx + 2})` : `In squad (#${inSquadIdx + 2})`}</button>`
+                              : `<button type="button" class="mini-act-btn" data-squad-add="${esc(c.id)}" ${squadFull ? 'disabled' : ''}>${squadFull ? (isVi ? 'Đủ 5/5' : 'Max 5/5') : `${ICONS.plus} ${isVi ? 'Thả thêm' : 'Spawn +1'}`}</button>`}
                           <button type="button" class="mini-act-btn" data-edit-custom="${esc(c.id)}">${ICONS.edit} ${isVi ? 'Sửa' : 'Edit'}</button>
                           <button type="button" class="mini-act-btn" data-export-custom="${esc(c.id)}">${ICONS.download} .chibipack</button>
                           <button type="button" class="mini-act-btn danger" data-delete-custom="${esc(c.id)}" title="${isVi ? 'Xoá nhân vật này' : 'Delete'}">${ICONS.trash}</button>
@@ -4088,9 +4207,9 @@ export function mountDashboard(root, bridge) {
                       })() : `
                         <div class="creator-hero-drop" id="creator-hero-dropzone" role="button" tabindex="0">
                           <span style="color:var(--accent-text);">${ICONS.upload}</span>
-                          <strong style="font-size:13px;">${isVi ? 'Chỉ cần 1 ảnh: Thả file (.PNG / .JPG / .WebP / .SVG) hoặc Ctrl+V ngay!' : 'Only 1 image needed: Drop PNG / JPG / WebP / SVG or press Ctrl+V!'}</strong>
+                          <strong style="font-size:13px;">${isVi ? 'Thả 1 ảnh (.PNG / .JPG / .WebP / .SVG), gói .ZIP / .chibipack hoặc Ctrl+V ngay!' : 'Drop 1 image (PNG / JPG / WebP / SVG), .ZIP / .chibipack archive, or press Ctrl+V!'}</strong>
                           <span class="subtle" style="font-size:11.5px;max-width:410px;line-height:1.45;">
-                            ${isVi ? 'Copy ảnh từ Pinterest/web rồi Ctrl+V thẳng vào đây. Tool tự tách nền sạch viền và tự ghép hiệu ứng Manga cho đủ 12 trạng thái.' : 'Right-click Copy Image on Pinterest/web and press Ctrl+V. Auto removes background and synthesizes all 12 manga poses.'}
+                            ${isVi ? 'Copy ảnh từ Pinterest/web rồi Ctrl+V thẳng vào đây, hoặc thả thẳng file .ZIP chứa ảnh Chibi. Tool tự giải nén, tách nền sạch viền và tự ghép đủ 12 biểu cảm.' : 'Paste an image from Pinterest/web with Ctrl+V, or drop a .ZIP containing Chibi images. Auto-extracts, removes background, and synthesizes all 12 expressions.'}
                           </span>
                           <label class="check-inline" style="font-size:11.5px;margin-top:4px;" id="creator-drop-cutout-wrap">
                             <input class="ios-switch" type="checkbox" id="creator-auto-cutout" ${state.creator.autoCutout !== false ? 'checked' : ''}/>
@@ -4723,6 +4842,24 @@ export function mountDashboard(root, bridge) {
         render();
       });
     }
+    root.querySelectorAll('[data-goto-quota-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.getAttribute('data-goto-quota-group');
+        if (gid) state.selectedQuotaGroupId = gid;
+        captureTabRect();
+        state.tab = 'quota';
+        render();
+      });
+    });
+    root.querySelectorAll('[data-quota-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.getAttribute('data-quota-group');
+        if (gid && state.selectedQuotaGroupId !== gid) {
+          state.selectedQuotaGroupId = gid;
+          render();
+        }
+      });
+    });
 
     const btnRefreshAgQuota = root.querySelector('#btn-refresh-ag-quota');
     if (btnRefreshAgQuota) {
@@ -4827,6 +4964,22 @@ export function mountDashboard(root, bridge) {
     };
     root.querySelectorAll('[data-budget-save]').forEach((btn) => {
       btn.addEventListener('click', () => saveBudgetFor(btn.getAttribute('data-budget-save')));
+    });
+    root.querySelectorAll('[data-budget-clear]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.getAttribute('data-budget-clear');
+        if (!pid) return;
+        try {
+          state.quota = await bridge.callTool('calibrate_quota', {
+            action: 'clear_project_budget',
+            projectId: pid
+          });
+          render();
+          showToast(state.lang === 'vi' ? 'Đã xoá hạn mức dự án.' : 'Project budget cleared.');
+        } catch (err) {
+          showToast('Error: ' + (err?.message || err));
+        }
+      });
     });
     root.querySelectorAll('[data-budget-input]').forEach((inp) => {
       inp.addEventListener('keydown', (e) => {
@@ -5306,22 +5459,34 @@ export function mountDashboard(root, bridge) {
       showToast(state.lang === 'vi' ? 'Đã khôi phục tên gốc của nhân vật.' : 'Restored default character identity.');
     });
 
-    // Multi-Chibi Squad Spawner (max 5 total) + RAM Governor Controls
+    // Multi-Chibi Squad Spawner (max 5 total, deduplicated) + RAM Governor Controls
     root.querySelectorAll('[data-squad-add]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const bid = btn.getAttribute('data-squad-add');
+        if (!bid) return;
+        const curLeader = state.pet?.skin || DEFAULT_PET_ID;
         const curSquad = Array.isArray(state.pet?.squad) ? [...state.pet.squad] : [];
+        if (bid === curLeader || curSquad.includes(bid)) {
+          showToast(state.lang === 'vi' ? 'Nhân vật này đã có mặt trong đội hình!' : 'Character is already in your active squad!');
+          return;
+        }
         if (curSquad.length >= 4) {
           showToast(state.lang === 'vi' ? 'Đã đạt giới hạn tối đa 5 Chibi để bảo vệ RAM!' : 'Max 5 Chibis active (RAM Guard limit)!');
           return;
         }
         curSquad.push(bid);
-        await persistPet({ squad: curSquad, enabled: true, mode: 'window' }, true);
+        const canWinOverlay = Boolean(state.capabilities?.windowOverlaySupported);
+        const nextMode = canWinOverlay ? 'window' : (state.pet?.mode || 'panel');
+        const botName = PET_ROSTER_MAP[bid]?.name || (state.customChibis || []).find((c) => c.id === bid)?.name || 'Chibi';
+        await persistPet({ squad: curSquad, enabled: true, mode: nextMode }, true);
+        if (canWinOverlay) {
+          bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
+        }
         render();
         showToast(state.lang === 'vi'
-          ? `Đã thả thêm Chibi vào Antigravity (${1 + curSquad.length}/5 · RAM Guard đang canh)!`
-          : `Spawned companion on Antigravity (${1 + curSquad.length}/5 · RAM Guard active)!`);
+          ? `Đã thả thêm ${botName} lên cửa sổ Antigravity (${1 + curSquad.length}/5 · RAM Guard đang canh)!`
+          : `Spawned ${botName} on Antigravity (${1 + curSquad.length}/5 · RAM Guard active)!`);
       });
     });
 
@@ -5359,6 +5524,24 @@ export function mountDashboard(root, bridge) {
     }
 
     // Export / Edit / Delete custom Chibi actions
+    const triggerTextFileDownload = async (filename, mimeType, textContent) => {
+      if (typeof bridge.downloadFile === 'function') {
+        try {
+          const ok = await bridge.downloadFile(filename, mimeType, textContent);
+          if (ok) return;
+        } catch {}
+      }
+      const blob = new Blob([textContent], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    };
+
     root.querySelectorAll('[data-export-custom]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -5367,15 +5550,7 @@ export function mountDashboard(root, bridge) {
           const res = await bridge.callTool('export_custom_chibi', { id: cid });
           if (!res?.pack) throw new Error(res?.error || 'Export failed');
           const safeSlug = String(res.pack.name || cid).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || cid;
-          const blob = new Blob([JSON.stringify(res.pack, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${safeSlug}.chibipack.json`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          await triggerTextFileDownload(`${safeSlug}.chibipack.json`, 'application/json', JSON.stringify(res.pack, null, 2));
           showToast(state.lang === 'vi' ? 'Đã xuất gói .chibipack thành công!' : 'Exported .chibipack!');
         } catch (err) {
           showToast('Error: ' + (err?.message || err));
@@ -5472,42 +5647,80 @@ export function mountDashboard(root, bridge) {
       });
     });
 
-    // Import .chibipack
-    const packInput = root.querySelector('#atelier-import-pack');
-    root.querySelector('#btn-import-chibipack')?.addEventListener('click', () => packInput?.click());
-    packInput?.addEventListener('change', async () => {
-      const f = packInput.files?.[0];
-      packInput.value = '';
+    // Import .chibipack / .json / .zip (auto-extracts ZIP archives, slices strip-only packs, preserves modularSpec)
+    const importChibiPackOrZipFile = async (f) => {
       if (!f) return;
       state.atelierBusy = true;
       render();
       try {
-        const txt = await f.text();
-        const parsed = JSON.parse(txt);
-        const src = (parsed && typeof parsed === 'object')
-          ? (parsed.pack || parsed.character || parsed)
-          : null;
-        if (!src || typeof src !== 'object' || !src.sheetDataUrl) {
-          throw new Error(state.lang === 'vi' ? 'File .chibipack không hợp lệ.' : 'Invalid .chibipack file.');
+        const lowerName = String(f.name || '').toLowerCase();
+        const isZipFile = lowerName.endsWith('.zip') || /zip/i.test(String(f.type || ''));
+        let bundleToSave = null;
+
+        if (isZipFile) {
+          const zipRes = await parseChibiZipArchive(f, {
+            autoCutout: state.creator.autoCutout !== false,
+            tolerance: state.creator.cutoutTolerance || 42,
+            fileName: f.name || ''
+          });
+          if (zipRes.kind === 'slots') {
+            const idleCv = zipRes.slots?.idle?.canvas;
+            const autoRig = idleCv ? detectCharacterRig(idleCv, { rigPreset: 'auto' }) : { cvDetected: false };
+            bundleToSave = await buildCompositeChibiBundle({
+              name: zipRes.name,
+              subtitle: zipRes.subtitle,
+              accent: zipRes.accent,
+              catchphrase: zipRes.catchphrase,
+              slots: zipRes.slots,
+              expressionMode: autoRig.cvDetected ? 'anime-face-rebuild' : 'anime-express'
+            });
+            releaseCreatorCanvases(zipRes.slots);
+          } else if (zipRes.kind === 'pack') {
+            bundleToSave = zipRes.pack;
+          }
+        } else {
+          const txt = await f.text();
+          const parsed = JSON.parse(txt);
+          bundleToSave = (parsed && typeof parsed === 'object')
+            ? (parsed.pack || parsed.character || parsed)
+            : null;
         }
+
+        if (!bundleToSave || typeof bundleToSave !== 'object' || !bundleToSave.sheetDataUrl) {
+          throw new Error(state.lang === 'vi' ? 'File .chibipack / .zip không hợp lệ.' : 'Invalid .chibipack / .zip file.');
+        }
+
+        let framesObj = (bundleToSave.frames && typeof bundleToSave.frames === 'object')
+          ? bundleToSave.frames
+          : (bundleToSave.posePngs && typeof bundleToSave.posePngs === 'object' ? bundleToSave.posePngs : null);
+        let socketsObj = bundleToSave.sockets && typeof bundleToSave.sockets === 'object' ? bundleToSave.sockets : undefined;
+
+        if (!framesObj || !framesObj.idle) {
+          const sliced = await sliceSheetDataUrlToPoseFrames(bundleToSave.sheetDataUrl);
+          framesObj = sliced.frames;
+          if (!socketsObj) socketsObj = sliced.sockets;
+        }
+
         const saved = await bridge.callTool('save_custom_chibi', {
-          name: src.name || 'Imported Chibi',
-          subtitle: src.subtitle || 'Imported .chibipack',
-          accent: src.accent || '#F472B6',
-          catchphrase: src.catchphrase || '',
-          thumbDataUrl: src.thumbDataUrl || undefined,
-          sheetDataUrl: src.sheetDataUrl,
-          frames: (src.frames && typeof src.frames === 'object')
-            ? src.frames
-            : (src.posePngs && typeof src.posePngs === 'object' ? src.posePngs : undefined),
-          sockets: src.sockets && typeof src.sockets === 'object' ? src.sockets : undefined
+          name: String(bundleToSave.name || 'Imported Chibi').trim().slice(0, 24) || 'Imported Chibi',
+          subtitle: String(bundleToSave.subtitle || (isZipFile ? 'Nhập từ .zip' : 'Imported .chibipack')).trim().slice(0, 36),
+          accent: /^#[0-9a-fA-F]{6}$/.test(bundleToSave.accent || '') ? bundleToSave.accent : '#F472B6',
+          catchphrase: String(bundleToSave.catchphrase || '').trim().slice(0, 80),
+          thumbDataUrl: bundleToSave.thumbDataUrl || undefined,
+          sheetDataUrl: bundleToSave.sheetDataUrl,
+          frames: framesObj,
+          sockets: socketsObj,
+          modularSpec: bundleToSave.modularSpec && typeof bundleToSave.modularSpec === 'object'
+            ? bundleToSave.modularSpec
+            : undefined
         });
         if (!saved?.ok || !saved?.item?.id) throw new Error(saved?.error || 'Import failed');
-        const listRes = await bridge.callTool('list_custom_chibis', { activeId: saved.item.id });
+        const newId = saved.item.id;
+        const listRes = await bridge.callTool('list_custom_chibis', { activeId: newId });
         if (Array.isArray(listRes?.items)) state.customChibis = listRes.items;
-        await ensureActiveCustomChibiLoaded(saved.item.id);
-        await persistPet({ skin: saved.item.id }, true);
-        if (state.pet.enabled && state.pet.mode === 'window') {
+        await ensureActiveCustomChibiLoaded(newId);
+        await persistPet({ skin: newId, enabled: true }, true);
+        if (state.pet.mode === 'window') {
           bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
         }
         state.atelierTab = 'roster';
@@ -5518,6 +5731,14 @@ export function mountDashboard(root, bridge) {
         state.atelierBusy = false;
         render();
       }
+    };
+
+    const packInput = root.querySelector('#atelier-import-pack');
+    root.querySelector('#btn-import-chibipack')?.addEventListener('click', () => packInput?.click());
+    packInput?.addEventListener('change', async () => {
+      const f = packInput.files?.[0];
+      packInput.value = '';
+      if (f) await importChibiPackOrZipFile(f);
     });
 
     // Creator tab: Visual Guided Builder + 1-Drop / Ctrl+V Live Cutout Importer
@@ -5697,20 +5918,12 @@ export function mountDashboard(root, bridge) {
     });
 
     // Download crisp standalone .SVG vector file
-    root.querySelector('#btn-modular-export-svg')?.addEventListener('click', () => {
+    root.querySelector('#btn-modular-export-svg')?.addEventListener('click', async () => {
       try {
         const pvPose = PET_STATES.includes(state.atelierPreviewPose) ? state.atelierPreviewPose : 'idle';
         const svgStr = exportModularChibiSvg(state.creator.modular, pvPose);
-        const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
         const slug = (state.creator.name.trim() || 'anime-chibi').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-        a.href = url;
-        a.download = `${slug}-${pvPose}.svg`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        await triggerTextFileDownload(`${slug}-${pvPose}.svg`, 'image/svg+xml;charset=utf-8', svgStr);
         showToast(state.lang === 'vi' ? `Đã xuất file Vector ${slug}-${pvPose}.svg` : `Exported ${slug}-${pvPose}.svg`);
       } catch (err) {
         showToast('Error: ' + (err?.message || err));
@@ -5747,8 +5960,8 @@ export function mountDashboard(root, bridge) {
         const listRes = await bridge.callTool('list_custom_chibis', { activeId: newId });
         if (Array.isArray(listRes?.items)) state.customChibis = listRes.items;
         await ensureActiveCustomChibiLoaded(newId);
-        await persistPet({ skin: newId }, true);
-        if (state.pet.enabled && state.pet.mode === 'window') {
+        await persistPet({ skin: newId, enabled: true }, true);
+        if (state.pet.mode === 'window') {
           bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
         }
         state.creator = defaultCreatorState(state.creator.modular);
@@ -5771,11 +5984,14 @@ export function mountDashboard(root, bridge) {
       state.creator.catchphrase = creatorCpEl.value;
       const msgEl = root.querySelector('#stage-preview-bubble .atelier-preview-msg');
       if (msgEl) {
-        const rem5 = state.quota?.window5h?.remainingPct != null ? Math.round(state.quota.window5h.remainingPct) : 88;
+        const rem5 = state.petLive?.quota5hRemainingPct != null
+          ? Math.round(state.petLive.quota5hRemainingPct)
+          : (state.quota?.window5h?.remainingPct != null ? Math.round(state.quota.window5h.remainingPct) : 88);
+        const qGrpTag = state.petLive?.quotaGroupLabel ? ` ${state.petLive.quotaGroupLabel}` : '';
         const cp = creatorCpEl.value.trim();
         msgEl.textContent = cp
-          ? `${cp} · ${state.lang === 'vi' ? `Quota 5h còn ${rem5}%` : `5h quota ${rem5}% left`}`
-          : (state.lang === 'vi' ? `Quota 5h còn ${rem5}% nha!` : `5h quota ${rem5}% left!`);
+          ? `${cp} · ${state.lang === 'vi' ? `Quota 5h${qGrpTag} còn ${rem5}%` : `5h${qGrpTag} quota ${rem5}% left`}`
+          : (state.lang === 'vi' ? `Quota 5h${qGrpTag} còn ${rem5}% nha!` : `5h${qGrpTag} quota ${rem5}% left!`);
         syncStageMangaBubbleSvg();
       }
     });
@@ -5888,7 +6104,13 @@ export function mountDashboard(root, bridge) {
         e.preventDefault();
         heroDrop.classList.remove('dragover');
         const f = e.dataTransfer?.files?.[0];
-        if (f) handleSlotUpload('idle', f);
+        if (!f) return;
+        const nm = String(f.name || '').toLowerCase();
+        if (nm.endsWith('.zip') || nm.endsWith('.chibipack') || nm.endsWith('.json')) {
+          importChibiPackOrZipFile(f);
+        } else {
+          handleSlotUpload('idle', f);
+        }
       });
     }
     root.querySelector('#btn-hero-replace-img')?.addEventListener('click', () => {
@@ -6132,8 +6354,8 @@ export function mountDashboard(root, bridge) {
         const listRes = await bridge.callTool('list_custom_chibis', { activeId: newId });
         if (Array.isArray(listRes?.items)) state.customChibis = listRes.items;
         await ensureActiveCustomChibiLoaded(newId);
-        await persistPet({ skin: newId }, true);
-        if (state.pet.enabled && state.pet.mode === 'window') {
+        await persistPet({ skin: newId, enabled: true }, true);
+        if (state.pet.mode === 'window') {
           bridge.callTool('control_ag_overlay', { action: 'start' }).catch(() => {});
         }
         releaseCreatorCanvases(state.creator.slots);
@@ -6326,7 +6548,7 @@ export function mountDashboard(root, bridge) {
   };
   document.addEventListener('input', handleUiTyping);
 
-  // Instant Ctrl+V clipboard image paste inside Chibi Studio Upload tab!
+  // Instant Ctrl+V clipboard image (or image URL) paste inside Chibi Studio!
   const handleCreatorPaste = async (e) => {
     if (state.tab !== 'chibi' || state.atelierTab !== 'creator') return;
     const items = e.clipboardData?.items;
@@ -6338,7 +6560,19 @@ export function mountDashboard(root, bridge) {
         break;
       }
     }
-    if (!imgFile) return;
+    if (!imgFile) {
+      const ae = document.activeElement;
+      const inInput = Boolean(ae && /^(INPUT|TEXTAREA)$/i.test(ae.tagName));
+      const clipText = String(e.clipboardData?.getData?.('text/plain') || '').trim();
+      if (!inInput && state.creator.mode === 'upload' && /^https:\/\/\S+/i.test(clipText)) {
+        e.preventDefault();
+        state.creator.urlDraft = clipText;
+        const urlEl = root.querySelector('#creator-image-url');
+        if (urlEl) urlEl.value = clipText;
+        root.querySelector('#btn-creator-fetch-url')?.click();
+      }
+      return;
+    }
     e.preventDefault();
     try {
       state.creator.mode = 'upload';
@@ -6347,9 +6581,13 @@ export function mountDashboard(root, bridge) {
         tolerance: state.creator.cutoutTolerance || 42
       });
       state.creator.slots.idle = processed;
-      state.atelierPreviewPose = 'idle';
+      if (processed?.canvas) {
+        const autoRig = detectCharacterRig(processed.canvas, { rigPreset: state.creator.rigPreset || 'auto' });
+        state.creator.expressionMode = autoRig.cvDetected ? 'anime-face-rebuild' : 'anime-express';
+      }
+      state.atelierPreviewPose = 'happy';
       render();
-      showToast(state.lang === 'vi' ? 'Đã dán ảnh từ clipboard & tách nền xong!' : 'Pasted image & removed background!');
+      showToast(state.lang === 'vi' ? 'Đã dán ảnh từ clipboard & tự tổng hợp đủ 12 biểu cảm!' : 'Pasted image & synthesized 12 expressions!');
     } catch (err) {
       showToast('Error: ' + (err?.message || err));
     }

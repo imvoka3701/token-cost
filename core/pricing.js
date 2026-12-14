@@ -443,7 +443,7 @@ function sanitizePet(raw, prev) {
   base.customCatchphrase = sanitizeCleanText(base.customCatchphrase, 80);
   if (typeof base.roamEnabled !== 'boolean') base.roamEnabled = true;
   base.squad = Array.isArray(base.squad)
-    ? base.squad.slice(0, MAX_CHIBI_SQUAD - 1).map((id) => normalizePetSkin(id))
+    ? [...new Set(base.squad.map((id) => normalizePetSkin(id)))].filter((id) => id !== base.skin).slice(0, MAX_CHIBI_SQUAD - 1)
     : [];
   base.ramLimitMb = Math.max(60, Math.min(180, Math.round(Number(base.ramLimitMb) || 85)));
   if (!raw || typeof raw !== 'object') return base;
@@ -484,9 +484,9 @@ function sanitizePet(raw, prev) {
   if (Array.isArray(raw.squad)) {
     base.squad = raw.squad
       .filter((x) => typeof x === 'string' && x.trim())
-      .slice(0, MAX_CHIBI_SQUAD - 1)
       .map((id) => normalizePetSkin(id));
   }
+  base.squad = [...new Set(base.squad)].filter((id) => id !== base.skin).slice(0, MAX_CHIBI_SQUAD - 1);
   if (raw.ramLimitMb != null) {
     base.ramLimitMb = Math.max(60, Math.min(180, Math.round(Number(raw.ramLimitMb) || 85)));
   }
@@ -738,6 +738,8 @@ function savePricingConfig(update, configPath) {
     existing.settings = { ...loaded.settings };
   }
 
+  const hasCustomImg = fs.existsSync(configPath ? path.join(path.dirname(fp), 'wallpaper.txt') : getWallpaperPath());
+
   if (update && update.resetDefaults) {
     existing = {
       schemaVersion: SCHEMA_VERSION,
@@ -745,7 +747,9 @@ function savePricingConfig(update, configPath) {
         subscriptionPlan: DEFAULT_SETTINGS.subscriptionPlan,
         inlineHookBadge: DEFAULT_SETTINGS.inlineHookBadge,
         includeLegacyEstimated: DEFAULT_SETTINGS.includeLegacyEstimated,
-        quotaGuard: { ...DEFAULT_QUOTA_GUARD }
+        quotaGuard: { ...DEFAULT_QUOTA_GUARD },
+        appearance: { ...DEFAULT_APPEARANCE, hasCustomImage: hasCustomImg },
+        pet: { ...DEFAULT_PET }
       }
     };
   } else if (update && update.settings && typeof update.settings === 'object') {
@@ -767,6 +771,13 @@ function savePricingConfig(update, configPath) {
     }
     if (u.pet && typeof u.pet === 'object') {
       existing.settings.pet = sanitizePet(u.pet, existing.settings.pet);
+    }
+  }
+
+  if (existing.settings.appearance && typeof existing.settings.appearance === 'object') {
+    existing.settings.appearance.hasCustomImage = hasCustomImg;
+    if (existing.settings.appearance.bgType === 'image' && !hasCustomImg) {
+      existing.settings.appearance.bgType = 'preset';
     }
   }
 

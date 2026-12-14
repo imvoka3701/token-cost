@@ -1339,7 +1339,7 @@ function updateQuotaCalibration({
       delete qState.projectBudgets[key];
     } else {
       qState.projectBudgets[key] = {
-        limitUsd: Number(val.toFixed(2)),
+        limitUsd: Number(val.toFixed(6)),
         updatedAt: new Date().toISOString()
       };
     }

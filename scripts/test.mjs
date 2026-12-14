@@ -2,6 +2,7 @@ import assert from 'assert';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 import { spawn, execFileSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import core from '../core/index.js';
@@ -200,10 +201,29 @@ function testPricing() {
     assert.strictEqual(synced.settings.subscriptionPlan, 'ultra', 'overlay-intent.json must preserve subscriptionPlan');
     assert.ok(!fs.existsSync(path.join(tmpDataDir, 'overlay-intent.json')), 'overlay-intent.json must be consumed once');
 
+    fs.writeFileSync(path.join(tmpDataDir, 'wallpaper.txt'), 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', 'utf8');
     const reset = core.savePricingConfig({ resetDefaults: true });
     assert.strictEqual(reset.settings.subscriptionPlan, 'pro');
     assert.strictEqual(reset.settings.inlineHookBadge, false);
     assert.strictEqual(reset.settings.appearance.presetId, 'liquid-blue');
+    const rawOnDisk = JSON.parse(fs.readFileSync(path.join(tmpDataDir, 'pricing.json'), 'utf8'));
+    assert.strictEqual(rawOnDisk.settings.appearance.presetId, 'liquid-blue', 'resetDefaults must write complete appearance defaults to pricing.json');
+    assert.strictEqual(rawOnDisk.settings.appearance.hasCustomImage, true, 'pricing.json on disk must stay 1:1 synced with wallpaper.txt');
+    assert.strictEqual(rawOnDisk.settings.pet.skin, 'shin-shiro', 'resetDefaults must write complete pet defaults to pricing.json');
+
+    // Exact VND project budget round-trip (500,000 VND must NOT drift to 500,046 VND)
+    const testVndRate = 25936;
+    const tmpQuotaPath = path.join(tmpDataDir, 'quota.json');
+    const qAfterBudget = core.updateQuotaCalibration({
+      action: 'set_project_budget',
+      projectId: 'skill-cost',
+      budgetLimitUsd: 500000 / testVndRate,
+      quotaStatePath: tmpQuotaPath
+    });
+    const savedBudgetDoc = JSON.parse(fs.readFileSync(tmpQuotaPath, 'utf8'));
+    const savedKey = Object.keys(savedBudgetDoc.projectBudgets)[0];
+    assert.strictEqual(Math.round(savedBudgetDoc.projectBudgets[savedKey].limitUsd * testVndRate), 500000, '500,000 VND budget must round-trip with zero drift');
+    assert.ok(Array.isArray(qAfterBudget.projectBudgets));
   } finally {
     if (prevDataEnv === undefined) delete process.env.TOKEN_COST_DATA_DIR;
     else process.env.TOKEN_COST_DATA_DIR = prevDataEnv;
@@ -440,6 +460,39 @@ function testQuotaAndOptimizer() {
   assert.strictEqual(optPinned.recommendedModel.id, 'gemini-4-hydrogen', 'Critical <=15% live quota must downgrade to Hydrogen');
   assert.ok(optPinned.optimizedPrompt.includes('@core/quota.js'), 'Pinned file must appear in optimizedPrompt');
 
+  // Dual-pool optimizer check: Claude weekly 15.4% vs Gemini 92% must pick Claude pool & recommend switching to Gemini
+  const optClaudeLow = core.analyzeAndOptimizePrompt({
+    prompt: 'Refactor module xử lý thanh toán phức tạp trong core/quota.js',
+    plan: 'pro',
+    currentModel: 'claude-opus-5-5',
+    workspacePath: ROOT,
+    liveGroups: [
+      { id: 'gemini', name: 'Gemini Models', fiveHour: { remainingPct: 95 }, weekly: { remainingPct: 92 } },
+      { id: 'claude_gpt', name: 'Claude and GPT models', fiveHour: { remainingPct: 100 }, weekly: { remainingPct: 15.4 } }
+    ],
+    lang: 'vi'
+  });
+  assert.strictEqual(optClaudeLow.minRemainingPct, 15.4, 'Claude model must bind to Claude weekly 15.4% pool');
+  assert.strictEqual(optClaudeLow.recommendedModel.id, 'gemini-4-hydrogen', 'Critical <=20% Claude weekly must recommend Gemini 4 Hydrogen');
+  assert.ok(optClaudeLow.recommendedModel.reasonVi.includes('Gemini Models') && optClaudeLow.recommendedModel.reasonVi.includes('92%'), `Must mention switching to Gemini Models (92%): ${optClaudeLow.recommendedModel.reasonVi}`);
+
+  // Weekly bottleneck milestone alert must NOT attach 5h reset timer
+  const weeklyAlert = core.checkMilestoneInlineAlert({
+    conversationId: 'conv-weekly-bottleneck-test',
+    peakContextTokens: 50000,
+    quotaGuard: { mode: 'smart', inlineAlerts: true, compactWarnTokens: 180000 },
+    quota: {
+      minRemainingPct: 15,
+      plan: { label: 'Google AI Pro' },
+      window5h: { enabled: true, remainingPct: 100, nextReleaseInMinutes: 190 },
+      window7d: { remainingPct: 15, nextReleaseInMinutes: 2880 }
+    },
+    lang: 'vi'
+  });
+  assert.ok(weeklyAlert.userMarkdown && weeklyAlert.userMarkdown.includes('15%'), 'Weekly bottleneck <=15% must emit alert');
+  assert.ok(!weeklyAlert.userMarkdown.includes('3g 10p'), `Weekly bottleneck alert must NOT cite 5h 3g 10p reset: ${weeklyAlert.userMarkdown}`);
+  assert.ok(weeklyAlert.userMarkdown.includes('48g'), `Weekly bottleneck alert should cite weekly 48g reset: ${weeklyAlert.userMarkdown}`);
+
   // SessionStart Quota Autopilot tests (v2.2)
   const injOff = core.buildSessionStartInjection({ workspaceDir: ROOT, planId: 'pro', quotaGuard: { mode: 'off' } });
   assert.strictEqual(injOff.injected, false);
@@ -631,6 +684,27 @@ async function testRosterAndAssets() {
       lang: 'vi'
     });
     assert.strictEqual(jaggedRes.bubbleStyle, 'jagged');
+
+    // Weekly low-quota bottleneck (e.g. Claude 5h=100%, weekly=15%) must cite weekly pool and NOT attach 5h reset timer!
+    const weeklyLowAlert = rosterMod.getPetDialogue({
+      botId,
+      pose: 'alert',
+      live: {
+        quotaSource: 'antigravity_live',
+        quotaGroupLabel: 'Claude',
+        quota5hPct: 0,
+        quota5hRemainingPct: 100,
+        quota7dPct: 85,
+        quota7dRemainingPct: 15,
+        reset5hMinutes: 190,
+        todayCostVnd: 120000,
+        modelLabel: 'Claude Opus 5.5'
+      },
+      lang: 'vi'
+    });
+    assert.strictEqual(weeklyLowAlert.bubbleStyle, 'jagged');
+    assert.ok(weeklyLowAlert.text.includes('tuần Claude') && weeklyLowAlert.text.includes('15%'), `Weekly low alert must name 'tuần Claude' and '15%': ${weeklyLowAlert.text}`);
+    assert.ok(!weeklyLowAlert.text.includes('3g 10p'), `Weekly low alert must NOT attach 5h reset timer: ${weeklyLowAlert.text}`);
 
     // Stale promptPeek (> 20s old) must NEVER shout jagged warning during peek/typing!
     const stalePeekRes = rosterMod.getPetDialogue({
@@ -840,17 +914,59 @@ function testUiIntegrity() {
   const overlaySrcV255 = fs.readFileSync(path.join(ROOT, 'overlay', 'AntigravityChibiOverlay.cs'), 'utf8');
   assert.ok(overlaySrcV255.includes('UTF8_NO_BOM = new UTF8Encoding(false)'), 'Overlay must write UTF-8 without BOM');
   assert.ok(overlaySrcV255.includes('MoveFileEx'), 'Overlay must use atomic MoveFileEx for overlay JSON files');
-  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 264'), 'Overlay revision must match rev 264');
+  assert.ok(overlaySrcV255.includes('OVERLAY_REV = 266'), 'Overlay revision must match rev 266');
+  const cbOrderIdx = overlaySrcV255.indexOf('cbMs > _lastCustomBotsMs');
+  const prOrderIdx = overlaySrcV255.indexOf('prSyncMs > _lastPricingSyncMs');
+  assert.ok(cbOrderIdx > 0 && prOrderIdx > cbOrderIdx, 'PollPhaseFile must reload custom bots BEFORE pricing sync so new u-* skins hot-load immediately');
+  assert.ok(overlaySrcV255.includes('_lastSysRamPct >= 97 && ramMb > softLimit * 0.9'), 'RAM governor must not evict squad on host RAM pressure alone when overlay is within budget');
+
+  // Verify packaged plugin ZIP uses strictly POSIX forward-slash paths (zero backslashes!)
+  const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin', 'plugin.json'), 'utf8')).version;
+  const pluginZipPath = path.join(ROOT, 'dist', `token-cost-plugin-${pkgVer}.zip`);
+  if (fs.existsSync(pluginZipPath)) {
+    const zbuf = fs.readFileSync(pluginZipPath);
+    let eocdOff = -1;
+    for (let i = zbuf.length - 22; i >= Math.max(0, zbuf.length - 65557); i--) {
+      if (zbuf.readUInt32LE(i) === 0x06054b50) { eocdOff = i; break; }
+    }
+    assert.ok(eocdOff >= 0, 'Plugin ZIP must have valid EOCD');
+    const cdSize = zbuf.readUInt32LE(eocdOff + 12);
+    const cdOff = zbuf.readUInt32LE(eocdOff + 16);
+    const zipNames = [];
+    let p = cdOff;
+    while (p < cdOff + cdSize) {
+      assert.strictEqual(zbuf.readUInt32LE(p), 0x02014b50, 'Invalid ZIP central directory header');
+      const nLen = zbuf.readUInt16LE(p + 28);
+      const exLen = zbuf.readUInt16LE(p + 30);
+      const cLen = zbuf.readUInt16LE(p + 32);
+      zipNames.push(zbuf.slice(p + 46, p + 46 + nLen).toString('utf8'));
+      p += 46 + nLen + exLen + cLen;
+    }
+    const backslashes = zipNames.filter((n) => n.includes('\\'));
+    assert.strictEqual(backslashes.length, 0, `Plugin ZIP must contain 0 backslash paths, found: ${backslashes.slice(0, 5).join(', ')}`);
+    for (const reqZipEntry of ['plugin.json', 'dist/server.cjs', 'dist/app.html', 'hooks/track-cost.cjs']) {
+      assert.ok(zipNames.includes(reqZipEntry), `Plugin ZIP missing POSIX entry: ${reqZipEntry}`);
+    }
+  }
   assert.ok(
     overlaySrcV255.includes('class WindowProjectRouter') &&
     overlaySrcV255.includes('--self-test-routing') &&
     overlaySrcV255.includes('SelectQuotaGroupForModel') &&
     overlaySrcV255.includes('ShouldHideForOtherProjectWindow'),
-    'Overlay rev 264 must include WindowProjectRouter (HWND binding), --self-test-routing, and per-model-group quota selection'
+    'Overlay rev 265 must include WindowProjectRouter (HWND binding), --self-test-routing, and per-model-group quota selection'
   );
   assert.ok(
-    dashSrc.includes('applyDashboardProjectFilter') && dashSrc.includes('setChibiProjectLock'),
-    'ui/dashboard.js must decouple header project filter from Chibi projectScope lock'
+    dashSrc.includes('applyDashboardProjectFilter') &&
+    dashSrc.includes('setChibiProjectLock') &&
+    dashSrc.includes('data-quota-group') &&
+    dashSrc.includes('data-budget-clear') &&
+    dashSrc.includes("state.tab !== 'chibi'"),
+    'ui/dashboard.js must include decoupled filter, interactive quota pool switcher, budget clear button, and Chibi Studio panel-pet auto-hide'
+  );
+  assert.deepStrictEqual(
+    core.sanitizePet({ skin: 'anime-paimon', squad: ['anime-paimon', 'anime-elysia', 'anime-elysia', 'shin-dino'] }).squad,
+    ['anime-elysia', 'shin-dino'],
+    'sanitizePet must deduplicate squad and exclude primary leader skin'
   );
   if (process.platform === 'win32') {
     const ovExe = path.join(ROOT, 'plugin', 'dist', 'overlay', 'AntigravityChibiOverlay.exe');
@@ -956,12 +1072,75 @@ async function testChibiAtelier() {
         thumbDataUrl: sampleDataUrl,
         sheetDataUrl: sampleDataUrl,
         frames: { idle: sampleDataUrl },
-        sockets: { idle: [0.51, 0.09] }
+        sockets: { idle: [0.51, 0.09] },
+        modularSpec: { headStyle: 'twintail', hairColor: '#22D3EE', hairTipColor: '#EC4899', eyeColor: '#06B6D4' }
       },
       { geminiHome: tmpGem }
     );
     assert.ok(saved.ok && saved.item.id.startsWith('u-'), 'saveCustomChibi must generate u-* ID');
     const cid = saved.item.id;
+    const loadedBack = core.getCustomChibi(cid, { geminiHome: tmpGem });
+    assert.strictEqual(loadedBack?.modularSpec?.hairTipColor, '#EC4899', 'modularSpec.hairTipColor must survive save/load');
+    // Verify ;utf8, SVG data URL is accepted (while XSS onload= is rejected)
+    const svgOk = core.saveCustomChibi(
+      {
+        name: 'SVG Vector Test',
+        sheetDataUrl: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#06B6D4"/></svg>'),
+        frames: { idle: sampleDataUrl }
+      },
+      { geminiHome: tmpGem }
+    );
+    assert.ok(svgOk.ok && svgOk.item.id.startsWith('u-'), ';utf8, SVG sheetDataUrl must be accepted');
+    core.deleteCustomChibi(svgOk.item.id, { geminiHome: tmpGem });
+
+    // Verify zero-dependency browser ZIP extractor (STORED + DEFLATE + path-traversal & __MACOSX block)
+    const studioMod = await import(pathToFileURL(path.join(ROOT, 'ui', 'chibi-studio.js')).href);
+    const makeTestZip = (items) => {
+      const crcTable = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        crcTable[i] = c >>> 0;
+      }
+      const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+      const locals = [];
+      const centrals = [];
+      let off = 0;
+      for (const it of items) {
+        const nb = Buffer.from(it.name, 'utf8');
+        const raw = Buffer.isBuffer(it.data) ? it.data : Buffer.from(it.data, 'utf8');
+        const comp = it.method === 8 ? zlib.deflateRawSync(raw) : raw;
+        const crc = crc32(raw);
+        const lh = Buffer.alloc(30);
+        lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6);
+        lh.writeUInt16LE(it.method, 8); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(comp.length, 18);
+        lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(nb.length, 26);
+        locals.push(lh, nb, comp);
+        const ch = Buffer.alloc(46);
+        ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+        ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(it.method, 10); ch.writeUInt32LE(crc, 16);
+        ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(nb.length, 28);
+        ch.writeUInt32LE(off, 42);
+        centrals.push(ch, nb);
+        off += lh.length + nb.length + comp.length;
+      }
+      const cdBuf = Buffer.concat(centrals);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(items.length, 8); eocd.writeUInt16LE(items.length, 10);
+      eocd.writeUInt32LE(cdBuf.length, 12); eocd.writeUInt32LE(off, 16);
+      const full = Buffer.concat([...locals, cdBuf, eocd]);
+      return full.buffer.slice(full.byteOffset, full.byteOffset + full.byteLength);
+    };
+    const synthZipAb = makeTestZip([
+      { name: 'pack/meta.json', data: '{"name":"Zip Bot"}', method: 0 },
+      { name: 'pack/idle.png', data: Buffer.from(samplePngB64, 'base64'), method: 8 },
+      { name: '../evil.txt', data: 'blocked', method: 0 },
+      { name: '__MACOSX/._idle.png', data: 'junk', method: 0 }
+    ]);
+    const extracted = await studioMod.extractZipEntries(synthZipAb);
+    assert.strictEqual(extracted.length, 2, `Expected 2 safe ZIP entries, got ${extracted.length}`);
+    assert.strictEqual(new TextDecoder().decode(extracted[0].data), '{"name":"Zip Bot"}');
+    assert.strictEqual(Buffer.from(extracted[1].data).toString('base64'), samplePngB64);
     const botFolder = path.join(tmpGem, 'plugin_data', 'token-cost', 'custom-bots', cid);
     for (const pose of ['idle', 'walk1', 'walk2', 'typing', 'peek', 'thinking', 'working', 'happy', 'alert', 'sleep', 'butt', 'shy']) {
       assert.ok(fs.existsSync(path.join(botFolder, `${pose}.png`)), `Custom bot ${pose}.png must exist on disk for Windows Overlay`);
@@ -1400,14 +1579,16 @@ async function testMcpServer() {
     const saveChibiRpc = await rpc('tools/call', {
       name: 'save_custom_chibi',
       arguments: {
-        name: 'Mầm Nhỏ',
+        name: 'Mầm Nhỏ Siêu Cấp VIP Pro Chibi Pack Import',
+        subtitle: 'Imported custom pack with extended description text',
         accent: '#10B981',
-        catchphrase: 'Xanh mượt tiết kiệm!',
+        catchphrase: 'Xanh mượt tiết kiệm quota trên từng bước chạy cùng Antigravity mỗi ngày siêu nhanh!',
         sheetDataUrl: samplePng,
         frames: { idle: samplePng }
       }
     });
     assert.ok(saveChibiRpc.structuredContent.ok && saveChibiRpc.structuredContent.item.id.startsWith('u-'));
+    assert.ok(saveChibiRpc.structuredContent.item.name.length <= 24, 'MCP save_custom_chibi must accept & clamp long imported names without Zod -32602');
     const customId = saveChibiRpc.structuredContent.item.id;
 
     const expChibiRpc = await rpc('tools/call', {
