@@ -1373,9 +1373,18 @@ function deleteCustomChibi(id, opts = {}) {
   if (!(opts && opts.geminiHome)) {
     const cfg = loadPricingConfig();
     activeSkin = cfg.settings?.pet?.skin || 'shin-shiro';
+    const curSquad = Array.isArray(cfg.settings?.pet?.squad) ? cfg.settings.pet.squad : [];
+    const nextSquad = curSquad.filter((sid) => sid !== cleanId);
+    const petPatch = {};
     if (activeSkin === cleanId) {
       activeSkin = 'shin-shiro';
-      savePricingConfig({ settings: { pet: { skin: 'shin-shiro' } } });
+      petPatch.skin = 'shin-shiro';
+    }
+    if (nextSquad.length !== curSquad.length) {
+      petPatch.squad = nextSquad;
+    }
+    if (Object.keys(petPatch).length > 0) {
+      savePricingConfig({ settings: { pet: petPatch } });
     }
   }
   touchCustomRegistrySignal(opts);
@@ -1507,37 +1516,41 @@ async function fetchRemoteChibiImage(rawUrl, depth = 0) {
   }
 
   let res;
+  let currentUrl = safeUrl;
   try {
-    res = await fetch(safeUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(8000),
-      headers: {
-        'User-Agent': 'AntigravityTokenCost/2.5 (ChibiImporter)',
-        Accept: 'image/webp,image/png,image/jpeg,image/svg+xml,image/*;q=0.9,text/html;q=0.5'
+    for (let hop = 0; hop < 4; hop++) {
+      res = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          'User-Agent': 'AntigravityTokenCost/2.5 (ChibiImporter)',
+          Accept: 'image/webp,image/png,image/jpeg,image/svg+xml,image/*;q=0.9,text/html;q=0.5'
+        }
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        if (!loc) break;
+        const nextUrl = new URL(loc, currentUrl).toString();
+        currentUrl = await assertSafePublicHttpsUrl(nextUrl);
+        continue;
       }
-    });
-  } catch {
-    return {
-      ok: false,
-      error: 'Hết thời gian tải link này. Hãy chuột phải ảnh -> "Sao chép hình ảnh" (Copy image) rồi nhấn Ctrl+V.'
-    };
-  }
-
-  if (!res.ok) {
-    return {
-      ok: false,
-      error: `Trang đích trả mã ${res.status} (chặn tải trực tiếp). Hãy chuột phải ảnh -> "Sao chép hình ảnh" rồi nhấn Ctrl+V!`
-    };
-  }
-
-  // Re-verify final redirected origin against SSRF
-  if (res.url && res.url !== safeUrl) {
-    try {
-      await assertSafePublicHttpsUrl(res.url);
-    } catch {
-      return { ok: false, error: 'Đường dẫn chuyển hướng không hợp lệ.' };
+      break;
     }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.message && /nội bộ|https/i.test(err.message)
+        ? err.message
+        : 'Hết thời gian tải link này. Hãy chuột phải ảnh -> "Sao chép hình ảnh" (Copy image) rồi nhấn Ctrl+V.'
+    };
+  }
+
+  if (!res || !res.ok) {
+    return {
+      ok: false,
+      error: `Trang đích trả mã ${res?.status || 'ERR'} (chặn tải trực tiếp). Hãy chuột phải ảnh -> "Sao chép hình ảnh" rồi nhấn Ctrl+V!`
+    };
   }
 
   const ct = String(res.headers.get('content-type') || '').toLowerCase();
@@ -1552,7 +1565,7 @@ async function fetchRemoteChibiImage(rawUrl, depth = 0) {
     const mime = ct.split(';')[0].trim();
     if (mime === 'image/svg+xml') {
       const svgText = buf.toString('utf8');
-      if (!/<svg[\s>]/i.test(svgText) || /<script|on[a-z]+\s*=|javascript:|<foreignObject|<iframe/i.test(svgText)) {
+      if (!/<svg[\s>]/i.test(svgText) || /<script|\bon[a-z]+\s*=|javascript:|<foreignObject|<iframe/i.test(svgText)) {
         return { ok: false, error: 'File SVG chứa thẻ không an toàn.' };
       }
     }
@@ -1560,7 +1573,7 @@ async function fetchRemoteChibiImage(rawUrl, depth = 0) {
       ok: true,
       mime,
       bytes: buf.length,
-      sourceUrl: res.url || safeUrl,
+      sourceUrl: currentUrl,
       dataUrl: `data:${mime};base64,${buf.toString('base64')}`
     };
   }

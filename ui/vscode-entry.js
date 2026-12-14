@@ -54,6 +54,18 @@ const bridge = {
       pending.set(id, { resolve, reject });
       vscode.postMessage({ type: 'callTool', id, name, args });
     });
+  },
+  async downloadFile(filename, mimeType, textContent) {
+    try {
+      const res = await new Promise((resolve, reject) => {
+        const id = seq++;
+        pending.set(id, { resolve, reject });
+        vscode.postMessage({ type: 'downloadFile', id, filename, mimeType, textContent });
+      });
+      return Boolean(res?.ok || res?.canceled);
+    } catch {
+      return false;
+    }
   }
 };
 

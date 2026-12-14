@@ -99,14 +99,24 @@ function main() {
       console.log(JSON.stringify(q, null, 2));
       return;
     }
-    console.log(`\n=== Antigravity Quota (${q.plan.label}) ===`);
+    console.log(`\n=== Antigravity Quota (${q.plan.label} · ${q.quotaSource || 'local_est'}) ===`);
     if (q.window5h.enabled) {
-      console.log(`5h Rolling : ${q.window5h.pct.toFixed(1)}%  (${formatUsd(q.window5h.usedUsd)} / ${formatUsd(q.window5h.limitUsd)}${q.calibrated.fiveHour ? ' calibrated' : ' ref'})`);
+      const pct5Str = q.window5h.pct != null ? `${q.window5h.pct.toFixed(1)}%` : 'n/a';
+      const rem5Str = q.window5h.remainingPct != null ? ` (${q.window5h.remainingPct.toFixed(0)}% left)` : '';
+      const cap5Str = q.window5h.limitUsd != null
+        ? `${formatUsd(q.window5h.usedUsd)} / ${formatUsd(q.window5h.limitUsd)}${q.calibrated.fiveHour ? ' calibrated' : ' ref'}`
+        : `API-equiv ${formatUsd(q.window5h.usedUsd)}`;
+      console.log(`5h Rolling : ${pct5Str}${rem5Str}  [${cap5Str}]`);
       if (q.window5h.nextReleaseInMinutes != null) {
-        console.log(`Next Relief: in ${q.window5h.nextReleaseInMinutes} min (+${formatUsd(q.window5h.releasingNextHourUsd)} in next 1h)`);
+        console.log(`Next Relief: in ${q.window5h.nextReleaseInMinutes} min`);
       }
     }
-    console.log(`Weekly (7d): ${q.window7d.pct.toFixed(1)}%  (${formatUsd(q.window7d.usedUsd)} / ${formatUsd(q.window7d.limitUsd)}${q.calibrated.weekly ? ' calibrated' : ' ref'})`);
+    const pct7Str = q.window7d.pct != null ? `${q.window7d.pct.toFixed(1)}%` : 'n/a';
+    const rem7Str = q.window7d.remainingPct != null ? ` (${q.window7d.remainingPct.toFixed(0)}% left)` : '';
+    const cap7Str = q.window7d.limitUsd != null
+      ? `${formatUsd(q.window7d.usedUsd)} / ${formatUsd(q.window7d.limitUsd)}${q.calibrated.weekly ? ' calibrated' : ' ref'}`
+      : `API-equiv ${formatUsd(q.window7d.usedUsd)}`;
+    console.log(`Weekly (7d): ${pct7Str}${rem7Str}  [${cap7Str}]`);
     console.log(`Burn Rate  : ${formatUsd(q.burnRate.lastHourUsd)}/h (${formatTokens(q.burnRate.lastHourTokens)} tok/h)${q.burnRate.runway5hMinutes != null ? ` · 5h runway ~${q.burnRate.runway5hMinutes} min` : ''}`);
     console.log(`Drivers 7d : Heavy models ${q.window7d.heavyModelSharePct.toFixed(0)}% · Subagents ${q.window7d.subagentSharePct.toFixed(0)}% (${q.window7d.subagentSessions} sub) · >300K steps ${q.window7d.highContextSteps}\n`);
     return;
@@ -271,15 +281,20 @@ function main() {
   }
 
   if (cmd === 'refresh-fx') {
-    require('./pricing').refreshLiveFxRate({ force: true }).then((fx) => {
-      console.log(`Live USD->VND rate: 1 USD = ${fx.vndPerUsd}₫ (source: ${fx.source}, updated: ${fx.updatedUtc || fx.fetchedAt})`);
-    });
+    require('./pricing').refreshLiveFxRate({ force: true })
+      .then((fx) => {
+        console.log(`Live USD->VND rate: 1 USD = ${fx.vndPerUsd}₫ (source: ${fx.source}, updated: ${fx.updatedUtc || fx.fetchedAt})`);
+      })
+      .catch((err) => {
+        console.error('FX refresh failed:', err?.message || err);
+        process.exit(1);
+      });
     return;
   }
 
   console.log(`Usage: node cli.js <command> [options]
 Commands:
-  quota [--plan free|plus|pro|ultra5x|ultra20x] [--json]
+  quota [--plan free|plus|pro|ultra|enterprise] [--json]
   optimize --prompt "..." [--plan ...] [--model ...] [--ctx N] [--json]
   projects [--days N] [--surface ...] [--json]
   summary [--days N] [--project <id|name|path>] [--surface all|antigravity|antigravity-ide|antigravity-cli] [--include-estimated] [--json]

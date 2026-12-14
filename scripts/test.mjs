@@ -1601,11 +1601,36 @@ async function testMcpServer() {
     assert.ok(Array.isArray(dashWithCustom.structuredContent.customChibis) && dashWithCustom.structuredContent.customChibis.length === 1);
     assert.ok(Buffer.byteLength(JSON.stringify(dashWithCustom), 'utf8') < 1_000_000, 'open_dashboard with custom Chibis must remain < 1MB');
 
+    // Add custom Chibi into squad before deleting -> delete_custom_chibi must purge it from pet.squad too!
+    await rpc('tools/call', {
+      name: 'update_pricing',
+      arguments: { settings: { pet: { skin: 'shin-shiro', squad: [customId, 'anime-paimon'] } } }
+    });
     const delChibiRpc = await rpc('tools/call', {
       name: 'delete_custom_chibi',
       arguments: { id: customId }
     });
     assert.strictEqual(delChibiRpc.structuredContent.ok, true);
+    assert.ok(!delChibiRpc.structuredContent.settings.pet.squad.includes(customId), 'delete_custom_chibi must purge deleted custom ID from pet.squad');
+
+    // Verify bundled CLI helper `quota` command does not crash on a blank fresh user profile
+    const freshCliHome = fs.mkdtempSync(path.join(os.tmpdir(), 'token-cost-cli-fresh-'));
+    try {
+      const cliOut = execFileSync(process.execPath, [path.join(ROOT, 'plugin', 'dist', 'cli.cjs'), 'quota'], {
+        encoding: 'utf8',
+        timeout: 10000,
+        env: {
+          ...process.env,
+          USERPROFILE: freshCliHome,
+          HOME: freshCliHome,
+          TOKEN_COST_DATA_DIR: path.join(freshCliHome, '.gemini', 'plugin_data', 'token-cost'),
+          TOKEN_COST_NO_BG_USAGE: '1'
+        }
+      });
+      assert.ok(cliOut.includes('Antigravity Quota') && cliOut.includes('Weekly (7d):'), `CLI quota output malformed: ${cliOut}`);
+    } finally {
+      try { fs.rmSync(freshCliHome, { recursive: true, force: true }); } catch {}
+    }
 
     const uiRes = await rpc('resources/read', { uri: 'ui://token-cost/app.html' });
     const html = uiRes.contents[0].text;

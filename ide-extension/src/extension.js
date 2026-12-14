@@ -197,7 +197,7 @@ function buildInitialPayload(initialTab = 'overview') {
   const summary = getUsageSummary({ days: 30, surface: 'all', project: initialProject, limitSessions: 60 });
   const today = getUsageSummary({ days: 1, surface: 'all', project: initialProject, limitSessions: 10 });
   const activeSession = getConversationCost({ includeSteps: false });
-  const quota = getQuotaStatus({ summary30d: summary });
+  const quota = getQuotaStatus({ summary30d: initialProject === 'all' ? summary : null });
   const petState = getLivePetState({ includeQuota: false, project: openProj ? openProj.id : null });
   petState.quotaSource = quota.quotaSource;
   petState.planLabel = quota.plan.label;
@@ -291,7 +291,7 @@ async function handleWebviewToolCall(name, args = {}) {
         baselineModel: args.baselineModel || 'gemini-4-neon'
       });
     case 'get_model_pricing': {
-      await refreshLiveFxRate({ force: Boolean(args.refreshFx) });
+      await refreshLiveFxRate({ force: Boolean(args.refreshFx) }).catch(() => {});
       const cfg = loadPricingConfig();
       return {
         models: Object.values(cfg.models),
@@ -300,7 +300,7 @@ async function handleWebviewToolCall(name, args = {}) {
       };
     }
     case 'update_pricing': {
-      if (args.refreshFx) await refreshLiveFxRate({ force: true });
+      if (args.refreshFx) await refreshLiveFxRate({ force: true }).catch(() => {});
       const cfg = args.settings || args.resetDefaults ? savePricingConfig(args) : loadPricingConfig();
       if (args?.settings?.pet && typeof args.settings.pet.projectScope === 'string') {
         try {
@@ -407,10 +407,26 @@ function wireWebviewMessages(webview, initialTab) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'ready') {
       await Promise.all([
-        refreshLiveFxRate({ force: false }),
+        refreshLiveFxRate({ force: false }).catch(() => {}),
         refreshLiveAntigravityUsage({ force: false }).catch(() => {})
       ]);
       sendInitialPayload(webview, initialTab);
+    } else if (msg.type === 'downloadFile') {
+      try {
+        const safeName = path.basename(String(msg.filename || 'chibi-export.json'));
+        const defaultDir = vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath || require('os').homedir();
+        const uri = await vscode.window.showSaveDialog({
+          defaultUri: vscode.Uri.file(path.join(defaultDir, safeName))
+        });
+        if (uri) {
+          fs.writeFileSync(uri.fsPath, String(msg.textContent || ''), 'utf8');
+          webview.postMessage({ type: 'toolResult', id: msg.id, result: { ok: true, savedPath: uri.fsPath } });
+        } else {
+          webview.postMessage({ type: 'toolResult', id: msg.id, result: { ok: false, canceled: true } });
+        }
+      } catch (err) {
+        webview.postMessage({ type: 'toolResult', id: msg.id, error: err?.message || String(err) });
+      }
     } else if (msg.type === 'callTool') {
       try {
         const result = await handleWebviewToolCall(msg.name, msg.args || {});
@@ -560,7 +576,7 @@ function activate(context) {
   );
 
   setupWatchers();
-  refreshLiveFxRate({ force: false }).finally(updateStatusBar);
+  refreshLiveFxRate({ force: false }).catch(() => {}).finally(updateStatusBar);
 
   const sec = Math.max(5, vscode.workspace.getConfiguration('antigravityTokenCost').get('refreshIntervalSeconds', 30));
   refreshTimer = setInterval(updateStatusBar, sec * 1000);
