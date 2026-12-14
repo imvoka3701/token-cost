@@ -165,11 +165,13 @@ export function createTokenCostServer() {
     async (args = {}) => {
       const waitLiveUsage = () => {
         if (process.env.TOKEN_COST_NO_BG_USAGE === '1') return Promise.resolve();
+        const hasCachedUsage = Boolean(core.readCachedAntigravityUsage?.());
+        const timeoutMs = hasCachedUsage ? 2500 : 4500;
         return new Promise((resolve) => {
           let timer = setTimeout(() => {
             timer = null;
             resolve();
-          }, 2500);
+          }, timeoutMs);
           if (typeof timer.unref === 'function') timer.unref();
           refreshLiveAntigravityUsage({ force: false })
             .catch(() => {})

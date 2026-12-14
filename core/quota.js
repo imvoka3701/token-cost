@@ -449,7 +449,19 @@ async function refreshLiveAntigravityUsage({ force = false, ttlMs = AG_USAGE_TTL
   } catch {}
 
   try {
-    const rawUsage = await execFilePromise(agyBin, ['-p', '/usage', '--output-format', 'json', '--print-timeout', '8s'], 9500);
+    const needCredits = Boolean(includeCredits || force || !existing?.creditsFetchedAtMs || (now - existing.creditsFetchedAtMs) > AG_CREDITS_TTL_MS);
+    const needModels = Boolean(!existing?.modelsFetchedAtMs || (now - existing.modelsFetchedAtMs) > AG_MODELS_TTL_MS);
+
+    // Launch /usage, /credits, and `agy models` in PARALLEL so cold first-install finishes in ~2s instead of ~7s!
+    const usagePromise = execFilePromise(agyBin, ['-p', '/usage', '--output-format', 'json', '--print-timeout', '8s'], 9500);
+    const creditsPromise = needCredits
+      ? execFilePromise(agyBin, ['-p', '/credits', '--output-format', 'json', '--print-timeout', '6s'], 7000).catch(() => '')
+      : Promise.resolve('');
+    const modelsPromise = needModels
+      ? execFilePromise(agyBin, ['models'], 6000).catch(() => '')
+      : Promise.resolve('');
+
+    const rawUsage = await usagePromise;
     const parsedUsage = parseAgyUsageOutput(rawUsage);
     if (!parsedUsage) throw new Error('Empty or unrecognized /usage output');
 
@@ -458,34 +470,11 @@ async function refreshLiveAntigravityUsage({ force = false, ttlMs = AG_USAGE_TTL
 
     let remainingCredits = existing?.remainingCredits ?? null;
     let creditsFetchedAtMs = existing?.creditsFetchedAtMs ?? 0;
-    if (includeCredits || force || !creditsFetchedAtMs || (now - creditsFetchedAtMs) > AG_CREDITS_TTL_MS) {
-      try {
-        const rawCred = await execFilePromise(agyBin, ['-p', '/credits', '--output-format', 'json', '--print-timeout', '6s'], 7000);
-        const brace = rawCred.indexOf('{');
-        if (brace >= 0) {
-          const cj = JSON.parse(rawCred.slice(brace));
-          if (cj?.command?.data?.remaining_credits != null) {
-            remainingCredits = Number(cj.command.data.remaining_credits) || 0;
-            creditsFetchedAtMs = Date.now();
-          }
-        }
-      } catch {}
-    }
-
     let availableModels = existing?.availableModels || [];
     let modelsFetchedAtMs = existing?.modelsFetchedAtMs || 0;
-    if (!modelsFetchedAtMs || (now - modelsFetchedAtMs) > AG_MODELS_TTL_MS) {
-      try {
-        const rawModels = await execFilePromise(agyBin, ['models'], 6000);
-        const parsedModels = parseAgyModelsOutput(rawModels);
-        if (parsedModels.length > 0) {
-          availableModels = parsedModels;
-          modelsFetchedAtMs = Date.now();
-        }
-      } catch {}
-    }
 
-    const doc = {
+    // Persist live /usage immediately so first-open dashboard gets live % even if /credits or models take longer
+    const baseDoc = {
       available: true,
       stale: false,
       source: 'antigravity_live',
@@ -498,9 +487,51 @@ async function refreshLiveAntigravityUsage({ force = false, ttlMs = AG_USAGE_TTL
       description: parsedUsage.description,
       groups: parsedUsage.groups
     };
+    writeJsonAtomic(getLiveUsageCachePath(), baseDoc, { keepBackup: false });
+    syncLiveJsonQuotaBlock(baseDoc);
 
-    writeJsonAtomic(getLiveUsageCachePath(), doc, { keepBackup: false });
-    syncLiveJsonQuotaBlock(doc);
+    const [rawCred, rawModels] = await Promise.all([creditsPromise, modelsPromise]);
+    let enriched = false;
+    if (needCredits && rawCred) {
+      try {
+        const brace = rawCred.indexOf('{');
+        if (brace >= 0) {
+          const cj = JSON.parse(rawCred.slice(brace));
+          if (cj?.command?.data?.remaining_credits != null) {
+            remainingCredits = Number(cj.command.data.remaining_credits) || 0;
+            creditsFetchedAtMs = Date.now();
+            enriched = true;
+          }
+        }
+      } catch {}
+    }
+    if (needModels && rawModels) {
+      try {
+        const parsedModels = parseAgyModelsOutput(rawModels);
+        if (parsedModels.length > 0) {
+          availableModels = parsedModels;
+          modelsFetchedAtMs = Date.now();
+          enriched = true;
+        }
+      } catch {}
+    }
+
+    const doc = enriched
+      ? {
+          ...baseDoc,
+          fetchedAt: new Date().toISOString(),
+          fetchedAtMs: Date.now(),
+          remainingCredits,
+          creditsFetchedAtMs,
+          availableModels,
+          modelsFetchedAtMs
+        }
+      : baseDoc;
+
+    if (enriched) {
+      writeJsonAtomic(getLiveUsageCachePath(), doc, { keepBackup: false });
+      syncLiveJsonQuotaBlock(doc);
+    }
     return doc;
   } catch (err) {
     _circuitState.consecutiveFailures += 1;
