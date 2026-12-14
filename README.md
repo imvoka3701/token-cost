@@ -1,177 +1,288 @@
 <div align="center">
 
-<img src="./plugin/assets/logo.svg" alt="Antigravity Token Cost Logo" width="88" height="88" />
+<img src="./plugin/assets/logo.svg" alt="Antigravity Token Cost Logo" width="84" height="84" />
 
 # Antigravity Token Cost & Quota Guard
 
-**Bảo vệ chủ động từng % quota gói Plus · Pro · Ultra ngay từ đầu phiên, bắt tận gốc các điểm đứt gãy KV Cache và đo chính xác từng đồng token ngay lúc đang code.**
+### Kiểm soát từng % quota Google AI, chặn đứt gãy KV Cache và nuôi cả đội hình Chibi sống theo tiến trình AI — 100% chạy trên máy bạn.
 
-[![Version](https://img.shields.io/badge/version-v2.4.0-3B82F6?style=flat-square)](https://github.com/imvoka3701/token-cost/releases)
-[![Platform](https://img.shields.io/badge/Antigravity-App%20%C2%B7%20IDE%20%C2%B7%20CLI-7C3AED?style=flat-square)](https://antigravity.google)
-[![Protocol](https://img.shields.io/badge/MCP%20App-ext--apps%20v1-10B981?style=flat-square)](https://modelcontextprotocol.io)
-[![Zero Cloud](https://img.shields.io/badge/telemetry-100%25%20local-F59E0B?style=flat-square)](#kiến-trúc--điểm-nhấn-kỹ-thuật)
-[![License: MIT](https://img.shields.io/badge/license-MIT-64748B?style=flat-square)](./ide-extension/LICENSE)
+<p>
+  <a href="https://github.com/imvoka3701/token-cost/releases"><img src="https://img.shields.io/badge/release-v2.4.0-6366F1?style=for-the-badge" alt="Version v2.4.0" /></a>
+  <a href="https://antigravity.google"><img src="https://img.shields.io/badge/Antigravity-App%20%C2%B7%20IDE%20%C2%B7%20CLI-0EA5E9?style=for-the-badge" alt="Antigravity App IDE CLI" /></a>
+  <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP%20App-ext--apps%20v1-10B981?style=for-the-badge" alt="MCP App" /></a>
+  <a href="#architecture"><img src="https://img.shields.io/badge/Telemetry-100%25%20Local-F59E0B?style=for-the-badge" alt="100% Local" /></a>
+  <a href="./ide-extension/LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=for-the-badge" alt="MIT License" /></a>
+</p>
+
+<p>
+  <a href="#quota-prompt"><strong>Quota & Prompt</strong></a> &nbsp;·&nbsp;
+  <a href="#chibi-studio"><strong>Chibi Studio</strong></a> &nbsp;·&nbsp;
+  <a href="#liquid-glass"><strong>Liquid Glass & So giá</strong></a> &nbsp;·&nbsp;
+  <a href="#architecture"><strong>Kiến trúc</strong></a> &nbsp;·&nbsp;
+  <a href="#install"><strong>Cài đặt 30 giây</strong></a> &nbsp;·&nbsp;
+  <a href="#examples"><strong>Ví dụ sử dụng</strong></a>
+</p>
+
+<br />
+
+<img src="./docs/assets/hero-showcase.png" alt="Antigravity Token Cost — Liquid Glass Overview & Chibi Studio Showcase" width="100%" />
 
 </div>
 
----
+<br />
 
-## Vì sao mình viết plugin này?
-
-Ai dùng Antigravity cường độ cao cũng từng gặp cảnh này: đang bật **Gemini 4 Carbon** hoặc **Claude Opus 5.5** kéo một mạch 300K–500K ngữ cảnh cực kỳ mượt, đùng một cái chạm trần cửa sổ 5 giờ mà không rõ bước nào vừa đốt mạnh nhất — do quên `/compact`, do gọi thừa subagent làm mất prompt cache, hay do dùng model hạng nặng cho việc sửa 3 dòng CSS.
-
-**Antigravity Token Cost** giải quyết thẳng bài toán đó trên cả **3 bề mặt (Antigravity App, Antigravity IDE và Antigravity CLI)** mà **không tốn thêm bất kỳ token nào của model** và **không gửi một byte dữ liệu nào ra ngoài máy bạn**:
-
-- **Quota Guard chủ động tại `SessionStart` (`Tắt` · `Cân bằng` · `Tiết kiệm gắt`):** nạp bản đồ thư mục nén (`<=1.4 KB`) một lần duy nhất đầu phiên để triệt tiêu các lượt dò file mù mà vẫn giữ **99%+ độ khớp tiền tố KV Cache** ở mọi lượt sau; ép đọc file theo vùng `<=200` dòng song song, chặn nạp ảnh trực tiếp trong phiên `>150K` token và tự nhường không lặp snapshot nếu máy bạn đang cài song song `agy-fast`.
-- **Điều phối nhịp độ chuẩn riêng cho từng gói `Plus`, `Pro` và `Google AI Ultra`:** đọc trực tiếp cả 2 nhóm hạn mức **Gemini Models** và **Claude / GPT Models** từ `agy /usage` + `/credits`, tính thẳng **Định mức an toàn theo ngày (`<= X% / ngày`)** để gói Plus/Pro không hụt hơi giữa tuần và tự động siết sang chế độ *Tiết kiệm gắt* khi hạn mức còn `<= 35%`.
-- **Kiểm toán rò rỉ Quota 7 ngày từ Transcript thật:** đo trực tiếp tỷ lệ khớp KV Cache, đếm số lần vỡ cache do nghỉ quá 5 phút hoặc đổi model giữa phiên, chỉ số gộp lệnh (`lượt LLM / 10 tool`), bước vượt ngưỡng nén và lượt dùng dư model nặng.
-- **Gọt Prompt thực chiến gắn `@file` thật từ dự án (0 token, không văn mẫu máy móc):** tự động quét và gợi ý chip `@file` thực tế trong workspace đang mở, gọt thành câu lệnh tự nhiên đi thẳng vào trọng tâm — tuyệt đối không sinh các khung văn mẫu cứng nhắc kiểu `@[điền tên file...]`.
-- **Bóc tách chi phí USD & VND chính xác từng bước + Trợ lý Chibi Shinnosuke** (4 trang phục × 12 tư thế) bám sát vòng đời thực thi thực tế của AI.
-
-![Giao diện Tổng quan Liquid Glass & Tách mức Effort](./docs/assets/dashboard-overview.png)
-
----
-
-## Những thứ bạn có ngay khi cài xong
-
-### 1. Quota Guard chủ động cho Plus · Pro · Ultra & Gọt Prompt gắn `@file` thật
-Thay vì chỉ vẽ biểu đồ thụ động rồi để người dùng tự xoay xở khi chạm trần, tab **Quota & Prompt** tích hợp cơ chế bảo vệ kép từ đầu phiên tới từng câu lệnh:
-
-- **1-Click Quota Guard (`SessionStart`):** tự động bơm sơ đồ cấu trúc repo tinh gọn và bộ quy tắc đọc file theo dòng, gộp lệnh song song, bảo vệ KV Cache ngay lượt mở màn (tiết kiệm ~25–35% lượng tiêu hao mỗi phiên mà không cần copy-paste thủ công). Khi hạn mức 5h hoặc tuần tụt xuống `<= 35%`, Guard tự động siết sang chế độ *Tiết kiệm gắt* và gửi nhắc nhở inline `0 token` (`systemMessage: ""`).
-- **Định mức nhịp ngày & Nhìn xuyên 2 rổ hạn mức:** hiển thị song song hạn mức còn lại của cả **Gemini Models** lẫn **Claude / GPT Models** (+ **AI Credits**), kèm con số **An toàn `<= X% / ngày`** tính theo thời điểm reset tuần thực tế của tài khoản.
-- **Chẩn đoán 4 lỗ hổng đốt quota từ lịch sử thật:** chỉ rõ bạn vừa mất bao nhiêu tiền quy đổi vì vỡ KV Cache sau các quãng nghỉ `>5 phút`, gọi lẻ từng tool mỗi lượt, quên `/compact` khi vượt `180K` token, hoặc bật `Carbon / Opus` cho các lượt trả lời ngắn.
-- **Gọt Prompt 0-Token không AI Slop:** tự khớp từ khoá với danh sách file thật trong dự án để hiển thị dãy chip `@file` bấm ghim 1 chạm, định tuyến model theo đúng phần trăm quota đang còn và xuất ra câu lệnh tự nhiên, súc tích gửi thẳng vào khung chat.
-
-![Đồng bộ Live Quota & Tối ưu Prompt 0-Token](./docs/assets/quota-optimizer.png)
-
-### 2. Trợ lý Chibi Shinnosuke — Hoạt động theo Hook thật, không nhảy vô tội vạ
-Không phải một tấm GIF trang trí đứng lặp vô nghĩa. Shinnosuke (với 4 trang phục: **Shin Cá Sấu**, **Shin Khủng Long**, **Shin & Bạch Tuyết**, **Shin Siêu Nhân**) được nối thẳng vào máy trạng thái hữu hạn (FSM) từ lifecycle hooks của Antigravity:
-
-- **AI đang suy luận (`PreInvocation`):** đứng gãi cằm suy nghĩ (`thinking`), báo tên model và dung lượng ngữ cảnh hiện tại (`K tok`).
-- **AI phát lệnh gọi tool (`PostInvocation` / `PostToolUse`):** chạy loăng quăng hoặc gõ bàn phím (`walk1`/`walk2`/`working` — tự dừng lại đứng gõ ngay khi bạn rê chuột vào), hiển thị đúng tên tool đang thực thi (`edit_file`, `run_command`...) và bước thứ `#N` trong lượt.
-- **Hoàn tất lượt (`Stop: NO_TOOL_CALL`):** nhảy mừng (`happy`) đúng `4.2 giây` tổng kết số bước + chi phí vừa tiêu và phần trăm quota 5h còn lại, sau đó tự đứng nghỉ bình tĩnh.
-- **Cảnh báo nóng (`alert` / `peek`):** đổi sang khung thoại gai nhọn kiểu manga khi quota tụt dưới `30%` hoặc khi phát hiện bạn đang gõ một câu nhắc dễ đốt sạch ngữ cảnh.
-- **Gắn chặt trong khung cửa sổ Antigravity:** ở chế độ *Khắp Antigravity* (Windows), Shin tự bám theo viền cửa sổ thực của Antigravity và **ẩn tức thì** ngay khoảnh khắc bạn `Alt+Tab` sang ứng dụng khác hoặc ra ngoài Desktop.
-- **Xưởng Chibi (Chibi Atelier) — Phối đồ & Tự tạo nhân vật riêng:** trang bị **8 phụ kiện vẽ tay Cel-Shaded** (*Mầm Tài Lộc, Vương Miện Mini, Vòng Thiên Thần, Vịt Vàng Đội Đầu, Mũ Nồi Hoạ Sĩ, Sừng Tiểu Quỷ, Mũ Phù Thuỷ, Đĩa Bay Hộ Vệ*) tự bám khớp toạ độ đỉnh đầu qua đủ 48 khung hình, **5 giao diện bóng thoại Manga**, **5 hiệu ứng hạt vector**, **4 kiểu hào quang dưới chân**, đặt biệt danh/câu cửa miệng riêng, hoặc **tự tải từ 1–4 bức ảnh bất kỳ** để hệ thống tự khử nền màu trơn, căn chân chạm đất, sinh đủ 12 tư thế chạy thực tế trên cả Panel lẫn Windows Overlay và đóng gói chia sẻ định dạng `.chibipack`.
-
-![4 Trang phục Shinnosuke & Bong bóng thoại dữ liệu thực](./docs/assets/shinnosuke-companion.png)
-
-### 3. Bảng so giá 15+ Model & Studio Liquid Glass tuỳ biến sâu
-Nhập số lượng token hoặc dán thẳng một đoạn mã nguồn để đặt lên bàn cân toàn bộ dải model của Antigravity (**Gemini 4 Hydrogen / Neon / Carbon / Argon**, **Gemini 3.8 Flash / 3.1 Pro**, **Claude Sonnet / Opus 5.5 & 4.x**), tự tính bậc giá ngữ cảnh dài `>200K` và tỷ lệ chênh lệch so với model chuẩn bạn đang chọn. Giao diện hỗ trợ đổi màu chủ đạo, preset kính mờ iOS 26 hoặc tải ảnh nền cá nhân (tự động đo độ sáng ảnh để đảo tương phản chữ sáng/tối).
-
-![Bảng so sánh chi phí đa Model](./docs/assets/model-comparator.png)
+<table>
+  <tr>
+    <td width="25%" align="center">
+      <strong>Quota Guard Chủ Động</strong><br />
+      <sub>Giảm ~25–35% hao quota qua <code>SessionStart</code>, giữ 99%+ độ khớp KV Cache</sub>
+    </td>
+    <td width="25%" align="center">
+      <strong>Quét 19ms · O(Δ bytes)</strong><br />
+      <sub>Đọc nối đuôi từng byte trên 400+ phiên, không khóa log, ~65 MB Node RAM</sub>
+    </td>
+    <td width="25%" align="center">
+      <strong>7 Chibi · Squad 5 Bot</strong><br />
+      <sub>Tự tách dự án theo từng cửa sổ (HWND), Zero-Bloat RAM Guard ≤ 85 MB</sub>
+    </td>
+    <td width="25%" align="center">
+      <strong>100% Local · 0 Token</strong><br />
+      <sub>Không gửi dữ liệu ra ngoài, tự nạp ngay lịch sử + quota thật khi vừa cài</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Kiến trúc & Điểm nhấn kỹ thuật
+## Giải quyết đúng nỗi đau khi code nặng với Antigravity
 
-Plugin được thiết kế để chạy nền hàng giờ liền bên cạnh Antigravity mà không gây rò rỉ RAM, không khoá file log và không can thiệp trái phép vào hệ điều hành:
+Khi chạy **Gemini 4 Carbon** hoặc **Claude Opus 5.5** kéo dài 250K–500K ngữ cảnh, bạn rất dễ chạm trần cửa sổ 5 giờ hoặc cạn trần tuần giữa chừng mà không rõ nguyên nhân: quên `/compact`, nghỉ quá 5 phút làm trượt sạch KV Cache, tách nhiều subagent cold-start, hay dùng model hạng nặng cho một cú sửa CSS 3 dòng.
+
+**Antigravity Token Cost** gắn thẳng vào vòng đời thực thi của **Antigravity App**, **Antigravity IDE** và **Antigravity CLI** để cho bạn nhìn thấy toàn bộ bức tranh ngay từ lần mở đầu tiên — hoàn toàn tự động theo tài khoản Google đang đăng nhập, tốn **0 token gọi model**.
+
+---
+
+<a id="quota-prompt"></a>
+## 1. Quản lý Quota đa Pool, Kiểm toán KV Cache & Gọt Prompt 0-Token
+
+<img src="./docs/assets/quota-optimizer.png" alt="Multi-Pool Live Quota, 7-Day KV-Cache Leak Forensics and Zero-Token Prompt Tightener" width="100%" />
+
+<br />
+
+### Những gì hoạt động tự động ngay khi vừa cài
+
+- **Đọc trực tiếp hạn mức thật từ tài khoản Google (Song song ngay frame 1):** gọi song song `agy -p /usage`, `/credits` và `agy models` gối đầu lúc quét lịch sử để hiển thị tức thì cả 2 rổ hạn mức **Nhóm Gemini** và **Nhóm Claude & GPT** cùng **AI Credits**, bấm chuyển qua lại giữa 2 pill để soi riêng cửa sổ 5h, trần tuần và giờ nhả hạn mức của từng nhóm.
+- **Quota Guard tự động tại `SessionStart` (`Tắt` · `Cân bằng` · `Tiết kiệm gắt`):** nạp bản đồ cấu trúc dự án gọn `<= 1.4 KB` đúng 1 lần đầu phiên để triệt tiêu các lượt dò file mù mà giữ nguyên **99%+ KV-Cache prefix** ở lượt 2..N; tự nhường nếu máy đã cài `agy-fast`; tự siết sang *Tiết kiệm gắt* khi quota còn `<= 35%` và phát nhắc inline `0 token` khi chạm mốc `/compact`.
+- **Chẩn đoán Rò rỉ Quota 7 ngày từ transcript thật:** bóc tách thẳng 4 lỗ hổng đốt tiền thật trên máy bạn — **Độ khớp KV Cache** (số lần vỡ do nghỉ `>5 phút` hoặc đổi model giữa phiên), **Chỉ số gộp lệnh** (`lượt LLM / 10 tool`), **Bước vượt ngưỡng ngữ cảnh**, và **Lượt ngắn dùng dư Carbon/Opus**.
+- **Gọt Prompt Thực chiến gắn `@file` thật (0 token, không văn mẫu):** tự khớp từ khóa với cây file thật của workspace để gắn chip `@file` 1 chạm, tự đọc đúng rổ quota của model bạn định dùng (`Claude` vs `Gemini`) để đề xuất hạ bậc hoặc chuyển pool còn dư địa cao, rồi viết lại câu lệnh tự nhiên gửi thẳng vào khung chat.
+
+#### Ví dụ thực tế: Gọt prompt trước khi bấm gửi
+
+| Trước khi gọt (`Claude Opus 5.5` · pool Claude còn `14%`) | Sau khi gọt (tự động ở `0 token`) |
+| :--- | :--- |
+| *"Xin chào bạn ơi giúp mình kiểm tra và refactor toàn bộ dự án, fix hết lỗi bảo mật và tối ưu lại tất cả các file giúp mình với nhé."* | *"Kiểm tra và refactor toàn bộ dự án, fix hết lỗi bảo mật và tối ưu lại tất cả các file. Chỉ khoanh vùng đọc và sửa đúng các file liên quan trực tiếp thay vì quét cả repo, sửa trực tiếp vào code và tóm tắt ngắn gọn thay đổi."* |
+| **Điểm gọn:** `28/100` · **Vòng lặp ước tính:** `16 lượt` · **Chi phí:** `61,335₫` | **Model đề xuất:** `Gemini 4 Hydrogen` *(nhóm Gemini còn `69%`)* · **Vòng lặp:** `5 lượt` · **Tiết kiệm:** **`-96%`** (`2,702₫`) |
+
+#### Hỗ trợ đầy đủ tất cả các gói Google Antigravity
+
+| Gói tài khoản | Nhận diện tự động | Cửa sổ đo live | Ngưỡng nhắc `/compact` |
+| :--- | :--- | :--- | :--- |
+| **Individual (Free)** | Tự nhận gói trần tuần | Trần tuần (7 ngày) | `150K` token |
+| **Google AI Plus** | Tự nhận gói tuần (chọn `Plus` 1 lần) | Trần tuần (7 ngày) | `150K` token |
+| **Google AI Pro** | Tự nhận 5h + tuần | Cửa sổ 5 giờ + Trần tuần | `180K` token |
+| **Google AI Ultra** | Tự nhận 5h + tuần (chọn `Ultra` 1 lần) | Cửa sổ 5 giờ + Trần tuần + AI Credits | `250K` token |
+| **Gemini Enterprise** | Tự nhận qua cấu hình GCP / model | Cửa sổ 5 giờ + Trần tuần | `250K` token |
+| **Direct Gemini API** | Tự nhận `modelProvider = gemini` | Chi phí trực tiếp USD & VND | `250K` token |
+
+> **Lưu ý:** `%` quota thật, giờ reset và chi phí token luôn đọc trực tiếp từ tài khoản Google đang đăng nhập và transcript cục bộ — chính xác 100% trên mọi gói.
+
+---
+
+<a id="chibi-studio"></a>
+## 2. Chibi Studio, Đội hình 5 Bot & Xưởng Tạo Nhân Vật
+
+<img src="./docs/assets/chibi-studio.png" alt="Chibi Studio with HWND Window Isolation, 5-Chibi Squad, RAM Governor, and Zero-Token Avatar Lab" width="100%" />
+
+<br />
+
+<img src="./docs/assets/chibi-roster-showcase.png" alt="7 Built-in Studio Chibis and 8 Orbital Sidekick Gear Modules" width="100%" />
+
+<br />
+
+Không phải ảnh GIF lặp vô nghĩa — **Chibi Studio** nối thẳng vào **máy trạng thái hữu hạn (Turn-Locked FSM)** của Antigravity lifecycle hooks và định tuyến thông minh theo từng cửa sổ ứng dụng:
+
+- **Tách biệt từng cửa sổ & từng dự án (`WindowProjectRouter` · HWND):** mở song song 2–3 cửa sổ Antigravity cho nhiều dự án khác nhau, Chibi tự bám đúng dự án, đúng model và đúng rổ quota (`Gemini` hay `Claude`) của cửa sổ bạn đang làm việc — không bao giờ hiển thị nhầm thông số của dự án đang chạy nền.
+- **Đội hình tối đa 5 Chibi cùng lúc + Zero-Bloat RAM Engine:** thả cùng lúc 1 bot chính + 4 đồng đội lên cửa sổ Antigravity. Overlay Windows WPF biên dịch thuần `.NET Framework 4.x`, tắt DirectX 9 MILCore (`RenderMode.SoftwareOnly`), dùng bể giải mã LRU lười theo từng khung hình (`6–14` frame sống) và tự cảm biến áp lực RAM hệ thống — **chạy mượt 3 Chibi chỉ tốn `~46 MB RAM`**, có thanh trượt đặt trần RAM `60–180 MB` ngay trong Studio.
+- **Bám sát viền cửa sổ thực, không bao giờ cướp chuột/phím:** dùng `DWMWA_EXTENDED_FRAME_BOUNDS` + `WS_EX_NOACTIVATE`, tự ẩn tức thì khi bạn `Alt+Tab` sang ứng dụng khác hoặc Desktop, không dùng `SetWindowsHookEx` / keylogger và có bộ lọc 6 lớp chống nhầm cuộn chuột thành gõ phím.
+- **Xưởng tạo Chibi 0-Token (Avatar Lab):**
+  - **Gen Z Vibe Auto-Builder:** gõ 1 dòng mô tả (*"hồ ly tóc trắng áo đỏ cầm kiếm katana"*) hoặc bấm 6 chip gu sẵn để lắp ngay Chibi Vector SVG sắc nét.
+  - **Modular Anime SVG Studio:** tự phối đầu, tóc 2 tông màu ombre (`hairTipColor`), mắt, miệng, trang phục, đạo cụ và xuất file `.svg` sắc nét mọi kích thước.
+  - **1 Ảnh / Link / `.ZIP` -> Đủ 12 Biểu Cảm Tự Động:** thả ảnh `.PNG/.JPG/.WebP/.SVG`, nhấn `Ctrl+V` dán trực tiếp từ clipboard/Pinterest, dán link `https://`, hoặc **nhập thẳng gói `.zip` / `.chibipack`** — bộ giải nén ZIP tích hợp tự tách nền sạch viền, dùng CV bắt cặp mắt để tái tạo đủ 12 biểu cảm sống động và đồng bộ ngay sang cả Panel lẫn Windows Overlay.
+
+<details>
+<summary><strong>Xem bảng phản xạ 12 trạng thái Hook FSM của Chibi</strong></summary>
+
+<br />
+
+| Sự kiện Antigravity | Tư thế Chibi | Kiểu bóng thoại | Dữ liệu thực hiển thị |
+| :--- | :--- | :--- | :--- |
+| `PreInvocation` | `thinking` (gãi cằm suy luận) | Đám mây suy nghĩ | Tên model + dự án hiện tại + ngữ cảnh `K tok` + `% cache` |
+| `PostInvocation` / `PostToolUse` | `working` / `walk1` / `walk2` | Bóng thoại chuẩn | Tên tool đang chạy (`edit_file`, `run_command`...) + bước `#N` |
+| `Stop: NO_TOOL_CALL` | `happy` (`4.2s` ăn mừng) | Bóng nổ manga | Tổng số bước + chi phí lượt vừa xong + `%` quota 5h còn lại |
+| `Stop: ERROR` / Quota `<= 30%` | `alert` (báo động) | Bóng gai nhọn | Cảnh báo rổ quota sắp cạn (phân biệt rõ trần 5h vs trần tuần) |
+| Đang gõ prompt nặng rủi ro | `typing` / `peek` | Bóng gai nhọn | Gợi ý cắt gọn tức thì khi phát hiện quét rộng / model quá nặng |
+| Rảnh `>= 5 phút` | `sleep` (ngủ gật) | Đám mây nhẹ | Tạm nghỉ tiết kiệm CPU/FPS xuống nhịp thấp |
+
+</details>
+
+---
+
+<a id="liquid-glass"></a>
+## 3. Liquid Glass & So giá 15+ Model
+
+<img src="./docs/assets/dashboard-overview.png" alt="Obsidian Cobalt Dark Liquid Glass vs Liquid Blue Light Glass" width="100%" />
+
+<br />
+
+Giao diện **iOS 26 Liquid Glass** đồng bộ 1:1 giữa Antigravity App và Antigravity IDE với **5 bộ nền kính mờ dựng sẵn** (*Liquid Blue, Aurora Mint, Warm Quartz, Pure Frost, Obsidian Cobalt*), bảng pha màu Gradient 2 cực, tự đổi màu nhấn chủ đạo kèm bảo vệ độ tương phản chữ tự động (`--accent-text`), tinh chỉnh độ mờ kính (`Blur`), độ đục (`Opacity`), viền kính và tải ảnh nền cá nhân.
+
+<img src="./docs/assets/model-comparator.png" alt="15+ Antigravity Model Cost Comparator with Live USD/VND FX and >200K Long-Context Tier" width="100%" />
+
+<br />
+
+Đặt lên bàn cân toàn bộ **15+ model** của Antigravity (**Gemini 4 Hydrogen / Neon / Carbon / Argon**, **Gemini 3.8 / 3 / 2.5**, **Claude Sonnet / Opus 5.5 & 4.x**, **GPT-OSS 120B**) theo kịch bản mẫu hoặc dán trực tiếp prompt/mã nguồn — tự động áp bậc giá ngữ cảnh dài `>200K`, tính chiết khấu `95%` Prompt Cache và quy đổi song song **USD / VND** theo tỷ giá thị trường thực (`open.er-api.com`).
+
+---
+
+<a id="architecture"></a>
+## Kiến trúc & Hiệu năng
 
 ```mermaid
 flowchart LR
     subgraph AG["Google Antigravity (App · IDE · CLI)"]
         TR["transcript.jsonl\n(Appended JSONL)"]
         HK["Lifecycle Hooks\nSessionStart · Pre/PostInvocation · PostToolUse · Stop"]
-        CL["agy /usage & /credits"]
+        CL["agy /usage · /credits · models\n(Parallel Cold Fetch)"]
     end
 
     subgraph CORE["Unified Core (~/.gemini/plugin_data/token-cost/)"]
         IDX["Incremental Byte-Offset Indexer\nusage-index-v2.json · O(Δ bytes)"]
-        PH["Turn-Locked FSM\nphase.json + live.json (Atomic .tmp -> rename + .bak)"]
-        QT["Live Quota & Circuit Breaker\nag-usage.json"]
+        PH["Turn-Locked FSM & Per-Project Buckets\nphase.json + live.json (Atomic + .bak)"]
+        QT["Dual-Pool Quota & Circuit Breaker\nag-usage.json (Gemini + Claude/GPT)"]
     end
 
-    subgraph UI["Surfaces"]
-        APP["MCP App & IDE Webview\nSingle-file Liquid Glass UI"]
-        OV["AntigravityChibiOverlay.exe\nWPF + Dual FileSystemWatcher + DWM Bounds"]
+    subgraph SURFACES["Surfaces & Zero-Bloat Runtime"]
+        APP["MCP App & IDE Webview\nSingle-File Liquid Glass UI + Native ZIP Importer"]
+        OV["AntigravityChibiOverlay.exe (rev 266)\nWPF SoftwareOnly · HWND Router · 5-Chibi RAM Guard"]
     end
 
-    TR -->|"Đọc phần đuôi tăng thêm"| IDX
-    TR -->|"FileSystemWatcher (<40ms)"| OV
-    HK -->|"Cập nhật <2ms"| PH
-    CL -->|"Đồng bộ nền có khoá"| QT
+    TR -->|"Đọc nối đuôi O(Δ)"| IDX
+    TR -->|"FileSystemWatcher <40ms"| OV
+    HK -->|"Ghi nguyên tử <2ms"| PH
+    CL -->|"Gọi song song gối đầu"| QT
     IDX --> APP
     QT --> APP
     PH --> APP
-    PH -->|"FileSystemWatcher"| OV
+    PH -->|"Hot-Reload u-* + Pricing"| OV
     QT --> OV
 ```
 
-1. **Bộ lập chỉ mục tăng trưởng theo Byte (`O(Δ bytes)` Incremental Scanner):**
-   Thay vì đọc và `JSON.parse` lại hàng trăm megabyte lịch sử mỗi lần mở bảng, [`core/scanner.js`](./core/scanner.js) lưu vị trí `byteOffset` đã xử lý của từng phiên vào `usage-index-v2.json` và gộp sẵn vào các bucket theo giờ (`epochHour|model|isCheckpoint|isLong200k`). Mỗi lần làm mới chỉ `fs.readSync` đúng phần byte mới nối thêm ở cuối file và kiểm tra tính toàn vẹn dòng JSON trước khi dịch con trỏ — hạ thời gian quét 370+ phiên (hàng trăm triệu token) từ `~2,170ms` xuống còn **`~19ms`** (nhanh hơn **110 lần**), giữ mức RAM của tiến trình Node ở ngưỡng `~65 MB`.
-2. **Máy trạng thái Hook khoá theo lượt & Chống dội ngược (`Turn-Locked FSM`):**
-   [`hook-track-cost.js`](./plugin/src/hook-track-cost.js) chuẩn hoá đường dẫn `transcript_full.jsonl` sang bản rút gọn `transcript.jsonl`, tự phát hiện `tool_calls` ngay tại `PostInvocation` để chuyển trạng thái tức thì mà **không đụng vào `PreToolUse`** (tránh làm ảnh hưởng hộp thoại xin quyền công cụ gốc của Antigravity). Cờ khoá `turnActive` + `stoppedAtMs` triệt tiêu hoàn toàn hiện tượng log trễ làm bot nhảy ngược lại trạng thái đang chạy sau khi lượt đã kết thúc.
-3. **Overlay Windows chuẩn sạch — Không Hook bàn phím, bám sát khung DWM & WebView2:**
-   [`AntigravityChibiOverlay.cs`](./overlay/AntigravityChibiOverlay.cs) biên dịch trực tiếp bằng `.NET Framework 4.x` có sẵn trên Windows (không cần cài thêm runtime ngoài, chỉ giải mã duy nhất 1 bộ trang phục đang mặc ở `DecodePixelWidth = 240`).
-   - Sử dụng `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` kết hợp chuỗi `GetAncestor(..., GA_ROOT / GA_ROOTOWNER)` để nhận diện chính xác khung cửa sổ Antigravity kể cả khi tiêu điểm chuột đang nằm sâu trong tiến trình con `msedgewebview2.exe`, kết hợp `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` để không bao giờ cướp tiêu điểm gõ phím.
-   - **Bộ lọc gõ phím 6 lớp chống nhầm cuộn chuột:** tuyệt đối **không** dùng `SetWindowsHookEx` hay `GetAsyncKeyState` (không đọc phím hệ thống). Kết hợp nhịp `GetLastInputInfo`, trạng thái ẩn con trỏ khi gõ chữ của Windows (`GetCursorInfo` / `CURSOR_SHOWING == 0`) và cổng chặn xung tần số cao `<42ms` để loại bỏ 100% thao tác lăn chuột / vuốt hai ngón trackpad.
-4. **Lưu trữ nguyên tử chống hỏng file (`Atomic Persistence + Backup Recovery`):**
-   Mọi trạng thái người dùng nằm gọn trong chuẩn `~/.gemini/plugin_data/token-cost/` ([`core/storage.js`](./core/storage.js)). Cấu hình được ghi qua file tạm `.tmp` rồi `rename` nguyên tử kèm bản sao `.bak` tự khôi phục nếu mất điện hoặc tắt ngang; tiến trình C# chỉ đọc `pricing.json` một chiều và gửi thay đổi menu chuột phải qua `overlay-intent.json` để triệt tiêu hoàn toàn xung đột ghi đè đa tiến trình.
+<details>
+<summary><strong>Chi tiết 5 nền tảng kỹ thuật chống lag, chống crash và bảo mật</strong></summary>
+
+<br />
+
+1. **Incremental Byte-Offset Scanner (`O(Δ bytes)`):** [`core/scanner.js`](./core/scanner.js) lưu vị trí `byteOffset` và tổng hợp theo từng khung giờ trong `usage-index-v2.json`. Mỗi lần làm mới chỉ `fs.readSync` đúng phần byte vừa nối thêm — quét 400+ phiên mất **`~19ms`** (nhanh hơn >100× so với parse toàn file).
+2. **Mở lần đầu có ngay dữ liệu thật:** [`core/quota.js`](./core/quota.js) và [`plugin/src/server.mjs`](./plugin/src/server.mjs) chạy song song `/usage`, `/credits`, `agy models` gối đầu cùng lúc quét lịch sử nên người dùng mới cài mở lần đầu thấy luôn toàn bộ dự án, lịch sử và `%` quota thật của tài khoản Google ngay frame 1.
+3. **Zero-Bloat Windows Overlay (rev 266):** [`overlay/AntigravityChibiOverlay.cs`](./overlay/AntigravityChibiOverlay.cs) biên dịch bằng `.NET Framework 4.x` sẵn có, dùng `RenderMode.SoftwareOnly`, Lazy LRU Texture Pool, tự nén WorkingSet và cô lập dự án theo `HWND` qua `WindowProjectRouter`.
+4. **Global Crash Shields & Phục hồi file hỏng:** tích hợp lá chắn chống sập toàn cục trên mọi lớp (`DispatcherUnhandledException` + `AppDomain` trên WPF Overlay, `EPIPE`/`unhandledRejection` trên MCP Server, `emitHookOutputOnce` luôn trả `{}` trên Hooks, ghi nguyên tử `.tmp -> MoveFileEx/rename` kèm `.bak` tự hồi phục khi file JSON hỏng).
+5. **Đóng gói chuẩn & An toàn tuyệt đối:** file ZIP plugin đóng gói thuần Node.js chuẩn POSIX (`0` đường dẫn `\`, UTF-8 `0x0800`), kiểm duyệt bằng `agy plugin validate --strict`; bộ tải link ảnh kiểm tra SSRF ở mọi hop redirect (`redirect: 'manual'`) và chặn tuyệt đối path-traversal (`../`) khi giải nén `.zip`.
+
+</details>
 
 ---
 
+<a id="install"></a>
 ## Cài đặt trong 30 giây
 
 ### Cách 1: Cài trực tiếp từ bản đóng gói sẵn (Khuyên dùng)
 
 Tải 2 gói cài đặt tại mục [**Releases**](https://github.com/imvoka3701/token-cost/releases):
 
-- **Cho Antigravity App:** giải nén `token-cost-plugin-2.3.0.zip` vào thư mục:
+- **Cho Antigravity App** *(tải [`token-cost-plugin-2.4.0.zip`](https://github.com/imvoka3701/token-cost/releases) chuẩn POSIX rồi giải nén vào thư mục plugin)*:
   - **Windows:** `%USERPROFILE%\.gemini\config\plugins\token-cost`
-  - **macOS / Linux:** `~/.gemini/config/plugins/token-cost`
-- **Cho Antigravity IDE / VS Code:** mở Command Palette -> `Extensions: Install from VSIX...` và chọn file `antigravity-token-cost-2.3.0.vsix` (hoặc cài qua dòng lệnh):
+  - **macOS / Linux:** `~/.gemini/config/plugins/token-cost` *(tự chạy Chibi gọn trong Panel)*
+- **Cho Antigravity IDE / VS Code** *(tải [`antigravity-token-cost-2.4.0.vsix`](https://github.com/imvoka3701/token-cost/releases))*:
   ```bash
-  antigravity --install-extension antigravity-token-cost-2.3.0.vsix --force
+  antigravity --install-extension antigravity-token-cost-2.4.0.vsix --force
   ```
+  Hoặc mở Command Palette (`Ctrl+Shift+P`) → `Extensions: Install from VSIX...`.
 
-### Cách 2: Tự build và đồng bộ trực tiếp từ mã nguồn
+### Cách 2: Tự build & đồng bộ trực tiếp từ mã nguồn
 
-Yêu cầu **Node.js >= 20** (trên Windows sẽ tự dùng `csc.exe` tích hợp sẵn của `.NET Framework` để biên dịch thêm `AntigravityChibiOverlay.exe`):
+Yêu cầu **Node.js >= 20** *(trên Windows tự dùng `csc.exe` tích hợp sẵn của `.NET Framework 4.x` để biên dịch thêm `AntigravityChibiOverlay.exe`)*:
 
 ```bash
 git clone https://github.com/imvoka3701/token-cost.git
 cd token-cost
 npm install
 
-# Đóng gói toàn bộ bundle, biên dịch Overlay, cài thẳng plugin vào ~/.gemini/config/plugins/token-cost và xuất .zip + .vsix
+# Build toàn bộ MCP Server, Hooks, Single-File UI, Overlay WPF, cài vào ~/.gemini/config/plugins/token-cost & đóng gói .zip + .vsix
 npm run build:all
 
-# Chạy bộ kiểm thử tự động (Storage, Pricing, Incremental Scanner, Live Quota, Hook FSM, MCP Server)
+# Chạy toàn bộ test tích hợp (Storage, Pricing, Scanner, Live Quota, Prompt Optimizer, Chibi ZIP, Hook FSM, Overlay Routing, MCP Server)
 npm test
 ```
 
 ---
 
-## Cách sử dụng
+<a id="examples"></a>
+## Sử dụng qua Chat, MCP & CLI
 
-- **Mở bảng điều khiển trực quan:** bấm biểu tượng **Token Cost** ở thanh bên trái, mở từ menu `+` trong khung chat phụ (*Aux Pane*), hoặc nhắn trực tiếp trong Antigravity:
-  - *"Mở bảng Token Cost"*
-  - *"Hôm nay và tháng này mình tiêu hết bao nhiêu tiền token trên từng dự án?"*
-  - *"Phiên hội thoại hiện tại tốn bao nhiêu và tiết kiệm được bao nhiêu nhờ cache?"*
-  - *"So sánh chi phí 80K input, 300K cache read và 12K output giữa tất cả các model"*
-- **Dùng qua dòng lệnh (CLI độc lập không cần mở giao diện):**
-  ```bash
-  node plugin/dist/cli.cjs today
-  node plugin/dist/cli.cjs summary --days 30 --surface all
-  node plugin/dist/cli.cjs session
-  node plugin/dist/cli.cjs compare --in 50000 --cache 200000 --out 8000
-  ```
+### Hỏi trực tiếp trong khung chat Antigravity
+
+- *"Mở bảng Token Cost"* hoặc bấm **Token Cost** từ thanh bên / menu `+` trong Aux Pane.
+- *"Kiểm tra quota Plus/Pro/Ultra còn lại, nhịp dùng an toàn theo ngày và rò rỉ KV cache 7 ngày qua"*
+- *"Bật Quota Guard chế độ tiết kiệm gắt và gọt gọn prompt gắn `@file` dự án này"*
+- *"Hôm nay và 30 ngày qua mình tiêu hết bao nhiêu tiền token trên từng dự án?"*
+- *"So sánh chi phí 45K input, 180K cache read và 12K output giữa tất cả các model"*
+
+### Dùng qua dòng lệnh (CLI độc lập — không cần mở giao diện)
+
+```bash
+# Xem nhanh chi phí hôm nay / 30 ngày / theo từng dự án
+node plugin/dist/cli.cjs today
+node plugin/dist/cli.cjs summary --days 30 --surface all
+node plugin/dist/cli.cjs projects --days 30
+
+# Xem hạn mức quota & gọt prompt ngay từ terminal
+node plugin/dist/cli.cjs quota
+node plugin/dist/cli.cjs optimize --prompt "Refactor toàn bộ hệ thống auth" --model claude-opus-5-5
+
+# So sánh chi phí đa model theo số token hoặc trực tiếp từ một file mã nguồn
+node plugin/dist/cli.cjs compare --in 45000 --cache 180000 --out 12000
+node plugin/dist/cli.cjs compare --file core/quota.js --baseline gemini-4-neon
+```
 
 ---
 
-## Cấu trúc thư mục
+## Cấu trúc dự án
 
 ```text
 token-cost/
-├── core/                  # Nhân tính giá 15+ model, Incremental Scanner, Live Quota, Prompt Optimizer, Storage v2
-├── ui/                    # Giao diện Liquid Glass dùng chung + Bộ điều khiển & hội thoại Shinnosuke
-├── overlay/               # Ứng dụng WPF C# gắn khung cửa sổ Antigravity + 48 sprite PNG tách nền chuẩn
-├── plugin/                # Plugin gốc cho Antigravity App (plugin.json, MCP Server, Lifecycle Hooks, Skill)
-├── ide-extension/         # Extension cho Antigravity IDE / VS Code (Status Bar, Sidebar View, Estimator)
-├── docs/assets/           # Ảnh chụp giao diện thực tế phục vụ tài liệu
-└── scripts/               # Trình đóng gói một lệnh (build.mjs) & bộ test tích hợp (test.mjs)
+├── core/                  # Pricing 15+ model, Incremental Scanner O(Δ), Live Dual-Pool Quota, Autopilot, Prompt Optimizer, Storage v2
+├── ui/                    # Liquid Glass UI, Chibi Studio, Avatar Lab (SVG v3 + CV 12-pose rig + ZIP extractor), MCP & VS Code bridges
+├── overlay/               # AntigravityChibiOverlay.cs (WPF rev 266 · HWND Router · 5-Chibi Squad · RAM Guard) + 7 Chibi × 12 pose + 8 gear
+├── plugin/                # Plugin gốc Antigravity App (plugin.json, mcp_config.json, hooks.json, MCP Server, Lifecycle Hooks, Skill)
+├── ide-extension/         # Extension cho Antigravity IDE / VS Code (Status Bar, Sidebar View, Save Dialog export, Selection Estimator)
+├── docs/assets/           # Bộ ảnh showcase giao diện thực tế & đội hình Chibi cho tài liệu
+└── scripts/               # Trình build POSIX ZIP + VSIX + Overlay (build.mjs) & bộ test tích hợp toàn diện (test.mjs)
 ```
 
-## Giấy phép
+---
 
-Phát hành theo giấy phép [MIT](./ide-extension/LICENSE). Mọi dữ liệu thống kê, lịch sử hội thoại và cấu hình đều nằm cục bộ 100% trên thiết bị của bạn.
+<div align="center">
+
+Phát hành theo giấy phép [**MIT**](./ide-extension/LICENSE) · Mọi dữ liệu lịch sử, hạn mức và cấu hình nằm **100% cục bộ** tại `~/.gemini/plugin_data/token-cost/`.
+
+</div>
